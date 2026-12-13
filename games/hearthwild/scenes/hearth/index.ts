@@ -1186,6 +1186,7 @@ class HearthScene implements GameScene {
       if (input.pressed('strike')) {
         this.strikeKeep = STRIKE_KEEP;
         this.strikeArmed = true;
+        if (t.eating) this.hud.packNote(line('expedition.pack.eatingStrike'));
       }
       pin.strike = this.strikeKeep > 0 || (this.strikeArmed && input.held('strike'));
       pin.sidestep = input.pressed('sidestep');

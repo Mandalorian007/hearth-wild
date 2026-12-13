@@ -45,6 +45,7 @@ export const LINES = {
   'expedition.pack.eat': 'Eat a berry',
   'expedition.pack.drink': 'Drink a tonic',
   'expedition.pack.eating': 'Still eating: the last one is still working',
+  'expedition.pack.eatingStrike': 'Still eating: no swing until it is down',
   'expedition.pack.working': 'Eating: the flame is rising',
   'expedition.pack.keep': 'Berries are also what you offer a creature. Keep one or two.',
   'expedition.pack.flameFull': 'Your flame is full',

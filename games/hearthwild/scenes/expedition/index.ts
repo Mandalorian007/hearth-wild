@@ -553,7 +553,12 @@ class ExpeditionScene implements GameScene {
     out.moveX = this.stick[0];
     out.moveY = this.stick[1];
     // Hold to keep swinging; a tap is kept a moment, so tapping in time swings just as well.
-    if (input.pressed('strike')) this.strikeKeep = STRIKE_KEEP;
+    if (input.pressed('strike')) {
+      this.strikeKeep = STRIKE_KEEP;
+      // The rules refuse a swing mid-bite; the press says so, so the key is never silent.
+      if (s.traveller.eating && s.status === 'active')
+        this.packNote('expedition.pack.eatingStrike');
+    }
     out.strike = input.held('strike') || this.strikeKeep > 0;
     out.sidestep = input.pressed('sidestep');
     out.eat = input.pressed('eat');
