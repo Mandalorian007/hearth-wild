@@ -301,3 +301,10 @@ code as it is.
 - **Decision:** Every panel opened through `openPanel` has the same shape: the title on top, one scrolling body, and the last button row (Close and the main action) pinned at the bottom, with a "More below" cue while there is more. Menus (pause) have no pinned row. Under touch or a coarse pointer, nothing pressable in a panel is under 44 px. Any panel with exactly two buttons is a question, and Left and Right move between them. Touch settings come first while the player is using touch. On a fall or homecoming, "What to do next" shows straight after the headline. The story's last page button says "Begin".
 - **Why:** The cold touch review found panels overflowing a phone and hiding Close, tablet buttons under 44 px, and homecoming advice below the fold. `tests/e2e/panels.spec.ts` checks 14 panels at four sizes and two text sizes.
 - **Source:** `docs/workstreams/panels-r5.md`.
+
+## D-045 Sounds are levelled by measured loudness; each region has its own music
+- **Date:** 2026-12-13
+- **Status:** Stands (amends contract C8)
+- **Decision:** Every sound effect sits in a weight class with a loudness target (`audio/levels.ts`: event, cue, impact, action, soft, tick), measured K-weighted, not by peak; a new sound without a class fails the build. The mood list grows from nine to fifteen: each region has its own key, tempo and voices, all in the blight's cold family (`regionMood`). Music stays 10 to 20 dB under effects. A quiet cue "under the music" means a quiet class, not bright, and a bounded amount over the music as played.
+- **Why:** Levelled by peak, sounds of one weight sat up to 3.6 dB apart, a daily supper cue was as loud as a fanfare, and a heal in a fight was as quiet as a button. Nobody has heard the result on speakers: it is a meter's judgement, not an ear's.
+- **Source:** `docs/workstreams/audio-r6.md`.

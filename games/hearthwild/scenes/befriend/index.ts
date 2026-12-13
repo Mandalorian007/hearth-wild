@@ -415,7 +415,7 @@ class BefriendScene implements GameScene {
           }
           break;
         case 'early':
-          ctx.sfx('deny', { gain: 0.15 });
+          ctx.sfx('deny', { gain: 0.4 });
           this.say(e.why === 'arriving' ? 'befriend.why.early' : 'befriend.why.notYet', 'flat', 0);
           break;
         case 'tell':
@@ -479,7 +479,7 @@ class BefriendScene implements GameScene {
         case 'taught': {
           // Said once, and kept up longer than the other reasons: this is the rule.
           const hand = s.berries <= 0 ? 'Hand' : '';
-          ctx.sfx('deny', { gain: 0.3 });
+          ctx.sfx('deny', { gain: 0.4 });
           this.say(
             e.mood === 'wary' ? `befriend.why.taught${hand}` : `befriend.why.taughtStartled${hand}`,
             'flat',
@@ -489,7 +489,7 @@ class BefriendScene implements GameScene {
           break;
         }
         case 'tooFar':
-          ctx.sfx('deny', { gain: 0.3 });
+          ctx.sfx('deny', { gain: 0.4 });
           this.say('befriend.why.tooFar', 'flat', 0);
           break;
         case 'busy':
