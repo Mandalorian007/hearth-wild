@@ -17,7 +17,10 @@ import {
   setLoadout,
   setPack,
   setPin,
+  spareBerries,
+  supperNeed,
   topUpPack,
+  topUpRoom,
   unpack,
   upgradeBuilding,
 } from './actions';
@@ -396,6 +399,41 @@ describe('the pack', () => {
     expect(topUpPack(bare)).toMatchObject({ ok: false, reason: 'no.storeEmpty' });
     bare.pack.berries = packCapacity(bare);
     expect(topUpPack(bare)).toEqual({ ok: true, berries: 0, tonics: 0 });
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('leaves the keepers’ supper in the store when it fills or tops up', () => {
+    // Twigjack eats 1 and Grubble 2: three berries are tonight's supper.
+    const state = home(['twigjack', 'grubble'], { berries: 4 });
+    expect(supperNeed(state)).toBe(3);
+    expect(spareBerries(state)).toBe(1);
+    expect(topUpRoom(state)).toBe(1);
+    expect(topUpPack(state)).toEqual({ ok: true, berries: 1, tonics: 0 });
+    expect(state.stock.berries).toBe(3);
+    // Only supper is left: there is nothing to take, and asking takes nothing.
+    expect(topUpRoom(state)).toBe(0);
+    expect(topUpPack(state)).toEqual({ ok: true, berries: 0, tonics: 0 });
+    expect(fillPack(state)).toEqual({ ok: true, berries: 1, tonics: 0 });
+    expect(state.stock.berries).toBe(3);
+    // Supper is then eaten by everyone.
+    const events = runTo(state, HEARTH.duskAt);
+    expect(events.some((e) => e.type === 'wentHungry')).toBe(false);
+    expect(state.keepers.every((k) => k.fed)).toBe(true);
+    // An asked-for count is the caller's own choice and may reach into supper.
+    const own = home(['twigjack'], { berries: 2 });
+    expect(fillPack(own, { berries: 2, tonics: 0 })).toEqual({ ok: true, berries: 2, tonics: 0 });
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('picked berries go to the store first while it is short of supper', () => {
+    const state = home(['twigjack', 'grubble']);
+    const bush = state.nodes.find((n) => n.res === 'berries')!;
+    bush.amount = bush.max = 8;
+    // Supper is 3: the first pick and half the second go to the store, the rest to the pack.
+    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 0, stored: 2 });
+    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 1, stored: 1 });
+    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 2, stored: 0 });
+    expect(state.stock.berries).toBe(3);
     expect(auditBooks(state)).toEqual([]);
   });
 

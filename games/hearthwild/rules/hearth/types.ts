@@ -195,7 +195,8 @@ export type HearthEvent =
   | { type: 'dawn'; day: number }
   | { type: 'dusk'; day: number }
   | { type: 'night'; day: number }
-  | { type: 'ate'; keeper: KeeperId; berries: number }
+  /** `late`: a keeper that went hungry at dusk ate once the store held its supper. */
+  | { type: 'ate'; keeper: KeeperId; berries: number; late?: true }
   | { type: 'wentHungry'; keeper: KeeperId }
   | { type: 'sleptRough'; keeper: KeeperId }
   | { type: 'lampsLit' }

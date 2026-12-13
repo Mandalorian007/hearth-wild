@@ -21,6 +21,8 @@ import {
   planCost,
   planLock,
   suggest,
+  supperNeed,
+  topUpRoom,
   underWork,
   waitingTotal,
 } from '../../rules/hearth';
@@ -55,6 +57,7 @@ export type Goal =
   | { step: 'chooseBlessing' }
   | { step: 'carryBlessing'; blessing: BlessingId }
   | { step: 'fillPack' }
+  | { step: 'feed'; keeper: KeeperId; from: 'pack' | 'bush' }
   | { step: 'pickForPack' }
   | { step: 'openLedger' }
   | { step: 'buildWork'; building: BuildingId; keeper: KeeperId }
@@ -113,6 +116,12 @@ export function blessingToCarry(state: HearthState): BlessingId | null {
     const b = BLESSING_OF_KEEPER[k.id];
     if (!state.loadout.includes(b) && blessingStatus(state, k.id)) return b;
   }
+  return null;
+}
+
+/** The first keeper that went hungry and has not eaten since, or null. */
+export function hungryKeeper(state: HearthState): KeeperId | null {
+  for (const k of state.keepers) if (!k.fed) return k.id;
   return null;
 }
 
@@ -216,6 +225,16 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     }
   }
 
+  // A keeper that went hungry eats the moment the store holds its supper: say how.
+  const hungry = hungryKeeper(state);
+  if (hungry) {
+    const lack = supperNeed(state) - state.stock.berries;
+    if (state.pack.berries >= lack) return { step: 'feed', keeper: hungry, from: 'pack' };
+    if (state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
+      return { step: 'feed', keeper: hungry, from: 'bush' };
+    }
+  }
+
   const blessing = blessingToCarry(state);
   if (blessing) {
     return view.atHearthstone ? { step: 'carryBlessing', blessing } : { step: 'chooseBlessing' };
@@ -249,7 +268,7 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
 
   // A fuller pack before setting out: from the store while it has food, else a few by hand.
   if (view.roadAhead && packRoom(state) > 0) {
-    if (state.stock.berries + state.stock.tonics > 0) return { step: 'fillPack' };
+    if (topUpRoom(state) > 0) return { step: 'fillPack' };
     if (packLight(state) && state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
       return { step: 'pickForPack' };
     }

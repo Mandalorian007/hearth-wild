@@ -255,12 +255,14 @@ describe('no deadlock without a hauler', () => {
     expect(report.lines.some((l) => l.id === 'home.hungry')).toBe(true);
     expect(blessingStatus(state, 'twigjack')?.reason).toBe('hungry');
 
-    // By hand, everything comes in, and the next supper is eaten.
+    // By hand, everything comes in: a late supper at once, and the next one at dusk.
     for (const b of state.buildings) while (haulByHand(state, b.uid).ok) {}
     expect(waitingAll(state)).toEqual({ ...waitingAll(state), berries: 0, wood: 0 });
     expect(state.stock.berries).toBeGreaterThan(2);
     const night = simulateAway(state, 1);
-    expect(night.events.filter((e) => e.type === 'ate')).toHaveLength(2);
+    const ate = night.events.filter((e) => e.type === 'ate');
+    expect(ate.filter((e) => e.late)).toHaveLength(2);
+    expect(ate.filter((e) => !e.late)).toHaveLength(2);
     expect(blessingStatus(state, 'twigjack')?.dimmed).toBe(false);
     expect(auditBooks(state)).toEqual([]);
   });

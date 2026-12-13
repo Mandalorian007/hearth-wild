@@ -172,7 +172,10 @@ export function gatherByHand(
   if (node.amount < 1) return no('no.nothingToGather');
   const n = Math.min(HEARTH.handGather, node.amount);
   node.amount -= n;
-  const packed = node.res === 'berries' ? Math.min(n, packRoom(state)) : 0;
+  // Supper comes first: berries go to the store until it holds tonight's, then to the pack.
+  const supper =
+    node.res === 'berries' ? Math.min(n, Math.max(0, supperNeed(state) - state.stock.berries)) : 0;
+  const packed = node.res === 'berries' ? Math.min(n - supper, packRoom(state)) : 0;
   state.pack.berries += packed;
   putIn(state, node.res, n - packed);
   return { ok: true, res: node.res, n, packed, stored: n - packed };
@@ -284,6 +287,18 @@ export function packCapacity(state: HearthState): number {
   return state.gear.pack > 0 ? GEAR_DEFS.pack[state.gear.pack - 1]!.value : BASE_PACK;
 }
 
+/** Berries one supper takes: every keeper's appetite. The keepers eat it from the store at dusk. */
+export function supperNeed(state: HearthState): number {
+  let n = 0;
+  for (let i = 0; i < state.keepers.length; i++) n += KEEPER_DEFS[state.keepers[i]!.id].appetite;
+  return n;
+}
+
+/** Berries in the store beyond one supper: what the pack can take and no keeper goes hungry. */
+export function spareBerries(state: HearthState): number {
+  return Math.max(0, state.stock.berries - supperNeed(state));
+}
+
 /** Put whatever is in the pack back in the store. */
 export function unpack(state: HearthState): void {
   putIn(state, 'berries', state.pack.berries);
@@ -294,7 +309,9 @@ export function unpack(state: HearthState): void {
 
 /**
  * Fill the pack from the store. With no `want`, takes tonics for up to half the pack and
- * berries for the rest. Whatever was in the pack goes back to the store first.
+ * berries for the rest, and leaves the keepers' supper in the store (`supperNeed`). A `want`
+ * is the caller's own count and may reach into supper. Whatever was in the pack goes back to
+ * the store first.
  */
 export function fillPack(
   state: HearthState,
@@ -308,7 +325,11 @@ export function fillPack(
   );
   const berries = Math.max(
     0,
-    Math.min(state.stock.berries, cap - tonics, Math.floor(want?.berries ?? cap)),
+    Math.min(
+      want?.berries === undefined ? spareBerries(state) : state.stock.berries,
+      cap - tonics,
+      Math.floor(want?.berries ?? cap),
+    ),
   );
   if (berries + tonics === 0 && state.stock.berries + state.stock.tonics === 0) {
     return no('no.storeEmpty');
@@ -327,23 +348,31 @@ export function packRoom(state: HearthState): number {
 
 /**
  * Top the pack up from the store without emptying it first: tonics until they are half the
- * pack, then berries for the room that is left. Answers what was added.
+ * pack, then berries for the room that is left. The keepers' supper stays in the store
+ * (`supperNeed`). Answers what was added.
  */
 export function topUpPack(state: HearthState): Result<{ berries: number; tonics: number }> {
-  const cap = packCapacity(state);
-  let room = packRoom(state);
-  if (room > 0 && state.stock.berries + state.stock.tonics === 0) return no('no.storeEmpty');
-  const tonics = Math.max(
-    0,
-    Math.min(state.stock.tonics, room, Math.floor(cap / 2) - state.pack.tonics),
-  );
-  room -= tonics;
-  const berries = Math.min(state.stock.berries, room);
+  if (packRoom(state) > 0 && state.stock.berries + state.stock.tonics === 0) {
+    return no('no.storeEmpty');
+  }
+  const tonics = topUpTonics(state);
+  const berries = Math.min(spareBerries(state), packRoom(state) - tonics);
   takeOut(state, 'berries', berries);
   takeOut(state, 'tonics', tonics);
   state.pack.berries += berries;
   state.pack.tonics += tonics;
   return { ok: true, berries, tonics };
+}
+
+function topUpTonics(state: HearthState): number {
+  const half = Math.floor(packCapacity(state) / 2) - state.pack.tonics;
+  return Math.max(0, Math.min(state.stock.tonics, packRoom(state), half));
+}
+
+/** How much `topUpPack` would add right now: 0 when the pack is full or only supper is left. */
+export function topUpRoom(state: HearthState): number {
+  const tonics = topUpTonics(state);
+  return tonics + Math.min(spareBerries(state), packRoom(state) - tonics);
 }
 
 /** Tell the hearth what is left in the pack after an expedition. */
