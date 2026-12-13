@@ -100,6 +100,7 @@ interface HearthHook {
     gearQueue: { gear: string }[];
     loadout: (string | null)[];
     buildings: { kind: string; level: number }[];
+    plans: string[];
   };
   changed(): void;
 }
@@ -606,9 +607,7 @@ test.describe('the menu, by keys at 1280×720', () => {
   }) => {
     await laterDay(page, { wood: 3 });
     await page.evaluate(() => {
-      const hook = (
-        window as unknown as { __hwHearth: HearthHook & { state(): { plans: string[] } } }
-      ).__hwHearth;
+      const hook = (window as unknown as { __hwHearth: HearthHook }).__hwHearth;
       hook.state().plans.length = 0;
       hook.changed();
     });
