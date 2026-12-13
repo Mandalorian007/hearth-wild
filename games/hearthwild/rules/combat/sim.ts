@@ -7,6 +7,7 @@ import {
   HOLLOW_DEFS,
   HOLLOW_RULES,
   type HollowKind,
+  isFirstGlade,
   TWIST_OF,
   TWIST_RULES,
 } from '../../content/enemies';
@@ -125,6 +126,9 @@ export function createCombat(
       burnPerTick: 0,
       holdProgress: 0,
       holdNode: -1,
+      target: -1,
+      stepX: 0,
+      stepY: 0,
       light: 0,
       loot: {},
       damageTaken: 0,
@@ -142,6 +146,7 @@ export function createCombat(
     exitArmed: false,
     exitWait: 0,
     restless: stage.restless,
+    respite: 0,
     gustIn: TWIST_RULES.gusts.every,
     wardenId: -1,
     nextId: 1,
@@ -202,6 +207,7 @@ function subStep(s: CombatState, input: CombatInput, dt: number): void {
   stepHollows(s, dt);
   stepEncounters(s, dt);
   if (s.twist === 'gusts' && s.status === 'active') stepGusts(s, dt);
+  if (s.respite > 0) s.respite = Math.max(0, s.respite - dt);
   stepHints(s);
   for (let i = s.hollows.length - 1; i >= 0; i--) if (s.hollows[i]!.broken) s.hollows.splice(i, 1);
   updateObjective(s);
@@ -417,7 +423,7 @@ function stepEncounters(s: CombatState, dt: number): void {
       emit(s, { type: 'encounterCleared', index: i });
     }
   }
-  if (!anyActive && firstWaiting >= 0) {
+  if (!anyActive && firstWaiting >= 0 && !isFirstGlade(s.stage)) {
     s.restless -= dt;
     if (s.restless <= 0) {
       s.restless = s.stage.restless;
@@ -433,6 +439,13 @@ function stepEncounters(s: CombatState, dt: number): void {
 }
 
 function stepGusts(s: CombatState, dt: number): void {
+  // The wind is a Hollow's doing: it only blows across a fight, never an empty glade.
+  let fighting = false;
+  for (const e of s.encounters) if (e.state === 'active') fighting = true;
+  if (!fighting) {
+    s.gustIn = Math.max(s.gustIn, TWIST_RULES.gusts.every * 0.5);
+    return;
+  }
   s.gustIn -= dt;
   if (s.gustIn > 0) return;
   const r = TWIST_RULES.gusts;

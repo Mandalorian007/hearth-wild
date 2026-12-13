@@ -5,7 +5,8 @@
  */
 export const LINES = {
   // Where you are.
-  'expedition.stage': 'Glade {stage} of {total}',
+  'expedition.stage': 'Stage {stage} of {total}',
+  'expedition.stage.warden': 'The Warden’s ground',
   'expedition.stage.ringworks': 'Hall {stage} of {total}',
   'expedition.objective.left': '{objective} · {left} left',
 
@@ -40,14 +41,25 @@ export const LINES = {
   'expedition.exit.gather': 'The way is open. Step off the marker to stay and gather',
 
   // The first glade, and a low flame.
-  'expedition.lesson.strike': 'Strike the Hollow',
-  'expedition.lesson.strike.mouse': 'Strike the Hollow. A click strikes too.',
+  'expedition.lesson.strike': 'Strike the Hollow. Tap or hold: you turn to the nearest one.',
+  'expedition.lesson.strike.mouse':
+    'Strike the Hollow. Tap or hold (a click strikes too): you turn to the nearest one.',
   'expedition.lesson.briar': 'Frost patches hold you where you stand. Step off before the lash.',
   'expedition.lesson.sluice': 'Waves roll out and push you back. Sidestep through them.',
   'expedition.lesson.ashmother': 'Her flame leaves the ground burning. Keep off it.',
   'expedition.lesson.ringwright': 'All six rings. Empty the frost bar to crack them one by one.',
-  'expedition.low.eat': 'Your flame is low. Eat ({key}).',
-  'expedition.low.home': 'Your flame is low and the pack is empty. Pause ({key}) to walk home.',
+  'expedition.low.eat': 'Your flame is low. Eat a berry ({key}).',
+  'expedition.low.drink': 'Your flame is low. Drink a tonic ({key}).',
+  'expedition.low.home':
+    'Your flame is low and the pack is empty. Berries grow at your hearth. Pause ({key}) to walk home.',
+
+  // Things to take.
+  'expedition.prompt.gather': 'Press {key} to gather {what}',
+  'expedition.ring.taken': 'You take the cracked ring. It goes home with you.',
+
+  // The fall.
+  'expedition.fall.body':
+    'You wake at your hearthstone at dawn. Stages you finished stay cleared. This one starts again.',
 
   // The Ringworks, once the last ring breaks.
   'expedition.choice.prompt': 'Hold {key} to take up the ember',

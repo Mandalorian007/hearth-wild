@@ -59,7 +59,7 @@ function attackersNow(s: CombatState): number {
 }
 
 function canAttack(s: CombatState, h: Hollow): boolean {
-  if (s.status !== 'active' || h.pause > 0) return false;
+  if (s.status !== 'active' || h.pause > 0 || s.respite > 0) return false;
   if (h.rooted > 0 && (h.kind === 'stalker' || h.kind === 'flit')) return false;
   return attackersNow(s) < s.stage.maxAttackers;
 }
@@ -160,13 +160,6 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
       if (h.stateT >= h.stateDuration) setState(h, 'approach', 0);
       return;
     case 'still':
-      if (h.stateDuration > 0 && h.stateT >= h.stateDuration && s.status === 'active') {
-        h.hp = h.maxHp;
-        setState(h, 'approach', 0);
-        h.pause = 1;
-        emit(s, { type: 'companionRises', id: h.id });
-      }
-      return;
     case 'warmed':
     case 'kneel':
       return;

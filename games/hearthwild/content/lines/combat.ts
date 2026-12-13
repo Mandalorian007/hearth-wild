@@ -98,7 +98,8 @@ export const COMBAT_LINES = {
   'hint.sidestep': 'Frost on the ground shows where it will strike. Sidestep out ({key}).',
   'hint.flits': 'Flits are brittle. One swing each.',
   'hint.eat': 'Low flame? Eat a berry ({key}). You can walk while you eat.',
-  'hint.warden': 'A Warden. Empty the frost bar to break the ring.',
+  'hint.warden':
+    'The Warden wears the gold name. Every hit chips its frost bar. Empty it to break the ring.',
   'hint.bramble': 'Brambles slow you to a crawl. Gale Step clears them ({key}).',
   'hint.spitter': 'Spitters aim at where you stand. Keep moving.',
   'hint.wick': 'Frost-lit Hollows cannot be hurt. Snuff the cold wick first.',

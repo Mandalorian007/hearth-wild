@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TRAVELLER } from '../../content/blessings';
-import { HOLLOW_DEFS } from '../../content/enemies';
+import { HOLLOW_DEFS, isFirstGlade } from '../../content/enemies';
 import { isCombatLine } from '../../content/lines/combat';
 import { ALL_STAGES, STAGES } from '../../content/regions';
 import { WARDEN_DEFS } from '../../content/wardens';
@@ -47,6 +47,8 @@ describe.each(ALL_STAGES.map((st) => [st.id, st] as const))('the bot on %s', (_i
     expect(mean(runs.map((r) => r.flame))).toBeGreaterThanOrEqual(MEAN_FLAME * kit.maxFlame);
     expect(mean(runs.map((r) => kit.berries - r.berries))).toBeLessThanOrEqual(1);
     // Not trivial: the bot gets hit. (Flame alone hides this: each Hollow broken gives some back.)
+    // The road's first glade is the exception: it teaches, and a careful player may pass unhurt.
+    if (isFirstGlade(stage)) return;
     expect(mean(runs.map((r) => r.damageTaken))).toBeGreaterThan(0);
     expect(runs.filter((r) => r.damageTaken > 0).length).toBeGreaterThanOrEqual(2);
   });
@@ -65,6 +67,12 @@ describe.each(ALL_STAGES.map((st) => [st.id, st] as const))('the bot on %s', (_i
     for (const seed of [1, 2, 3]) {
       const r = runStage(stage, kit, seed, { passive: true });
       expect(r.won).toBe(false);
+      // The road's first glade teaches: nothing comes hunting a traveller who stands at the
+      // start reading (mechanics.test.ts covers standing still inside its fight).
+      if (isFirstGlade(stage)) {
+        expect(r.status).toBe('active');
+        continue;
+      }
       expect(r.status).toBe('fell');
       expect(r.flame).toBe(0);
       expect(r.time).toBeLessThan(90);

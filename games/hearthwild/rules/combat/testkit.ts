@@ -17,7 +17,8 @@ export function arena(
   return {
     id: 'test-1',
     destination,
-    index: 0,
+    // Not the road's first glade: that one has gentler teaching rules of its own.
+    index: 1,
     ground: 'glade',
     width: 3000,
     height: 1700,

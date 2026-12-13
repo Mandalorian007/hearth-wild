@@ -102,10 +102,11 @@ function pickTarget(s: CombatState): Hollow | null {
   for (const h of s.hollows) {
     if (!live(h)) continue;
     const d = Math.hypot(h.x - t.x, h.y - t.y) - h.radius;
-    // Snuff the cold light first; leave companions be (they only rise again).
+    // Snuff the cold light first; go for the Warden's ring, not its companion (unless the
+    // companion is in the way: stilling it keeps it down and leaves the Warden reeling).
     let score = d;
     if (h.kind === 'wick') score -= 5000;
-    else if (h.companion) score += 20000;
+    else if (h.companion) score += 900;
     else if (h.boss) score += h.shielded ? 9000 : 600;
     else if (h.shielded) score += 3000;
     if (score < bestScore) {

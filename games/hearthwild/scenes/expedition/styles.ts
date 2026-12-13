@@ -31,9 +31,10 @@ const CSS = `
 .tc-overlay .hwx-status { padding: 4px 16px; font-size: 22px; background: var(--hw-dusk); color: var(--hw-text); }
 .tc-overlay .hwx-status[data-harm] { border-color: ${PALETTE.frost}; color: ${PALETTE.frost}; box-shadow: none; }
 
-.tc-overlay .hwx-warden { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 620px; }
-.tc-overlay .hwx-warden-name { font-family: var(--tc-font-display); font-style: italic; font-size: 30px; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.6); }
-.tc-overlay .hwx-guard { position: relative; width: 100%; height: 26px; background: #1f1a28; border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble); overflow: hidden; --v: 1; }
+.tc-overlay .hwx-warden { display: flex; flex-direction: row; align-items: center; gap: 14px; }
+.tc-overlay .hwx-warden-name { font-family: var(--tc-font-display); font-style: italic; font-size: 26px; color: var(--hw-glow); text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; }
+.tc-overlay .hwx-guard[data-chip] { transform: scale(1.03, 1.35); filter: brightness(1.5); }
+.tc-overlay .hwx-guard { position: relative; width: 420px; height: 22px; transition: transform 90ms ease-out, filter 90ms ease-out; background: #1f1a28; border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble); overflow: hidden; --v: 1; }
 .tc-overlay .hwx-guard > span { position: absolute; left: 0; top: 0; bottom: 0; width: calc(100% * var(--v)); background: ${PALETTE.frost}; transition: width 160ms ease-out; }
 .tc-overlay .hwx-pips { display: flex; gap: 10px; }
 .tc-overlay .hwx-pip { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--hw-ink); background: ${PALETTE.frost}; }
@@ -43,6 +44,24 @@ const CSS = `
 .tc-overlay .hwx-where { font-size: 22px; padding: 6px 18px; }
 .tc-overlay .hwx-carry { font-size: 22px; padding: 6px 18px; }
 .tc-overlay .hwx-carry img { width: 34px; height: 34px; }
+.tc-overlay .hwx-carry-label { font-weight: 700; }
+.tc-overlay .hwx-flame-row[data-heal] .hw-meter { filter: drop-shadow(0 0 14px var(--hw-glow)) brightness(1.2); }
+.tc-overlay .hwx-flame-row[data-heal] .hwx-flame-n { color: var(--hw-glow); }
+.tc-overlay .hwx-flame-row .hw-meter { transition: filter 200ms ease-out; }
+
+/* The Warden's name over the Warden: gold, because breaking its ring is your goal. */
+.tc-overlay .hwx-goal { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.tc-overlay .hwx-goal > span {
+  position: absolute; left: 0; bottom: 14px; transform: translateX(-50%); white-space: nowrap;
+  font-family: var(--tc-font-display); font-style: italic; font-size: 19px; line-height: 1; padding: 3px 10px 4px;
+  color: var(--hw-ink); background: linear-gradient(168deg, var(--hw-glow), var(--hw-lantern));
+  border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+}
+.tc-overlay .hwx-goal::after {
+  content: ''; position: absolute; left: -9px; bottom: 0; width: 0; height: 0;
+  border-left: 9px solid transparent; border-right: 9px solid transparent; border-top: 13px solid var(--hw-glow);
+  filter: drop-shadow(0 2px 0 var(--hw-ink));
+}
 .tc-overlay .hwx-carry[data-pulse] { animation: hwx-pulse 0.5s ease-out; }
 @keyframes hwx-pulse { 0% { transform: scale(1.18); } 100% { transform: scale(1); } }
 
