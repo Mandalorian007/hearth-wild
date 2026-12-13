@@ -46,7 +46,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # GitHub sets CI=true, which turns on retries and the HTML report in playwright.config.ts.
+      # GitHub sets CI=true, which turns on the HTML report in playwright.config.ts (no retries).
       - name: Run the ${{ env.SUITE }} suite
         run: |
           case "$SUITE" in
