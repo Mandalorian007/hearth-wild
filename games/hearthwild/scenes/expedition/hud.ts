@@ -302,6 +302,9 @@ export class Hud {
         this.guardShown = g;
         this.guard.style.setProperty('--v', String(g / 200));
         this.guard.setAttribute('aria-valuenow', String(Math.round(g / 2)));
+        // The ring is broken: no frost left to show, so the bar and its pips go.
+        setAttr(this.guard, 'data-hide', quiet);
+        setAttr(this.pips, 'data-hide', quiet);
       }
       const phase = quiet ? boss.boss.phases : boss.boss.phase;
       if (phase !== this.phaseShown) {
