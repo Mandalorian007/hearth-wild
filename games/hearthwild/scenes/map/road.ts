@@ -5,6 +5,29 @@
  * chunk (it is loaded on its own, and the map must work without it). `road.test.ts` keeps the
  * two in step.
  */
+import { isFreed, type ProgressState } from '../../rules/progress';
+import { type DestinationId, REGIONS, type RegionId } from '../../rules/types';
+
+/** Why a stop the road does not reach yet is closed: the line to say, and the place it names. */
+export type LockedReason =
+  | { id: 'journey.map.state.lockedRingworks' }
+  | { id: 'journey.map.state.lockedFirstDay' }
+  | { id: 'journey.map.state.locked'; place: RegionId };
+
+/**
+ * The reason a locked stop gives, straight from the progress rules (`isUnlocked`): the first
+ * day at the hearth comes before any road, the Ringworks needs all six keepers, and a region
+ * needs the one before it freed. There is always a place to name: a region with none before it
+ * (the first one) names the first region not yet freed, which is itself.
+ */
+export function lockedReason(p: ProgressState, dest: DestinationId): LockedReason {
+  if (!p.tutorialDone) return { id: 'journey.map.state.lockedFirstDay' };
+  if (dest === 'ringworks') return { id: 'journey.map.state.lockedRingworks' };
+  const before = REGIONS[REGIONS.indexOf(dest) - 1];
+  const place = before ?? REGIONS.find((r) => !isFreed(p, r)) ?? dest;
+  return { id: 'journey.map.state.locked', place };
+}
+
 export const ROAD_POINTS: readonly (readonly [number, number])[] = [
   [64, 304],
   [150, 236],

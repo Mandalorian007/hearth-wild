@@ -17,6 +17,9 @@ export const JOURNEY = {
   'journey.map.state.next': 'The road leads here.',
   'journey.map.state.keeperWaits': 'The Warden is broken. {keeper} is still waiting.',
   'journey.map.state.locked': 'The road does not reach here yet. First free {place}.',
+  // The map opened before the first day at the hearth is done (only a dev route gets here).
+  'journey.map.state.lockedFirstDay':
+    'The road does not open yet. First finish your first day at the hearth.',
   'journey.map.state.lockedRingworks':
     'The road does not reach here yet. First bring all six keepers home.',
   'journey.map.state.lastPage': 'The rings are broken. The last page is waiting.',
@@ -63,6 +66,8 @@ export const JOURNEY = {
   'journey.map.lastPage': 'Turn to the last page',
   'journey.map.pick': 'Pick a stop on the road',
   'journey.map.keys': 'Move along the road',
+  // The same hint with a finger in use: no key to name.
+  'journey.map.touch': 'Tap a stop on the road',
 
   // ── homecoming ─────────────────────────────────────────────────────────────────────────
   'journey.home.keeper': '{keeper} came home with you from {place}.',
@@ -108,6 +113,8 @@ export const JOURNEY = {
   'journey.next.light': 'Keep the {building} inside the warm light.',
   'journey.next.pack': 'Fill your pack at the store before you set out.',
   'journey.next.road': 'The road leads to {place}. Open the map when you are ready.',
+  // After a walk home (or a fall) from the meadow: the Warden is broken and the keeper waits.
+  'journey.next.keeperWaits': 'Open the map and set out for {place} to bring {keeper} home.',
   'journey.next.tend': 'Tend the hearth. It is yours.',
 
   // ── the last page ──────────────────────────────────────────────────────────────────────

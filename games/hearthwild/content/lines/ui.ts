@@ -97,7 +97,7 @@ export const UI = {
 
   'ui.fall.title': 'The lantern gutters…',
   'ui.fall.body':
-    'You wake at your hearthstone in the morning. Stages you cleared stay cleared. This one starts again.',
+    'You wake at your hearthstone at dawn. Stages you finished stay cleared. This one starts again.',
   'ui.stage.cleared': 'The blight lifts',
   'ui.stage.wardenBroken': 'The ring breaks',
   'ui.stage.regionFreed': '{region} wakes',
@@ -351,7 +351,7 @@ export const UI_PARAMS: Partial<Record<UiLineId, Readonly<Record<string, string>
   'ui.store.packRoom': { count: 'items in the pack', max: 'pack size' },
   'ui.map.heldBy': { warden: 'Warden name ("Gale")' },
   'ui.map.stage': { stage: 'stage number, 1 to 3' },
-  'ui.title.edition': { edition: 'the edition number, as "v0.1.0"' },
+  'ui.title.edition': { edition: 'the version and short commit, as "v0.1.0 · 9e8653a"' },
 };
 
 // ---------------------------------------------------------------------- typed lookups

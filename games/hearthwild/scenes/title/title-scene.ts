@@ -17,22 +17,29 @@ import { ensureSceneCss } from '../../game/scene-css';
 import { BEAT, DESTINATIONS, hasBeat, isCleared, nextDestination } from '../../rules/progress';
 import { KEEPERS } from '../../rules/types';
 import { button, confirmPanel, flame, mountScreen, type Screen } from '../../ui/kit';
+import { type BuildStamp, editionMark } from './edition';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
 
+/** A build-time value, read safely: absent (a local build, a test) is the empty string. */
+const env = (name: string): string => {
+  const v: unknown = (import.meta.env as Record<string, unknown> | undefined)?.[name];
+  return typeof v === 'string' ? v : '';
+};
+
 /** The build's release label (set by the Pages build); empty in local builds. */
-export const releaseLabel = (): string =>
-  (import.meta.env.VITE_RELEASE_LABEL as string | undefined) ?? '';
+export const releaseLabel = (): string => env('VITE_RELEASE_LABEL');
 
 /**
- * What the cover prints of the release label: the edition number alone ("v0.1.0"), the way a
- * book prints its edition. A branch name or a commit hash is for whoever built it, not for the
- * reader: it stays off the page (the whole label is on the screen's `data-release`).
+ * What the build says about itself. There are no build-time defines for the version or the
+ * commit yet (see the Request in docs/workstreams/shell-truth.md): `VITE_APP_VERSION` and
+ * `VITE_APP_COMMIT` are read if a build sets them, and the release label fills in for either.
  */
-export function editionMark(label: string): string {
-  const m = /(?:^|[^0-9a-z.])v?(\d+\.\d+(?:\.\d+)?)(?![0-9a-z.])/i.exec(label);
-  return m ? `v${m[1]}` : '';
-}
+export const buildStamp = (): BuildStamp => ({
+  version: env('VITE_APP_VERSION'),
+  commit: env('VITE_APP_COMMIT'),
+  label: releaseLabel(),
+});
 
 interface CoverArt {
   update?(dt: number): void;
@@ -75,8 +82,8 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-title[data-cover]::before { z-index: 1; }
 .tc-overlay .hw-title .hw-release {
-  left: 0; right: 0; bottom: 50px; text-align: center; pointer-events: none;
-  font-family: var(--tc-font-display); font-style: italic; font-size: 22px; letter-spacing: 1px;
+  right: 64px; bottom: 44px; pointer-events: none;
+  font-family: var(--tc-font-display); font-style: italic; font-size: 20px; letter-spacing: 1px;
   color: rgba(246, 230, 189, 0.7); text-shadow: 0 1px 0 rgba(30, 25, 38, 0.8);
 }
 .tc-overlay .hw-where {
@@ -166,7 +173,7 @@ export class TitleScene implements GameScene {
       settings,
     );
     const label = releaseLabel();
-    const edition = editionMark(label);
+    const edition = editionMark(buildStamp());
     if (label) screen.element.dataset.release = label;
     screen.element.append(
       h(

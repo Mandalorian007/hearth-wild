@@ -23,6 +23,11 @@ export const SHELL_LINES = {
   'shell.pause.resume': 'Resume',
   'shell.pause.retreat': 'Walk home to the hearth',
   'shell.pause.toTitle': 'Close the book',
+  // The walk-home question, asked by the pause panel itself (`Panels.walkHome`).
+  'shell.pause.retreat.body': 'Walk home now? You keep what you carry.',
+  'shell.pause.retreat.bodyMeadow': 'Walk home now? The keeper will wait here in the meadow.',
+  'shell.pause.retreat.yes': 'Walk home',
+  'shell.pause.retreat.no': 'Stay',
 
   'shell.settings.title': 'Settings',
   'shell.settings.sound': 'Sound',
@@ -45,16 +50,16 @@ export const SHELL_LINES = {
   'shell.how.title': 'How to play',
   'shell.how.rule': 'The one rule',
   'shell.how.ruleBody':
-    'Your lantern is your life. Blight dims it; the hearth and a good supper fill it again. If it goes out you wake at home, and the stages you cleared stay cleared.',
+    'Your lantern is your life. Blight dims it. A berry from your pack fills some of it again. If it goes out you wake at home, and the stages you finished stay cleared.',
   'shell.how.hearth': 'At the hearth',
   'shell.how.hearthBody':
-    'Set down plans, gather by hand and give each keeper its work. The note at the top of the screen says what to do next.',
+    'Hold {use} to gather. Set down plans and give each keeper its work. The note at the top of the screen says what to do next.',
   'shell.how.road': 'On the road',
   'shell.how.roadBody':
-    'Strike Hollows with the lantern and sidestep out of their reach. The mouse aims a strike. Every keeper you bring home lends a blessing.',
+    'Strike with {strike}: the lantern finds the nearest Hollow by itself. Slip out of reach with {sidestep}. Eat a berry with {eat} to heal. Hold {use} to gather.',
   'shell.how.meadow': 'In a meadow',
   'shell.how.meadowBody':
-    'Hold the use button to offer a berry. If the creature startles, let go and give it a breath.',
+    'Hold {use} to offer a berry. If the creature startles, let go and give it a breath.',
   'shell.how.controls': 'Controls',
   'shell.how.colAction': 'To do this',
   'shell.how.colKeys': 'Keys and mouse',
@@ -69,7 +74,6 @@ export const SHELL_LINES = {
   'shell.how.blessings': 'Blessings',
   'shell.how.eat': 'Eat on the road',
   'shell.how.build': 'Plans, at the hearth',
-  'shell.how.build.pad': 'Keyboard only',
   'shell.how.ledger': 'Keeper ledger',
   'shell.how.pause': 'Pause',
   'shell.how.menus': 'In menus',

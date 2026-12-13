@@ -169,6 +169,47 @@ test.describe('homecoming', () => {
   });
 });
 
+test.describe('a keeper left waiting', () => {
+  test('a walk home from the meadow names the keeper and the way back to it', async ({ page }) => {
+    await boot(page, DEV_URL);
+    await toFirstHearth(page);
+    await setOut(page, 'highDraught');
+    for (let i = 0; i < 3; i++) await clearStage(page);
+    await expect(screen(page, 'befriend')).toBeVisible();
+
+    await tap(page, 'Escape');
+    await panel(page, 'hw-pause-panel')
+      .getByRole('button', { name: 'Walk home to the hearth' })
+      .click();
+    const ask = page.locator('.tc-panel[data-confirm="retreat"]');
+    await expect(ask).toHaveCount(1);
+    await ask.getByRole('button', { name: 'Walk home', exact: true }).click();
+
+    const report = panel(page, 'hw-homecoming-panel');
+    await expect(report.locator('.hw-home')).toHaveAttribute('data-kind', 'retreat');
+    const next = report.locator('[data-role="next"]');
+    await expect(next).toHaveAttribute('data-next', 'journey.next.keeperWaits');
+    await expect(report.locator('[data-role="resume"]')).toHaveText(
+      'The Warden stays broken. Twigjack is still waiting in its meadow.',
+    );
+    await expect(next.locator('p')).toHaveText(
+      'Open the map and set out for the High Draught to bring Twigjack home.',
+    );
+    await shot(page, 'homecoming-keeper-waits');
+
+    // The map says the same, and setting out goes straight back to the meadow.
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await openMap(page);
+    await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
+      'data-state',
+      'keeperWaits',
+    );
+    await action(page, 'embark-highDraught').click();
+    await expect(screen(page, 'befriend')).toBeVisible();
+  });
+});
+
 test.describe('the last page', () => {
   test('both endings, the choice turned back, and where Continue says you are', async ({
     page,
