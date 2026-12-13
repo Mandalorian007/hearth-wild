@@ -841,6 +841,10 @@ const CSS = /* css */ `
 .tc-overlay .hw-touch[data-scene="befriend"] .hw-tb[data-touch="interact"]:not([data-live]):not([data-down]) {
   opacity: calc(var(--ta, 0.9) * 0.4); background: var(--hw-paper); box-shadow: 0 4px 0 var(--hw-ink);
 }
+/* Friends: there is nothing left to offer, and the way home is the one gold thing to press. */
+.tc-overlay:has(.hw-screen[data-mood="friends"]) .hw-touch[data-scene="befriend"] .hw-tb[data-touch="interact"]:not([data-live]):not([data-down]) {
+  opacity: 0; visibility: hidden;
+}
 .tc-overlay .hw-tb i.hw-tb-ring {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: none; display: none;
   background: conic-gradient(#fff6d6 calc(360deg * var(--hold, 0)), rgba(42, 33, 48, 0.5) 0);

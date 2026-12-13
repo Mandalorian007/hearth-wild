@@ -235,7 +235,10 @@ const CSS = `
   animation: hwx-rise 0.5s ease-out;
 }
 .tc-overlay .hwx-banner h2 { font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 84px; margin: 0; color: var(--hw-glow); }
-.tc-overlay .hwx-banner p { font-size: 32px; margin: 0; max-width: 1100px; }
+.tc-overlay .hwx-banner p { font-size: 32px; margin: 0; max-width: 1100px; padding: 4px 22px; background: rgba(31, 26, 40, 0.66); border-radius: var(--hw-wobble-soft); text-shadow: none; }
+.tc-overlay[data-form-factor^="phone"] .hwx-banner p { font-size: 40px; max-width: 1240px; }
+/* A Warden's last line up in the top third: the banner stands under it, never through it. */
+.tc-overlay .hwx-say-top:has(.hwx-caption:not([data-hide])) ~ .hwx-banner { top: 410px; }
 @keyframes hwx-rise { 0% { opacity: 0; transform: translateY(18px); } 100% { opacity: 1; transform: none; } }
 
 .tc-overlay .hwx-chill { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.2s linear; box-shadow: inset 0 0 150px 40px ${PALETTE.frost}; }

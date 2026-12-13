@@ -314,6 +314,8 @@ export class StageDraw {
   private readonly obstacleSprite: string[] = [];
   /** What each obstacle is once the colour is back: the dead trees are in leaf. */
   private readonly obstacleWarm: string[] = [];
+  /** A kiln stands here: its own brick dome is the picture, so no boulder is put over it. */
+  private readonly obstacleKiln: boolean[] = [];
   private frostLights = 0;
   /** Whose ground this is (a Warden's glade), or '' on the road. */
   private arenaOf: keyof typeof WARDEN_DEFS | '' = '';
@@ -336,6 +338,13 @@ export class StageDraw {
       const sprite = stones || i % 3 === 2 ? BOULDER : 'deadTree';
       this.obstacleSprite.push(sprite);
       this.obstacleWarm.push(sprite === 'deadTree' ? LIVING[i % LIVING.length]! : sprite);
+      const o = s.stage.obstacles[i]!;
+      let kiln = false;
+      for (const p of s.stage.pulses ?? []) {
+        if (p.kind === 'kiln' && p.shape.kind === 'cone' && p.shape.x === o.x && p.shape.y === o.y)
+          kiln = true;
+      }
+      this.obstacleKiln.push(kiln);
     }
     if (s.stage.ground !== 'glade') {
       for (const id of Object.keys(WARDEN_DEFS) as (keyof typeof WARDEN_DEFS)[]) {
@@ -473,13 +482,16 @@ export class StageDraw {
         }
       }
     }
-    this.effectsGround(stage);
+    // The fight's clock stops once the glade is the creature's: a blessing caught mid-air then
+    // would hang there over the mended ground, so none is drawn.
+    if (!v.glade) this.effectsGround(stage);
 
     // ---- things standing in the world ----
     const so = this.so;
     const obs = s.stage.obstacles;
     for (let i = 0; i < obs.length; i++) {
       const o = obs[i]!;
+      if (this.obstacleKiln[i]) continue;
       stage.ground.dab(o.x, o.y, o.r, o.r * 0.8, INK, 0.28, 0.4);
       reset(so);
       so.scale = o.r / 62;
@@ -627,7 +639,7 @@ export class StageDraw {
       }
     }
 
-    this.effectsAir(stage);
+    if (!v.glade) this.effectsAir(stage);
     if (!v.freed && v.warm < 0.5) {
       if (ROAD_QUALITY.blightAir) {
         effects.blightAir(
@@ -1014,9 +1026,11 @@ export class StageDraw {
         for (let i = 0; i < 2; i++) {
           const gx = cx + (i === 0 ? -820 : 820);
           const open = free ? 46 : 0;
-          g.dab(gx, cy - open, 46, 190, GATE, 0.9, 0.1);
-          g.ring(gx, cy - open, 46, 190, INK, 2.4 * U, 0, 0, 0, 0.85);
-          g.dab(gx, cy - 8, 70, 240, WATER_DIM, free ? 0.5 : 0.22, 0.8);
+          // Mended, the gates are lifted, weathered wood with clear water under them: never a
+          // dark hole in a safe glade.
+          g.dab(gx, cy - open, 46, 190, free ? BRAMBLE_CANE : GATE, 0.9, 0.1);
+          g.ring(gx, cy - open, 46, 190, INK, 2.4 * U, 0, 0, 0, free ? 0.6 : 0.85);
+          g.dab(gx, cy - 8, 70, 240, free ? WATER_PALE : WATER_DIM, free ? 0.3 : 0.22, 0.8);
           if (i === 1 && wet > 0.05 && !free) {
             const run = (time * 260) % 300;
             stage.fx.streak(
@@ -1031,7 +1045,8 @@ export class StageDraw {
             stage.fx.streak(gx - 40, cy - 150, gx - 40, cy + 170, 3, WATER_PALE, 0.3 * wet);
           }
         }
-        if (wet > 0.05) {
+        // The film on the floor goes with the fight: its rings would read as marks to dodge.
+        if (wet > 0.05 && !free) {
           for (let i = 0; i < 5; i++) {
             const u = fract(time * 0.22 + i * 0.2);
             const rx = cx - 560 + i * 280;
