@@ -1004,6 +1004,12 @@ class ExpeditionScene implements GameScene {
           ctx.sfx('gather', { pan: this.pan(p.shape.x), rate: 0.6, gain: 0.5 });
         else if (e.kind === 'bolt')
           ctx.sfx('telegraph', { pan: this.pan(p.shape.x), rate: 1.8, gain: 0.4 });
+        else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln')
+          ctx.sfx(e.kind === 'stone' ? 'stoneSkin' : 'flameLow', {
+            pan: this.pan(p.shape.x),
+            rate: e.kind === 'stone' ? 0.7 : 1.5,
+            gain: e.kind === 'kiln' ? 0.18 : 0.35,
+          });
         break;
       }
       case 'pulseLand': {
@@ -1018,9 +1024,30 @@ class ExpeditionScene implements GameScene {
         } else if (e.kind === 'bolt') {
           ctx.sfx('telegraphLand', { pan: this.pan(p.shape.x), rate: 1.7, gain: e.hit ? 1 : 0.55 });
           if (e.hit) this.teachOnce('expedition.lesson.bolt');
+        } else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln') {
+          if (e.kind !== 'kiln' || e.hit)
+            ctx.sfx(e.kind === 'stone' ? 'telegraphLand' : 'flameLow', {
+              pan: this.pan(p.shape.x),
+              rate: e.kind === 'stone' ? 0.6 : 0.9,
+              gain: e.hit ? 0.9 : 0.45,
+            });
+          if (e.hit) this.teachOnce(`expedition.lesson.${e.kind}`);
         }
         break;
       }
+      case 'front':
+        // The slide: a crack as it lets go, a blow when it catches, a settling when it is done.
+        this.hud.fact('front', e.what);
+        ctx.sfx(
+          e.what === 'catch' ? 'telegraphLand' : e.what === 'settle' ? 'buildDone' : 'stoneSkin',
+          {
+            pan: this.pan(e.x),
+            rate: 0.6,
+            gain: e.what === 'settle' ? 0.5 : 0.85,
+          },
+        );
+        if (e.what === 'warn') this.teachOnce('expedition.lesson.slide');
+        break;
       case 'stray':
         // The moth: two rising notes when it takes wing after you, one low one when it hides.
         this.hud.fact('stray', e.what);
