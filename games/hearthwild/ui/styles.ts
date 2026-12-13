@@ -153,16 +153,17 @@ const CSS = /* css */ `
   background: var(--hw-dusk); color: var(--hw-text);
 }
 
-/* How to play: the words on the left, the controls on the right */
-.tc-overlay .hw-how-panel { width: calc(1640px + var(--hw-grow) * 400px); }
-.tc-overlay .hw-how { display: grid; grid-template-columns: 560px minmax(0, 1fr); gap: 0 52px; }
-.tc-overlay .hw-how[data-big] [data-note] { display: none; }
-.tc-overlay .hw-how[data-big] > .hw-row[data-end] { grid-column: 1; grid-row: 1; align-self: end; justify-content: flex-start; }
-.tc-overlay .hw-how[data-big] > .hw-how-keys { grid-column: 2; grid-row: 1; }
-.tc-overlay .hw-how[data-big] > .hw-how-words { grid-column: 1; grid-row: 1; }
-.tc-overlay .hw-how > .hw-row[data-end] { margin-top: 6px; }
+/* Settings: one group under another, each under its heading; the story's two doors last. */
+.tc-overlay .hw-settings { display: flex; flex-direction: column; gap: 20px; }
+.tc-overlay .hw-settings > .hw-stormwatch { margin-top: 6px; }
+.tc-overlay .hw-set-story { display: flex; align-items: center; gap: 12px 28px; flex-wrap: wrap; margin-top: 12px; }
+.tc-overlay .hw-set-story .tc-button { min-width: 11em; }
+.tc-overlay .hw-set-story > span { flex: 1 1 300px; font-size: 25px; color: var(--hw-ink-soft); }
+
+/* How to play: one column: the rule, each place in a few words, then the controls. */
+.tc-overlay .hw-how { display: flex; flex-direction: column; }
+.tc-overlay .hw-how-keys { margin-top: 8px; }
 .tc-overlay .hw-how h3 { margin: 10px 0 4px; }
-.tc-overlay .hw-how > .hw-row { grid-column: 1 / -1; }
 .tc-overlay .hw-how p { margin: 0 0 6px; font-size: 25px; line-height: 1.34; }
 .tc-overlay .hw-controls { border-collapse: collapse; width: 100%; font-size: 25px; }
 .tc-overlay .hw-controls .hw-key { min-width: 40px; height: calc(38px + var(--hw-grow) * 20px); font-size: 21px; padding: 0 10px; box-shadow: 0 3px 0 var(--hw-ink); }
@@ -241,6 +242,9 @@ const CSS = /* css */ `
 .tc-overlay:not([data-input="touch"]) .hw-controls [data-col="touch"],
 .tc-overlay[data-input="touch"] .hw-controls [data-col="keys"],
 .tc-overlay[data-input="touch"] .hw-controls [data-col="pad"] { display: none; }
+/* The controls of the device in hand, and only those (D-047). */
+.tc-overlay[data-device="gamepad"] .hw-controls [data-col="keys"],
+.tc-overlay:not([data-device="gamepad"]) .hw-controls [data-col="pad"] { display: none; }
 
 .tc-overlay .hw-objective::before {
   content: ''; width: 16px; height: 16px; flex: none; transform: rotate(45deg);
@@ -451,6 +455,35 @@ const CSS = /* css */ `
 /* By touch nothing is pressed on a keyboard: no hints, and no foot without a button in it. */
 .tc-overlay[data-input="touch"] .hw-frame-hints { display: none; }
 .tc-overlay[data-input="touch"] .hw-frame-foot:not([data-buttons]) { display: none; }
+
+/* ── The Menu button (ui/panels.ts; by touch it is the touch layer's own) ─────────────── */
+.tc-overlay .hw-menu-btn {
+  position: absolute; right: 28px; top: 24px; z-index: 6; pointer-events: auto; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 10px; min-height: 72px; padding: 0 18px; box-sizing: border-box;
+  font-family: var(--tc-font-body); font-size: 25px; font-weight: 700; color: var(--hw-ink);
+  background: var(--hw-paper); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  box-shadow: 4px 5px 0 rgba(20, 16, 26, 0.5);
+}
+/*
+ * Room for it. Each scene's HUD places its own top right corner; until it does so by this
+ * measure, the two boxes that stand there today step aside here (lane B, the road: yours).
+ */
+.tc-overlay { --hw-menu-room: 0px; }
+.tc-overlay:not([data-input="touch"]) { --hw-menu-room: 236px; }
+.tc-overlay:not([data-input="touch"]) .hw-hearth-home.hw-hearth-home { right: calc(28px + var(--hw-menu-room)); }
+.tc-overlay:not([data-input="touch"]) .hwx-tr.hwx-tr { top: 120px; }
+.tc-overlay .hw-menu-btn:hover { background: var(--hw-parchment-hi); }
+.tc-overlay .hw-menu-btn[hidden], .tc-overlay[data-input="touch"] .hw-menu-btn { display: none; }
+.tc-overlay .hw-menu-btn .hw-key { min-width: 38px; height: 38px; font-size: 19px; padding: 0 8px; }
+.tc-overlay .hw-ink-icon { width: 38px; height: 38px; flex: none; display: block; }
+.tc-overlay .hw-ink-icon path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tc-overlay .hw-frame-tab-pic .hw-ink-icon { width: 100%; height: 100%; }
+/* Something in the book is ready: a gold dot on its corner. */
+.tc-overlay .hw-menu-dot {
+  position: absolute; top: -9px; right: -9px; width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%;
+  background: var(--hw-lantern); border: 3px solid var(--hw-ink); box-shadow: 0 0 14px rgba(255, 217, 131, 0.9);
+}
+.tc-overlay .hw-menu-dot[hidden] { display: none; }
 
 /* ── The upgrade row (ui/upgrade-row.ts) ───────────────────────────────── */
 .tc-overlay .hw-up {

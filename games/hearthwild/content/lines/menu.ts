@@ -195,6 +195,10 @@ export const MENU_LINES = {
   'menu.settings.story': 'The story',
   'menu.settings.closeBook': 'Close the book',
   'menu.settings.closeBook.note': 'Back to the title. Your story is kept.',
+  'menu.settings.closeBook.title': 'Close the book?',
+  'menu.settings.closeBook.body': 'You go back to the title. Your story is kept as it is now.',
+  'menu.settings.closeBook.yes': 'Close the book',
+  'menu.settings.closeBook.no': 'Keep reading',
   'menu.settings.reset': 'Reset story',
   'menu.settings.reset.note': 'Start again from the first page.',
 } as const;

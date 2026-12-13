@@ -409,19 +409,40 @@ function canScroll(body: HTMLElement, dir: number): boolean {
   return dir > 0 ? body.scrollTop + body.clientHeight < body.scrollHeight - 2 : body.scrollTop > 1;
 }
 
+/** A control of the page itself: in the scrolling body, and not in its pinned foot. */
+function inPage(body: HTMLElement, el: Element): boolean {
+  return body.contains(el) && !el.closest('[data-hw-foot]');
+}
+
 /**
- * Up and Down read the page before they leave it: when the next stop that way is the pinned
- * foot (or there is none) and the body still has more to show, the arrow scrolls the body. So a
- * page with one button (how to play, a homecoming) scrolls with the arrows, and a list still
- * walks its rows. Returns true when it scrolled.
+ * Whether the focus has a stop to go to in the page that way (1 down, -1 up) from where it is:
+ * from a page control, the next one; from above the page (a frame's tabs and Close), any, going
+ * down; from below it (the foot), any, going up; from nowhere, any.
+ */
+function pageStop(panel: HTMLElement, body: HTMLElement, dir: number): boolean {
+  const items = focusableWithin(panel);
+  const active = panel.ownerDocument.activeElement as HTMLElement | null;
+  const at = active ? items.indexOf(active) : -1;
+  if (!active || at < 0) return items.some((el) => inPage(body, el));
+  if (inPage(body, active)) {
+    const next = items[at + dir];
+    return next !== undefined && inPage(body, next);
+  }
+  const above =
+    !body.contains(active) &&
+    (body.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+  return (above ? dir > 0 : dir < 0) && items.some((el) => inPage(body, el));
+}
+
+/**
+ * Up and Down read the page before they leave it: when there is no stop left in the page that
+ * way and the body still has more to show, the arrow scrolls the body. So a page with nothing
+ * to press on it (how to play, a homecoming) scrolls with the arrows, and a list still walks
+ * its rows. Returns true when it scrolled.
  */
 function scrollBeforeFocus(panel: HTMLElement, body: HTMLElement, dir: number): boolean {
   if (!canScroll(body, dir)) return false;
-  const items = focusableWithin(panel);
-  const at = items.indexOf(panel.ownerDocument.activeElement as HTMLElement);
-  const next = at < 0 ? undefined : items[at + dir];
-  if (next && !next.closest('[data-hw-foot]')) return false;
-  if (at < 0 && items.some((el) => !el.closest('[data-hw-foot]'))) return false;
+  if (pageStop(panel, body, dir)) return false;
   body.scrollBy({ top: dir * Math.round(body.clientHeight * SCROLL_STEP), behavior: 'auto' });
   return true;
 }
@@ -502,8 +523,9 @@ function guardPanel(
   doc.addEventListener('pointerdown', onPointerDown, true);
   doc.addEventListener('click', onClick, true);
 
-  // A held stick or d-pad scrolls the body while the focus rests on the pinned foot (or on
-  // nothing): the pad's own navigation has nowhere else to go there. Runs only while this panel
+  // A held stick or d-pad scrolls the body while the focus rests outside the page (its foot, a
+  // frame's top row, nothing) with no stop in the page that way: the pad's own navigation has
+  // nowhere else to go there. Runs only while this panel
   // is on top.
   let frame = 0;
   let last = 0;
@@ -515,7 +537,8 @@ function guardPanel(
     const dir = padVertical();
     if (dir === 0 || !canScroll(body, dir)) return;
     const active = doc.activeElement;
-    if (active && active !== handle.element && !active.closest('[data-hw-foot]')) return;
+    if (active && active !== handle.element && inPage(body, active)) return;
+    if (pageStop(handle.element, body, dir)) return;
     body.scrollTop += dir * PAD_SCROLL * dt;
   };
   frame = requestAnimationFrame(tick);

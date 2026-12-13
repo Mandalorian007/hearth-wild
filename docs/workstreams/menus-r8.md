@@ -74,6 +74,36 @@ well, so `hud-fit.spec.ts` finds it either way; count it once.
 - Commit 0: `upgrades.ts` (39 tests), `frame.ts` (17 tests), `upgrade-row.ts` (7 tests),
   `menu.ts`, the styles, `head`/`foot` slots on `openPanel`.
 
+- Commit 1 (`cefa8ea`): the frame under every existing panel. Close at the top right, the foot
+  only for buttons, no behaviour change.
+- Commit 2: the menu (`ui/menu.ts`), with How to play and Settings as its pages
+  (`ui/pages/*`). Pause is the menu; one Menu button at the top right on every device (Esc,
+  pad Start, a tap); the title and the road open the same book. The map has no menu: Esc and
+  Start walk back to the hearth.
+
+### What commit 2 publishes (lane B and the other lanes read this)
+
+- `ctx.panels.pause(page?)`: opens the book (on `page` when given). No-op on the map or when
+  it is open. `ctx.panels.book`: the open `MenuHandle` or null (`select(id)`, `refresh()`,
+  `retab()`, `close()`).
+- `ctx.panels.pages(provider)`: a place gives the book its own pages (returns the release).
+  Commits 3 and 4 use it for Gear, Hearth, Keepers and Plans; nothing in `scenes/hearth/**`
+  has to call it.
+- `ctx.panels.settings()` and `howToPlay()` still exist: they turn the open book to that page,
+  or open the title's two-page book.
+- The book's panel keeps the old class names so the specs of other lanes still find it:
+  `hw-pause-panel` in play, plus `hw-settings-panel` or `hw-how-panel` while that page is
+  selected. New: `hw-menu-panel`, `data-place="home|road|title"`, `data-page=<id>`.
+- The road's "Walk home to the hearth" is a foot button of the book on every page
+  (`[data-action="walk-home"]`, the same words), still through `ctx.panels.walkHome(question)`.
+- The Menu button: `[data-hud="menu"]`. By keys and pad it is `button.hw-menu-btn` on the
+  overlay root; by touch it is the old `.hw-tb[data-touch="pause"]` with a new face (book
+  icon, "Menu"), in the same place, so `hand(page, 'pause')` still finds it. Both carry a
+  hidden `.hw-menu-dot` for commit 5.
+- Settings ends with groups: `.hw-set-group[data-group="sound|comfort|story"]`; the Stormwatch
+  section is its own group before "The story". To add a group, append to the list in
+  `ui/pages/settings.ts`.
+
 ## Decisions made here (for the PM to record or overrule)
 
 - A new plan is a `kind: 'building'` row with `id: 'plan:<kind>'`, `gives: 'new'`, `act:
@@ -83,11 +113,42 @@ well, so `hud-fit.spec.ts` finds it either way; count it once.
 - Time words are `minute1 | minute2 | nightfall | morning | tomorrow`, the same names and
   thresholds as craft-r7's `gearWhen`; after that merge `whenOf` can delegate to it.
 - Only the selected tab takes the focus. Up and Down walk tab, strip, page, foot; Left and
-  Right on the tab turn the page; Tab, Shift+Tab, LB and RB turn it from anywhere. On the pad,
-  d-pad left and right on the tab row move along the top row (tab, Close): pages turn with LB
-  and RB, as the hint says.
+  Right on the tab turn the page; Tab, Shift+Tab, LB and RB turn it from anywhere.
 - After a page turns, the focus is on its tab (never inside a page not yet read).
+
+- (2) "Close the book" (to the title) is in Settings' last group, "The story", behind a
+  question ("Close the book" / "Keep reading"), beside "Reset story". The title's Settings has
+  no story group: there is no story open to close or reset from the cover.
+- (2) There is no "Resume" button: Close at the top right, Esc, B, Start, or a tap outside.
+- (2) How to play keeps its words (the doc sync owns them) but is one column, and its controls
+  table shows only the column of the device in hand at every size, not only on a small phone.
+- (2) On a page with nothing to press (How to play), Up and Down, the d-pad and the stick
+  scroll the page and the focus stays on the tab. The scroll rule moved into `ui/kit.ts`
+  (`pageStop`): an arrow scrolls when there is no stop left in the page that way.
+- (2) The engine's pad navigation walks a panel in DOM order, so d-pad down from a tab went to
+  Close. The frame mends it on `focusin`: down from a tab goes into the page, up from the
+  first control comes back to the tab, left and right on a tab turn the page (this replaces
+  the commit 0 note that they move along the top row).
+- (2) With keys the arrows do not stop on Close (Esc closes; a mouse or a thumb presses it).
+  The pad reaches it with B. On the road the book opens with the focus on Close, so a press
+  of A or Enter in the heat of a fight goes back to the fight.
+- (2) Until lane B and the road place their own top-right boxes, `ui/styles.ts` makes room for
+  the Menu button by keys and pad: `--hw-menu-room` on the overlay (236px, 0 by touch),
+  `.hw-hearth-home { right: calc(28px + var(--hw-menu-room)) }` and `.hwx-tr { top: 120px }`.
+  These two rules style other lanes' boxes from my file and should move to their owners.
 
 ## Requests
 
-- (none yet)
+- Lane B, `tests/e2e/touch.spec.ts:410` and `:471`: `getByRole('button', { name: 'Resume' })`
+  no longer exists. Use `pause.locator('[data-close]')` (or `action(page, 'close')`).
+- Lane B, `tests/e2e/touch.spec.ts:1525`: Settings in the book is a tab:
+  `pause.getByRole('tab', { name: 'Settings' })`.
+- Lane B: place `.hw-hearth-home` (the Day box) with `--hw-menu-room` in
+  `scenes/hearth/styles.ts`, then tell me to drop my rule. The road lane: the same for
+  `.hwx-tr` in the expedition styles.
+- Lane B, for commit 4: `build` and `ledger` leave `Action`. Every `input.pressed('build')`,
+  `pressed('ledger')` and their HUD buttons in `scenes/hearth/**`, and their rows in
+  `tests/e2e/helpers.ts` and the hearth specs, go at the same time, or `pnpm check` goes red
+  on the merge. PM: say which of us goes first.
+- Docs sync: How to play still has the rows "Build" and "Ledger" until commit 4, and
+  `menu.howto.*` in `content/lines/menu.ts` is not used yet.

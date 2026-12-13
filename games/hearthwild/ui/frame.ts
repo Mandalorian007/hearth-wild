@@ -100,6 +100,22 @@ function padShoulders(): number {
   return Math.sign(dir);
 }
 
+/** Where the d-pad or the left stick points on any pad: 'u', 'd', 'l', 'r', or '' for nowhere. */
+function padArrow(): '' | 'u' | 'd' | 'l' | 'r' {
+  const pads =
+    typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) {
+    if (!p) continue;
+    const x = p.axes[0] ?? 0;
+    const y = p.axes[1] ?? 0;
+    if (p.buttons[12]?.pressed || y <= -0.6) return 'u';
+    if (p.buttons[13]?.pressed || y >= 0.6) return 'd';
+    if (p.buttons[14]?.pressed || x <= -0.6) return 'l';
+    if (p.buttons[15]?.pressed || x >= 0.6) return 'r';
+  }
+  return '';
+}
+
 function tabEl(tab: FrameTab, selected: boolean): HTMLElement {
   const n = tab.count ?? 0;
   // Not a <button>: only the selected tab takes the focus, so Up and Down walk
@@ -287,13 +303,19 @@ export function openFrame(ctx: GameCtx, spec: FrameSpec): FrameHandle {
       // From the top row straight into the page: Close is beside the tabs, not under them.
       if (!top.contains(active)) return;
       const first = below()[0];
-      if (!first) return;
       e.preventDefault();
+      // Nothing to press on this page: the arrow has read it to its end, and the focus stays.
+      if (!first) return;
       first.focus({ preventScroll: true });
       first.scrollIntoView?.({ block: 'nearest' });
     } else if (e.key === 'ArrowUp') {
       // From the first control up to the tab, not to Close at the far end of the row.
-      if (top.contains(active) || below()[0] !== active) return;
+      const first = below()[0];
+      if (top.contains(active)) {
+        if (!first) e.preventDefault();
+        return;
+      }
+      if (first !== active) return;
       e.preventDefault();
       focusOn(null);
     }
@@ -302,6 +324,35 @@ export function openFrame(ctx: GameCtx, spec: FrameSpec): FrameHandle {
     const tab = (e.target as Element | null)?.closest?.('[role="tab"]') as HTMLElement | null;
     if (tab && tabRow.contains(tab)) turn(tab.dataset.tab ?? '');
   };
+  // The pad's d-pad walks the panel's controls in their order (the engine's PadNav), which puts
+  // Close between the tabs and the page. The same rules as the arrow keys, then, applied to
+  // where the pad's move landed: down from a tab is into the page, up from the page's first
+  // control is the tab, and left and right on a tab turn the page.
+  let was: HTMLElement | null = null;
+  let mending = false;
+  const onFocusIn = (e: FocusEvent): void => {
+    const from = was;
+    const to = e.target as HTMLElement;
+    was = to;
+    if (mending || !from || from === to || !isTop()) return;
+    const dir = padArrow();
+    if (dir === '') return;
+    const fromTab = tabRow.contains(from);
+    mending = true;
+    if (fromTab && dir === 'd' && to === close) {
+      // Nothing to press under the tabs: the pad scrolls the page, and the focus stays put.
+      const first = below()[0] ?? from;
+      first.focus({ preventScroll: true });
+      if (first !== from) first.scrollIntoView?.({ block: 'nearest' });
+    } else if (fromTab && (dir === 'l' || dir === 'r') && paged()) {
+      step(dir === 'r' ? 1 : -1);
+    } else if (dir === 'u' && to === close && !top.contains(from)) {
+      focusOn(null);
+    }
+    mending = false;
+    was = doc.activeElement as HTMLElement | null;
+  };
+  el.addEventListener('focusin', onFocusIn);
   doc.addEventListener('keydown', onKeyDown, true);
   tabRow.addEventListener('click', onClick);
   close.addEventListener('click', () => {

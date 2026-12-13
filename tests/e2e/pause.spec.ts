@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, panel, screen, startStory, tap } from './helpers';
 
 test.describe('pause', () => {
-  test('Esc pauses and resumes; the title has no pause', async ({ page }) => {
+  test('Esc opens the book and closes it; the title has no book of its own', async ({ page }) => {
     await boot(page);
     await tap(page, 'Escape');
     await page.waitForTimeout(200);
@@ -13,7 +13,8 @@ test.describe('pause', () => {
     const pause = panel(page, 'hw-pause-panel');
     await tap(page, 'Escape');
     await expect(pause).toBeVisible();
-    await expect(pause.getByRole('button', { name: 'Resume' })).toBeFocused();
+    // The game waits under the book, and the focus is in it.
+    await expect(pause.locator(':focus')).toHaveCount(1);
     await tap(page, 'Escape');
     await expect(pause).toHaveCount(0);
     await expect(screen(page, 'hearth')).toBeVisible();
@@ -28,31 +29,43 @@ test.describe('pause', () => {
     }
     await tap(page, 'Escape');
     await expect(pause).toBeVisible();
-    await pause.getByRole('button', { name: 'Resume' }).click();
+    await action(page, 'close').click();
     await expect(pause).toHaveCount(0);
   });
 
-  test('the pause menu is keyboard navigable and leads to the title', async ({ page }) => {
+  test('the book is keyboard navigable and leads to the title', async ({ page }) => {
     await boot(page);
     await startStory(page);
     await tap(page, 'Escape');
     const pause = panel(page, 'hw-pause-panel');
-    await expect(pause.getByRole('button', { name: 'Resume' })).toBeFocused();
-    await page.keyboard.press('ArrowDown');
-    await expect(pause.getByRole('button', { name: 'Settings' })).toBeFocused();
-    await page.keyboard.press('Enter');
+    const selected = pause.locator('[role="tab"][aria-selected="true"]');
+    // Tab turns the pages; Settings is the last of them.
+    for (let i = 0; i < 6 && !/Settings/.test((await selected.textContent()) ?? ''); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(selected).toHaveText(/Settings/);
     await expect(panel(page, 'hw-settings-panel')).toBeVisible();
+    // Down the page by the arrows to the story's first door, and through it.
+    const door = action(page, 'close-book');
+    for (let i = 0; i < 30 && !(await door.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('ArrowDown');
+    }
+    await expect(door).toBeFocused();
+    await page.keyboard.press('Enter');
+    const ask = page.locator('.tc-panel[data-confirm="close-book"]');
+    await expect(ask).toBeVisible();
     await tap(page, 'Escape');
-    await expect(panel(page, 'hw-settings-panel')).toHaveCount(0);
+    await expect(ask).toHaveCount(0);
     await expect(pause).toBeVisible();
 
-    await pause.getByRole('button', { name: 'Close the book' }).click();
+    await door.click();
+    await ask.getByRole('button', { name: 'Close the book' }).click();
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await expect(screen(page, 'title')).toBeVisible();
     await expect(action(page, 'continue')).toBeVisible();
   });
 
-  test('on an expedition the pause menu offers the walk home', async ({ page }) => {
+  test('on an expedition the book offers the walk home', async ({ page }) => {
     await boot(page, `${DEV_URL}?scene=expedition`);
     await tap(page, 'Escape');
     const pause = panel(page, 'hw-pause-panel');
