@@ -21,7 +21,7 @@ import { button, chip, openPanel } from '../../ui/kit';
 
 const CSS = /* css */ `
 .tc-overlay .hw-homecoming-panel { width: calc(980px + var(--hw-grow) * 700px); }
-.tc-overlay .hw-home { display: flex; flex-direction: column; gap: 16px; font-size: 27px; line-height: 1.36; }
+.tc-overlay .hw-home { display: flex; flex-direction: column; gap: calc(16px - var(--hw-grow) * 14px); font-size: 27px; line-height: 1.36; }
 .tc-overlay .hw-home p { margin: 0; }
 .tc-overlay .hw-home-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .tc-overlay .hw-home-head p { font-family: var(--tc-font-display); font-style: italic; font-size: 36px; line-height: 1.18; }
@@ -30,7 +30,7 @@ const CSS = /* css */ `
   margin: 0 0 8px; font-family: var(--tc-font-body); font-style: normal; font-weight: 600;
   font-size: 21px; letter-spacing: 1.5px; text-transform: uppercase; color: rgba(42, 33, 48, 0.66);
 }
-.tc-overlay .hw-home section { border-top: 3px dashed rgba(185, 151, 102, 0.85); padding-top: 14px; }
+.tc-overlay .hw-home section { border-top: 3px dashed rgba(185, 151, 102, 0.85); padding-top: calc(14px - var(--hw-grow) * 10px); }
 .tc-overlay .hw-home ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 .tc-overlay .hw-home li { display: flex; gap: 14px; align-items: baseline; }
 .tc-overlay .hw-home li::before {
