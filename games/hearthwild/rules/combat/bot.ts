@@ -18,7 +18,10 @@ import { chance, createRng } from '../rng';
 import type { BlessingId, DestinationId, ExpeditionKit, ResourceId, Rng } from '../types';
 import { companionMode, wardenOpen } from './core';
 import { type Exit, exitFrom, pointInShape } from './geom';
+import { hasNav, walkDistance, wayToward } from './nav';
+import { PULSE_KINDS, pulseLandsIn } from './pulses';
 import { type CombatOptions, createCombat, stepCombat } from './sim';
+import { TRAVERSAL } from './traversal';
 import type { CombatInput, CombatState, CombatStatus, Hollow } from './types';
 
 export interface BotOptions {
@@ -238,6 +241,18 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
     return input;
   }
 
+  // The lock's wave (and any harmless ground that lands on a beat): step through it dry.
+  const pulses = s.stage.pulses;
+  if (pulses && !bot.mash && t.sidestepCooldown <= 0 && t.rooted <= 0) {
+    for (let i = 0; i < pulses.length; i++) {
+      const p = pulses[i]!;
+      if (p.kind !== 'wave' || PULSE_KINDS[p.kind].harm || s.pulses[i]!.phase !== 'warn') continue;
+      if (pulseLandsIn(p, s.time) > 0.1 || !pointInShape(p.shape, t.x, t.y)) continue;
+      input.sidestep = true;
+      return input;
+    }
+  }
+
   const target = pickTarget(bot, s);
   if (!target) {
     wander(bot, s, input);
@@ -257,6 +272,14 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
   if (gap > 95) {
     input.moveX = ux;
     input.moveY = uy;
+    // Behind a wall: go round, the way the arrow would show.
+    if (hasNav(s) && wayToward(s, t.x, t.y, target.x, target.y, WAY)) {
+      const wd = Math.hypot(WAY.x - t.x, WAY.y - t.y);
+      if (wd > 1) {
+        input.moveX = (WAY.x - t.x) / wd;
+        input.moveY = (WAY.y - t.y) / wd;
+      }
+    }
   }
   // The duel: a closed guard is not struck. The bot stays close and waits for its opening.
   const waiting = !bot.mash && target.boss !== null && !strikable(target);
@@ -321,6 +344,8 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
 }
 
 const aim = { x: 0, y: 0 };
+/** Scratch: the next point of a way round walls. */
+const WAY = { x: 0, y: 0 };
 
 function duelling(s: CombatState): boolean {
   for (const h of s.hollows) if (h.boss && live(h)) return true;
@@ -373,21 +398,45 @@ function avoid(bot: Bot, s: CombatState, input: CombatInput, speed: number): voi
 /** How wide the bot walks round the way out while there is still something to gather. */
 const EXIT_BERTH = 100;
 
-/** How far out of its way (px, there and back) the bot goes for a gather spot before the fight is done. */
+/**
+ * How far out of its way (px, there and back) the bot goes for a gather spot before the fight
+ * is done: on an open field, and on a stage with walls (where a side way is a real detour).
+ */
 const DETOUR = 520;
+const SIDE_WAY = 2400;
+/** How far it goes to light a lamp that no gate needs (it keeps the cold off the way). */
+const LAMP_DETOUR = 400;
+const LAMP_NEAR = 520;
 
-/** The nearest untaken node that is hardly a detour on the way to (gx, gy), or -1. */
+/**
+ * The nearest untaken node (or, as `-1 - i`, unlit stone `i`) that is hardly a detour on the
+ * way to (gx, gy); `NONE` when there is none.
+ */
+const NONE = Number.MIN_SAFE_INTEGER;
 function spotOnTheWay(s: CombatState, gx: number, gy: number): number {
   const t = s.traveller;
-  const direct = Math.hypot(gx - t.x, gy - t.y);
-  let best = -1;
+  const direct = walkDistance(s, t.x, t.y, gx, gy);
+  const budget = hasNav(s) ? SIDE_WAY : DETOUR;
+  let best = NONE;
   let bestD = Number.POSITIVE_INFINITY;
   for (let i = 0; i < s.nodes.length; i++) {
     const n = s.nodes[i]!;
     if (n.taken) continue;
-    const d = Math.hypot(n.x - t.x, n.y - t.y);
-    if (d + Math.hypot(gx - n.x, gy - n.y) - direct > DETOUR || d >= bestD) continue;
+    const d = walkDistance(s, t.x, t.y, n.x, n.y);
+    if (d >= bestD || d + walkDistance(s, n.x, n.y, gx, gy) - direct > budget) continue;
     best = i;
+    bestD = d;
+  }
+  const stones = s.stage.stones;
+  if (!stones) return best;
+  // A lamp close by comes before goods further off; otherwise the goods first.
+  if (best !== NONE) bestD = Math.min(bestD, LAMP_NEAR);
+  for (let i = 0; i < stones.length; i++) {
+    if (s.stones[i]!.lit) continue;
+    const n = stones[i]!;
+    const d = walkDistance(s, t.x, t.y, n.x, n.y);
+    if (d >= bestD || d + walkDistance(s, n.x, n.y, gx, gy) - direct > LAMP_DETOUR) continue;
+    best = -1 - i;
     bestD = d;
   }
   return best;
@@ -417,18 +466,31 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
       for (let i = 0; i < s.nodes.length; i++) {
         const n = s.nodes[i]!;
         if (n.taken) continue;
-        const nd = Math.hypot(n.x - t.x, n.y - t.y);
+        const nd = walkDistance(s, t.x, t.y, n.x, n.y);
         if (nd < nodeD) {
           node = i;
           nodeD = nd;
         }
       }
     }
-    if (node >= 0) {
+    const lampFirst =
+      s.objective.id === 'lightWay' &&
+      s.pathMarker !== null &&
+      walkDistance(s, t.x, t.y, s.pathMarker.x, s.pathMarker.y) < nodeD;
+    if (node >= 0 && !lampFirst) {
       gx = s.nodes[node]!.x;
       gy = s.nodes[node]!.y;
       stopAt = Math.min(65, GATHER.reach - 25);
-      if (nodeD <= stopAt) {
+      if (Math.hypot(gx - t.x, gy - t.y) <= stopAt) {
+        input.interact = true;
+        return;
+      }
+    } else if (s.objective.id === 'lightWay' && s.pathMarker) {
+      // A hedge is across the way out: its lamp first.
+      gx = s.pathMarker.x;
+      gy = s.pathMarker.y;
+      stopAt = Math.min(65, TRAVERSAL.stone.reach - 25);
+      if (Math.hypot(gx - t.x, gy - t.y) <= stopAt) {
         input.interact = true;
         return;
       }
@@ -441,11 +503,23 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
     gy = s.pathMarker.y;
     // Goods lie along the way: a spot that is hardly a detour is taken in passing.
     // (On a glade: a Warden's ground is walked as it always was.)
-    const node = bot.gather && s.stage.ground === 'glade' ? spotOnTheWay(s, gx, gy) : -1;
-    if (node >= 0) {
-      gx = s.nodes[node]!.x;
-      gy = s.nodes[node]!.y;
-      stopAt = Math.min(65, GATHER.reach - 25);
+    const lamp = s.objective.id === 'lightWay';
+    // The detour is counted against the whole way (to the way out, where the stage has a route).
+    const exit = s.stage.exit;
+    const through =
+      s.stage.route && walkDistance(s, t.x, t.y, exit.x, exit.y) < Number.POSITIVE_INFINITY;
+    const node =
+      bot.gather && s.stage.ground === 'glade'
+        ? spotOnTheWay(s, through ? exit.x : gx, through ? exit.y : gy)
+        : NONE;
+    if (node !== NONE) {
+      const at = node >= 0 ? s.nodes[node]! : s.stage.stones![-1 - node]!;
+      gx = at.x;
+      gy = at.y;
+    }
+    if (lamp || node !== NONE) {
+      // A lamp is lit, and goods are picked, with the one hold.
+      stopAt = Math.min(65, TRAVERSAL.stone.reach - 25);
       if (Math.hypot(gx - t.x, gy - t.y) <= stopAt) {
         input.interact = true;
         return;
@@ -454,10 +528,13 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
   } else {
     return;
   }
-  let dx = gx - t.x;
-  let dy = gy - t.y;
+  if (Math.hypot(gx - t.x, gy - t.y) <= stopAt) return;
+  // Round the walls, the way the arrow shows.
+  const far = hasNav(s) && wayToward(s, t.x, t.y, gx, gy, WAY) && (WAY.x !== gx || WAY.y !== gy);
+  let dx = (far ? WAY.x : gx) - t.x;
+  let dy = (far ? WAY.y : gy) - t.y;
   const d = Math.hypot(dx, dy);
-  if (d <= stopAt) return;
+  if (d < 1) return;
   dx /= d;
   dy /= d;
   // Lean round rocks that are in the way; and, with goods still to gather, round the way

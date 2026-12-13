@@ -263,6 +263,50 @@ export function box(x0: number, y0: number, x1: number, y1: number): WallDef {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
+/** The beat of a wind lane (traversal §3.2): 0.8 s of warning, 2.0 s of blow, 1.7 s of lull. */
+export const WIND_BEAT = { period: 4.5, warn: 0.8, on: 2.0 } as const;
+
+/** A wind lane from (x, y) blowing along (dx, dy) for `len`, `half` wide each side. */
+export function lane(
+  id: string,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  len: number,
+  half: number,
+  offset = 0,
+): PulseDef {
+  return {
+    id,
+    kind: 'wind',
+    shape: { kind: 'band', x, y, dx, dy, len, half },
+    ...WIND_BEAT,
+    offset,
+  };
+}
+
+/** The beat of the lock's wave (traversal §3.5): every 8 s, 1 s of warning. */
+export const WAVE_BEAT = { period: 8, warn: 1, on: 0.6 } as const;
+
+/** One band of the lock's wave: from (x, y) rolling along +x for `len`, `half` wide each side. */
+export function swell(
+  id: string,
+  x: number,
+  y: number,
+  len: number,
+  half: number,
+  offset = 0,
+): PulseDef {
+  return {
+    id,
+    kind: 'wave',
+    shape: { kind: 'band', x, y, dx: 1, dy: 0, len, half },
+    ...WAVE_BEAT,
+    offset,
+  };
+}
+
 /**
  * Walls from the open ground: everything of the stage that no `open` rectangle covers, as a few
  * large rectangles. Roads and rooms are what an author thinks in; the walls are what is left.

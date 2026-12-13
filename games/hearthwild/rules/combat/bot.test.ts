@@ -26,6 +26,8 @@ const WARDEN_STAGE_SECONDS = 140;
 /** Flame left when the way opens, as a share of the lantern: worst seed, and the mean. */
 const WORST_FLAME = 0.4;
 const MEAN_FLAME = 0.6;
+/** Stages that begin behind a shut gate: a traveller who stands at the start is never reached. */
+const SHUT_IN: readonly string[] = ['greenwake-1'];
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const sum = (rs: StageResult[], f: (r: StageResult) => number) => rs.reduce((a, r) => a + f(r), 0);
@@ -72,7 +74,9 @@ describe.each(ALL_STAGES.map((st) => [st.id, st] as const))('the bot on %s', (_i
       expect(r.won).toBe(false);
       // The road's first glade teaches: nothing comes hunting a traveller who stands at the
       // start reading (mechanics.test.ts covers standing still inside its fight).
-      if (isFirstGlade(stage)) {
+      // And where a shut hedge stands between the start and everything else (the lamp that
+      // opens it is taught alone and safe), nothing can come either: walls stop Hollows.
+      if (isFirstGlade(stage) || SHUT_IN.includes(stage.id)) {
         expect(r.status).toBe('active');
         continue;
       }

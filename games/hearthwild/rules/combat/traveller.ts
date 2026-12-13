@@ -30,6 +30,7 @@ import {
   wardenOpen,
 } from './core';
 import { angleDiff, type BandShape, pointInShape, type Shape } from './geom';
+import { lightStone, STONE_HOLD, stoneInReach } from './traversal';
 import type { CombatInput, CombatState, Effect, Hollow } from './types';
 
 function addEffect(
@@ -771,6 +772,18 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
     if (d <= nearD) {
       near = i;
       nearD = d;
+    }
+  }
+  // A waystone in reach is lit with the same hold (the nearer of the two wins the ring).
+  const stone = stoneInReach(s);
+  if (stone >= 0) {
+    const sd = s.stage.stones![stone]!;
+    if (Math.hypot(sd.x - t.x, sd.y - t.y) <= nearD) {
+      if (stepGatherHold(t, input.interact, STONE_HOLD + stone, dt)) {
+        dropGatherHold(t);
+        lightStone(s, stone);
+      }
+      return;
     }
   }
   // The ring fills while the key is held in reach; full, the goods pop and the next pick starts.

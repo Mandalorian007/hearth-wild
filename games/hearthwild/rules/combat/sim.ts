@@ -31,10 +31,24 @@ import {
   spawnHollow,
   spawnWarden,
 } from './core';
+import { createFront, stepFront } from './front';
 import { bandEndX, bandEndY, pointInShape } from './geom';
 import { stepHollows } from './hollows';
+import { stepPulses } from './pulses';
+import { createStray, stepStray } from './stray';
 import { stepTraveller } from './traveller';
+import {
+  createGates,
+  createPulses,
+  createStones,
+  createWalls,
+  packCanHunt,
+  packWakes,
+  stepTraversal,
+  wayMarker,
+} from './traversal';
 import type { CombatEvent, CombatInput, CombatState, Telegraph } from './types';
+import { clipMove, fliesOver, riseAt } from './walls';
 
 /** The longest step the sim will take at once; longer `dt`s are split. */
 export const MAX_STEP = 1 / 30;
@@ -143,8 +157,19 @@ export function createCombat(
     encounters: stage.encounters.map(() => ({ state: 'waiting', wave: 0, hunted: false })),
     nodes: stage.nodes.map((n) => ({ ...n, taken: false })),
     hintsShown: stage.hints.map(() => false),
-    objective: { id: 'followPath', left: 0, warden: null },
+    objective: { id: 'followPath', left: 0, warden: null, lit: 0, of: 0 },
     pathMarker: null,
+    marker: { x: 0, y: 0 },
+    walls: createWalls(stage),
+    wallVersion: 0,
+    stones: createStones(stage),
+    gates: createGates(stage),
+    pulses: createPulses(stage),
+    chill: 0,
+    inMurk: false,
+    routeAt: 0,
+    front: createFront(stage),
+    stray: createStray(stage),
     exitArmed: false,
     exitWait: 0,
     restless: stage.restless,
@@ -200,6 +225,11 @@ function heldOnly(input: CombatInput): CombatInput {
 function subStep(s: CombatState, input: CombatInput, dt: number): void {
   s.time += dt;
   stepTraveller(s, input, dt);
+  // The road itself: gates, murk, the route; ground that beats; what slices B and C add.
+  stepTraversal(s, dt);
+  stepPulses(s, dt);
+  if (s.front) stepFront(s, dt);
+  if (s.stray) stepStray(s, dt);
   stepTelegraphs(s, dt);
   for (let i = s.projectiles.length - 1; i >= 0; i--) {
     const p = s.projectiles[i]!;
@@ -271,6 +301,20 @@ function land(s: CombatState, tg: Telegraph): void {
     const st = s.stage;
     owner.toX = Math.max(owner.radius, Math.min(st.width - owner.radius, tg.carryX));
     owner.toY = Math.max(owner.radius, Math.min(st.height - owner.radius, tg.carryY));
+    if (s.walls.length > 0) {
+      // A lunge or a charge ends at a wall, never on the far side of it.
+      const u = clipMove(
+        s,
+        owner.x,
+        owner.y,
+        owner.toX,
+        owner.toY,
+        owner.radius,
+        fliesOver(s, owner),
+      );
+      owner.toX = owner.x + (owner.toX - owner.x) * u;
+      owner.toY = owner.y + (owner.toY - owner.y) * u;
+    }
     setState(owner, 'attack', HOLLOW_RULES.lungeSeconds);
   } else if (!owner.boss && owner.state === 'windup') {
     setState(owner, 'recover', HOLLOW_DEFS[owner.kind as HollowKind].recover);
@@ -394,6 +438,9 @@ function startEncounter(s: CombatState, index: number, hunted: boolean): void {
   }
 }
 
+/** Scratch: where a Hollow rises. */
+const RISE = { x: 0, y: 0 };
+
 function spawnWave(s: CombatState, index: number): void {
   const def = s.stage.encounters[index]!;
   const e = s.encounters[index]!;
@@ -402,7 +449,8 @@ function spawnWave(s: CombatState, index: number): void {
   const t = s.traveller;
   const flip = t.x > def.x ? -1 : 1;
   for (const sp of wave) {
-    const h = spawnHollow(s, sp.kind, def.x + sp.dx * flip, def.y + sp.dy, index);
+    riseAt(s, def.x, def.y, def.x + sp.dx * flip, def.y + sp.dy, RISE);
+    const h = spawnHollow(s, sp.kind, RISE.x, RISE.y, index);
     if (sp.charger) makeCharger(h);
   }
   emit(s, { type: 'waveStart', index, wave: e.wave });
@@ -410,15 +458,14 @@ function spawnWave(s: CombatState, index: number): void {
 
 function stepEncounters(s: CombatState, dt: number): void {
   if (s.status !== 'active') return;
-  const t = s.traveller;
   let anyActive = false;
   let firstWaiting = -1;
   for (let i = 0; i < s.encounters.length; i++) {
     const e = s.encounters[i]!;
     const def = s.stage.encounters[i]!;
     if (e.state === 'waiting') {
-      if (Math.hypot(t.x - def.x, t.y - def.y) <= def.radius) startEncounter(s, i, false);
-      else if (firstWaiting < 0) firstWaiting = i;
+      if (packWakes(s, i)) startEncounter(s, i, false);
+      else if (firstWaiting < 0 && packCanHunt(s, i)) firstWaiting = i;
     }
     if (e.state !== 'active') continue;
     anyActive = true;
@@ -442,8 +489,13 @@ function stepEncounters(s: CombatState, dt: number): void {
       startEncounter(s, firstWaiting, true);
     }
   }
+  // A pack on a side way need not be met; one that was woken must be finished.
   let allCleared = true;
-  for (const e of s.encounters) if (e.state !== 'cleared') allCleared = false;
+  for (let i = 0; i < s.encounters.length; i++) {
+    const st = s.encounters[i]!.state;
+    if (st === 'cleared' || (st === 'waiting' && s.stage.encounters[i]!.optional)) continue;
+    allCleared = false;
+  }
   if (allCleared && s.status === 'active') {
     s.status = 'cleared';
     emit(s, { type: 'stageCleared' });
@@ -512,27 +564,27 @@ function updateObjective(s: CombatState): void {
   }
   if (s.status === 'ringReturn') {
     o.id = 'returnRing';
-    for (const h of s.hollows) if (h.companion) s.pathMarker = { x: h.x, y: h.y };
+    for (const h of s.hollows) {
+      if (!h.companion) continue;
+      s.marker.x = h.x;
+      s.marker.y = h.y;
+      s.pathMarker = s.marker;
+    }
     return;
   }
-  if (s.status === 'cleared' || s.status === 'left') {
+  if (s.status === 'left') {
     o.id = 'wayOpen';
-    s.pathMarker = s.status === 'cleared' ? { x: s.stage.exit.x, y: s.stage.exit.y } : null;
     return;
   }
   let active = -1;
-  let waiting = -1;
-  for (let i = 0; i < s.encounters.length; i++) {
-    const st = s.encounters[i]!.state;
-    if (st === 'active' && active < 0) active = i;
-    if (st === 'waiting' && waiting < 0) waiting = i;
+  if (s.status !== 'cleared') {
+    for (let i = 0; i < s.encounters.length; i++) {
+      if (s.encounters[i]!.state === 'active' && active < 0) active = i;
+    }
   }
   if (active < 0) {
-    o.id = 'followPath';
-    if (waiting >= 0) {
-      const d = s.stage.encounters[waiting]!;
-      s.pathMarker = { x: d.x, y: d.y };
-    }
+    // Walking: the marker stands on the way on (or on the stone that opens it).
+    if (wayMarker(s, o, s.marker)) s.pathMarker = s.marker;
     return;
   }
   let wick = false;
