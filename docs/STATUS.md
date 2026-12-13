@@ -4,11 +4,15 @@ _Updated by the PM. Last brought up to date by `join-r7` on 2026-12-13, against 
 
 ## Now
 
-- **Live on GitHub Pages:** round 4 (night-Hollow arrow, one Escape per layer, tap a Hollow, the meadow's free lesson, the Effects setting; D-039).
-- **Merged, on its way to `main`:** round 5 (D-040 to D-044) and all of round 6: the whole fighting kit at the hearth on the road's keys, pad buttons and touch buttons, with the gold Use button in its own place (hearth-r6, D-046); a gamepad plays every scene and prompts name the pad in hand (gamepad-r6, D-047); pages after a fight ignore presses in flight (shell-r6); the meadow keeps a mistimed berry (meadow-r6, D-051); road, journey, audio, late-game, perf and docs lanes; and the shared "you got something" moment (moment-r7, D-050), built and not yet called by a scene. Nobody has recorded opening the published page for any of it.
-- **Joined:** `join-r7` closed the seams between those lanes: Plans is R3 and Y is Eat everywhere, in the bindings, the glyphs, How to play and the docs; the meadow's prompt reads "Offer" as its button does; the road's arrow stays clear of Use for a left-handed thumb; How to play on a small phone shows one column for the hand in use. See [workstreams/join-r7.md](workstreams/join-r7.md).
-- **In flight:** round 7 ([workstreams/_round7.md](workstreams/_round7.md)), from the player's third playtest (D-048, D-049). craft-r7: gear is started in a second and the bench works on its own, finished gear lands with the moment, the gear page reads at a glance. space-r7: the edge of the warm light is drawn, the hearth says how it grows, buildings can be moved. wardens-r7: each Warden has lines, phases and openings the player earns. perf-r7 follows them: sprite options, no per-frame strings, sounds built off the boot path.
-- **Decisions taken:** D-001 to D-051.
+_PM, 2026-12-13, against `pm/merge-hearth` at `65a956d`._
+
+- **Live on GitHub Pages:** round 5 (`8826ef4`). Nothing since is live: the player has not yet seen the fighting kit at home, the gear reveal, the new roads, Wardens or ending.
+- **Merged on `pm/merge-hearth`, not live:** rounds 6 and 7 (the whole fighting kit at the hearth, gamepad, the moment, Wardens as duels, room at the hearth), and of round 8: the ending with thanks and the Discord link (D-057, D-061), Stormwatch built switched off (D-058), roads with shape in all seven regions (D-056), telegraphed Wardens and Hollows to use (D-062), fast moves that stop at walls, the ring lesson, tap-to-walk round walls. `pnpm check`: 1694 unit tests pass. The browser suite has not passed whole on this branch yet.
+- **In flight:** the home train `ws/hearth-r8` (craft-r7's gear reveal and worn look, econ-r8's no-carry rules, menus-r8's book, the home screens); `ws/road-polish-r8`; `ws/befriend-r8` (befriending in the Warden's glade, D-064); `ws/tests-r8` (the tester: shared helpers, the gate, batch runs and small fixes, D-063).
+- **Order of shipping:** see "The road to the next live version" in [PLAN.md](PLAN.md).
+- **Decisions taken:** D-001 to D-065.
+
+_The tables below were last brought up to date by `join-r7` and describe that base; the tester's hand-back replaces them._
 
 ## What is checked, and how
 
