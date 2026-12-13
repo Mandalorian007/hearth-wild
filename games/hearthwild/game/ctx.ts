@@ -76,9 +76,6 @@ export function engineOptions(
   };
 }
 
-/** Seconds after the pause panel closes during which the pause action is ignored. */
-const PAUSE_COOLDOWN = 0.25;
-
 export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
   const { ui, input, save, stack, hooks } = engine;
   // Set once the ctx exists; the art stage follows the motion setting from then on.
@@ -117,13 +114,16 @@ export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
   const panels = createPanels(ctx);
   Object.assign(ctx, { flow, panels });
 
-  let pauseCooldown = 0;
+  // The key that closed the pause panel (Esc) is still down on the next step, and would open it
+  // again. Swallow that one press: nothing is read until the key has been let go. (A timer here
+  // ate real presses: it ran on game time, which a busy machine stretches to seconds.)
+  let swallowPause = false;
   panels.onPauseClosed(() => {
-    pauseCooldown = PAUSE_COOLDOWN;
+    swallowPause = true;
   });
   hooks.update = (dt) => {
     flow.tick(dt);
-    if (pauseCooldown > 0) pauseCooldown -= dt;
+    if (swallowPause) swallowPause = input.held('pause');
     else if (
       !ui.stack.hasModal &&
       flow.state !== null &&

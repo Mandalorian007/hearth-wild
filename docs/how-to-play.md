@@ -20,14 +20,15 @@ Anything the pale frost colour will hurt you.
 | Lantern strike | J or left mouse | X | **Strike** |
 | Sidestep | Space | B | **Step** |
 | Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
-| Eat on the road | Q | Y | **Eat** |
+| Eat a berry, on the road | Q | Y | **Eat** |
 | Plans, at the hearth | B | Y | **Plans** |
 | Keeper ledger | Tab | Select | **Ledger** |
 | Pause | Esc | Start | The pause button, top right |
 | In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want |
 
-On the road the mouse aims your strike. With a gamepad, the keyboard alone or touch you strike
-the way you face. With a plan in hand, Enter, E or A sets it down and B or Backspace puts it away.
+A strike finds its own target: the lantern turns to the nearest Hollow in reach, steps in and
+swings, on every device. The mouse or the stick only leans the choice when two are close. With a
+plan in hand, Enter, E or A sets it down and B or Backspace puts it away.
 
 The game shows the buttons of whatever you used last: keys, a gamepad or touch. You can change
 at any time.
@@ -42,7 +43,9 @@ Hold the device sideways. There are three ways to walk; pick one in Settings, un
 - **Fixed stick.** The same stick, always in the bottom corner.
 - **Tap to walk.** Tap the ground and the hero walks there; a gold ring marks the place. Hold
   and drag to steer. Tap something gold and the hero walks to it and uses it. On the road, tap
-  by a Hollow and the hero steps into reach and strikes.
+  by a Hollow and the hero steps into reach and strikes. A bush or a rock in the way is walked
+  round. When there is no way, the ring turns dashed and says "No way there": tap somewhere
+  else. Tap to walk works at the hearth and on the road; in a meadow the free stick takes over.
 
 The buttons are under your other thumb. **Strike** is the big one: hold it to keep swinging.
 A gold button appears beside it when you stand by something you can use, and names the job
@@ -77,13 +80,19 @@ road the keepers go on working, and you read what happened when you come home.
 ## On the road
 
 - Each region is a few stages. Clear a stage and it stays cleared, even if you fall later.
-- **Strike** Hollows with the lantern; three strikes in a row end on a heavy one.
+- **Strike** Hollows with the lantern. You do not aim: the strike turns to the nearest Hollow
+  in reach. Hold to keep swinging; three strikes in a row end on a heavy one.
+- Gather as you do at home: stand by the thing and hold **Use** until the gold bar fills.
 - **Sidestep** out of the way when a Hollow winds up. The cold mark on the ground shows where the
   blow will land.
 - **Blessings** (1 to 4) are lent by the keepers you have brought home. A keeper with no nest at
   the hearth sleeps badly, and its blessing dims until it has one.
 - **Eat** (Q) from your pack to bring the lantern back up.
-- From the pause menu you can **walk home to the hearth** at any time. You keep what you carry.
+- From the pause menu you can **walk home to the hearth** at any time. You keep what you carry
+  and the stages you cleared stay cleared, but it is not free: two days pass at the hearth, and
+  the stage you were on starts again. The keepers eat supper from the store each night you are
+  away; one that goes without lends a dimmer blessing until it has eaten. From a meadow, the
+  keeper waits there and the Warden stays broken.
 
 ## In a meadow
 
@@ -100,10 +109,13 @@ can turn back and answer later.
 
 **Settings** is on the title screen and in the pause menu.
 
-- **Sound:** everything, music, sounds, and page and menu sounds. Each goes down to silent.
+- **Sound:** everything, music, sounds, and page and menu sounds. Each goes down to silent, and
+  shows its level as a percentage.
 - **Text size:** 100%, 115%, 130% or 150%. Every screen fits at every size.
 - **Reduce motion** stills the page turns, the glows and the drifting marks.
 - **Screen shake** can be turned off.
+- **Touch** (only on a device with a touch screen): how you walk, how solid the buttons look,
+  left-handed buttons, and the buzz.
 - **Reset story** erases the story on this device and keeps your settings. It asks first.
 
 Your story is saved in this browser only. Clearing the browser's site data erases it.

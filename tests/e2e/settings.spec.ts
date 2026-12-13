@@ -1,5 +1,7 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, startStory } from './helpers';
+import { action, boot, DEV_URL, panel, SCREENS_DIR, shot, startStory } from './helpers';
 
 test.describe('settings', () => {
   test('settings persist across a reload', async ({ page }) => {
@@ -153,5 +155,113 @@ test.describe('settings', () => {
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     await expect(action(page, 'settings')).toBeFocused();
+  });
+
+  test('a keyboard and mouse player has no touch rows to tab through', async ({ page }) => {
+    await boot(page);
+    await action(page, 'settings').click();
+    const settings = panel(page, 'hw-settings-panel');
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('[data-touch-settings]')).toHaveCount(0);
+    await expect(settings.getByText('Touch', { exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe('settings on a phone', () => {
+  test.beforeAll(() => {
+    mkdirSync(join(SCREENS_DIR, 'shell-polish'), { recursive: true });
+  });
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+
+  for (const scale of [100, 150] as const) {
+    test(`at ${scale}% text the page fits the glass, scrolls, and Close is in reach`, async ({
+      page,
+    }) => {
+      await boot(page);
+      await action(page, 'settings').tap();
+      const settings = panel(page, 'hw-settings-panel');
+      await expect(settings).toBeVisible();
+      if (scale !== 100) {
+        const b = settings.locator(`[data-scale="${scale}"]`);
+        await b.scrollIntoViewIfNeeded();
+        await b.tap();
+        await expect(b).toHaveAttribute('aria-pressed', 'true');
+      }
+      // Once it has opened (it rises into place), the panel is inside the glass, and nothing
+      // in it is wider than it.
+      await expect
+        .poll(() => settings.evaluate((el) => el.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(390);
+      const fit = await settings.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const scroller =
+          [el, ...el.querySelectorAll<HTMLElement>('*')].find(
+            (e) =>
+              e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible',
+          ) ?? el;
+        return {
+          left: r.left,
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+          sideways: Math.max(
+            el.scrollWidth - el.clientWidth,
+            scroller.scrollWidth - scroller.clientWidth,
+          ),
+          down: scroller.scrollHeight - scroller.clientHeight,
+        };
+      });
+      expect(fit.left).toBeGreaterThanOrEqual(0);
+      expect(fit.top).toBeGreaterThanOrEqual(0);
+      expect(fit.right).toBeLessThanOrEqual(844);
+      expect(fit.bottom).toBeLessThanOrEqual(390);
+      expect(fit.sideways).toBeLessThanOrEqual(1);
+      // Sound, Comfort, Touch, then the row that ends the page; each can be brought into view.
+      const heads = await settings.locator('h3').allTextContents();
+      expect(heads).toEqual(['Sound', 'Comfort', 'Touch']);
+      const rows = settings.locator('[data-touch-settings]');
+      await rows.scrollIntoViewIfNeeded();
+      await expect(rows.locator('h3')).toBeInViewport();
+      for (const el of await rows.locator('button, input').all()) {
+        await el.scrollIntoViewIfNeeded();
+        await expect(el).toBeInViewport({ ratio: 1 });
+      }
+      await shot(page, `shell-polish/844-settings-touch-${scale}`);
+      // Close never leaves: at the top of the page, in the middle and at its foot.
+      const close = settings.getByRole('button', { name: 'Close' });
+      expect(fit.down).toBeGreaterThan(0);
+      for (const part of [0, 0.5, 1]) {
+        await settings.evaluate((el, f) => {
+          const scroller =
+            [el, ...el.querySelectorAll<HTMLElement>('*')].find(
+              (e) =>
+                e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible',
+            ) ?? el;
+          scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) * f;
+        }, part);
+        await expect(close).toBeInViewport({ ratio: 1 });
+      }
+      await shot(page, `shell-polish/844-settings-close-${scale}`);
+      await close.tap();
+      await expect(settings).toHaveCount(0);
+    });
+  }
+});
+
+test.describe('settings on a laptop with a touch screen', () => {
+  test.use({ hasTouch: true, viewport: { width: 1280, height: 720 } });
+
+  test('the touch rows make the page taller than the screen, and Close stays', async ({ page }) => {
+    await boot(page);
+    await action(page, 'settings').tap();
+    const settings = panel(page, 'hw-settings-panel');
+    await expect(settings).toBeVisible();
+    await expect(settings.locator('[data-touch-settings]')).toHaveCount(1);
+    const close = settings.getByRole('button', { name: 'Close' });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(action(page, 'reset-story')).toBeInViewport({ ratio: 1 });
+    await settings.getByLabel('Buzz on press').scrollIntoViewIfNeeded();
+    await expect(settings.getByLabel('Buzz on press')).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeInViewport({ ratio: 1 });
   });
 });

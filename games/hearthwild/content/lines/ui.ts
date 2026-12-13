@@ -96,8 +96,6 @@ export const UI = {
   'ui.hud.dayCount': 'Day {day}',
 
   'ui.fall.title': 'The lantern gutters…',
-  'ui.fall.body':
-    'You wake at your hearthstone at dawn. Stages you finished stay cleared. This one starts again.',
   'ui.stage.cleared': 'The blight lifts',
   'ui.stage.wardenBroken': 'The ring breaks',
   'ui.stage.regionFreed': '{region} wakes',

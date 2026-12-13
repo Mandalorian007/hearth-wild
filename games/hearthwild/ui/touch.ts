@@ -18,7 +18,8 @@
  *   Shown only in touch mode, in a play scene (hearth, expedition, meadow), with no panel open.
  *   Menus, panels, the map and the story are DOM buttons already: they take taps.
  * - Prompts on touch: "Press" reads "Tap", and they name the Use button as it reads.
- * - The touch rows on the Settings page, and the "turn your device" page in portrait.
+ * - The touch rows for the Settings page (`touchSettingsSection`, placed by `ui/panels.ts`), and
+ *   the "turn your device" page in portrait.
  *
  * Why DOM buttons and not canvas zones (`createTouchZones`): the canvas is letterboxed, so on a
  * phone a third of the thumb's reach is outside it; and a first finger on the canvas is also
@@ -46,6 +47,8 @@ export const TOUCH_LINES = {
   'touch.move.right': 'your right thumb',
   'touch.move.tap': 'a tap on the ground',
   'touch.hint.tap': 'Tap the ground to walk',
+  'touch.blocked': 'No way there',
+  'touch.key.blessing': 'tap its picture',
   'touch.hold': 'hold',
   'touch.set.title': 'Touch',
   'touch.set.move': 'Move with',
@@ -118,6 +121,14 @@ export function touchLabel(action: Action): string | null {
   if (blessing) return blessing;
   const id = LABEL[action];
   return id ? line(id) : null;
+}
+
+/**
+ * The same, for the middle of a sentence ("Gale Step clears them ({key})"). A blessing's button
+ * is its picture: the number on it is small, and "(1)" would read as a key.
+ */
+export function touchWords(action: Action): string | null {
+  return action.startsWith('blessing') ? line('touch.key.blessing') : touchLabel(action);
 }
 
 /** The stick's reach in CSS px, and the fractions of it that read as nothing and as full tilt. */
@@ -256,26 +267,70 @@ export function tapSteer(
   return false;
 }
 
-/** Seconds of no progress after which a tap walk gives up (a wall, a fence, the map's edge). */
-export const TAP_STUCK = 0.7;
+/**
+ * Seconds without progress before a tap walk does something about it. Longer than the 0.2 s
+ * between two readings of where the hearth says the traveller is.
+ */
+export const TAP_STALL = 0.3;
+/** How far a walk turns aside to go round what stopped it (degrees), and for how long (s). */
+export const TAP_TURN = 60;
+export const TAP_ROUND = 0.45;
+/** Stopped this close to the tapped place (px), the walk is as good as there: it is the thing. */
+export const TAP_NEAR = 120;
+/** A way round counts when it brings the traveller this much nearer (px) than ever before. */
+const TAP_GAIN = 10;
+/** Seconds a walk may go on without getting nearer than it has been before it gives up. */
+export const TAP_STUCK = 1.6;
+
+const TURN_COS = Math.cos((TAP_TURN * Math.PI) / 180);
+const TURN_SIN = Math.sin((TAP_TURN * Math.PI) / 180);
 
 /**
  * A walk to a tapped place. Pure: `step` takes where the hero is and gives the move vector and
- * what happened: still `walking`, `arrived`, or `blocked` (no progress for `TAP_STUCK` s).
+ * what happened: still `walking`, `arrived`, or `blocked`.
+ *
+ * Stopped by something (no progress for `TAP_STALL` s), it turns `TAP_TURN` degrees aside for
+ * `TAP_ROUND` s to slide round it, then heads straight again; if that side is shut too it tries
+ * the other. It gives up (`blocked`) as soon as a way round has not brought it nearer (one try
+ * along an open wall, both sides in a corner), and at the latest after `TAP_STUCK` s of getting
+ * no nearer. `near` then says whether it stopped at the tapped
+ * place itself (a tap on a bush stops at the bush) or short of it.
  */
 export class TapWalk {
   x = 0;
   y = 0;
   active = false;
+  /** After `blocked`: it stopped within `TAP_NEAR` of the tapped place. */
+  near = false;
   readonly v: [number, number] = [0, 0];
   private ax = 0;
   private ay = 0;
   private still = 0;
+  /** 0 straight at it; 1 or -1 while going round on that side. */
+  private side = 0;
+  private sideT = 0;
+  /** The side to try first (the one that worked last). */
+  private first = 1;
+  private tries = 0;
+  private best = Number.POSITIVE_INFINITY;
+  private stuck = 0;
+  private tx = 0;
+  private ty = 0;
 
   /** Walk to (x, y), in world px. Calling it again while walking only moves the target. */
   to(x: number, y: number): void {
-    if (!this.active) this.still = 0;
+    // A new place (not the same one, re-aimed under a resting finger) starts the walk afresh.
+    if (!this.active || Math.abs(x - this.tx) > 24 || Math.abs(y - this.ty) > 24) {
+      this.still = 0;
+      this.side = 0;
+      this.tries = 0;
+      this.best = Number.POSITIVE_INFINITY;
+      this.stuck = 0;
+      this.tx = x;
+      this.ty = y;
+    }
     this.active = true;
+    this.near = false;
     this.x = x;
     this.y = y;
   }
@@ -283,31 +338,74 @@ export class TapWalk {
   stop(): void {
     this.active = false;
     this.still = 0;
+    this.side = 0;
     this.v[0] = 0;
     this.v[1] = 0;
   }
 
+  private block(d: number): 'blocked' {
+    this.stop();
+    this.near = d <= TAP_NEAR;
+    return 'blocked';
+  }
+
+  /** `round` false (a finger held down steers by hand) never turns aside. */
   step(
     hx: number,
     hy: number,
     dt: number,
     arrive = TAP_ARRIVE,
+    round = true,
   ): 'idle' | 'walking' | 'arrived' | 'blocked' {
     if (!this.active) return 'idle';
     if (tapSteer(hx, hy, this.x, this.y, this.v, arrive)) {
       this.stop();
       return 'arrived';
     }
-    if (Math.abs(hx - this.ax) > 6 || Math.abs(hy - this.ay) > 6) {
+    const d = Math.hypot(this.x - hx, this.y - hy);
+    if (d < this.best - TAP_GAIN) {
+      this.best = d;
+      this.tries = 0;
+      this.stuck = 0;
+    } else if (round) {
+      this.stuck += dt;
+      if (this.stuck >= TAP_STUCK) return this.block(d);
+    }
+    const moved = Math.abs(hx - this.ax) > 6 || Math.abs(hy - this.ay) > 6;
+    if (moved) {
       this.ax = hx;
       this.ay = hy;
       this.still = 0;
-    } else {
-      this.still += dt;
-      if (this.still >= TAP_STUCK) {
-        this.stop();
-        return 'blocked';
+    } else this.still += dt;
+
+    if (this.side !== 0) {
+      this.sideT += dt;
+      // Shut on this side too: straight to the other, if it has not been tried.
+      if (this.still >= TAP_STALL && this.tries < 2) {
+        this.side = -this.side;
+        this.sideT = 0;
+        this.still = 0;
+        this.tries++;
+      } else if (this.sideT >= TAP_ROUND || this.still >= TAP_STALL) {
+        this.first = this.side;
+        this.side = 0;
+        this.still = 0;
       }
+    } else if (this.still >= TAP_STALL) {
+      // Up against it. At the tapped place, with no way tried that helped, or no leave to turn.
+      if (!round || d <= TAP_NEAR || this.tries >= 1) return this.block(d);
+      this.side = this.first;
+      this.sideT = 0;
+      this.still = 0;
+      this.tries++;
+    }
+    if (this.side !== 0) {
+      const x = this.v[0];
+      const y = this.v[1];
+      const m = Math.hypot(x, y) || 1;
+      // Full pace while going round: the slow-down is for arriving.
+      this.v[0] = (x * TURN_COS - y * TURN_SIN * this.side) / m;
+      this.v[1] = (x * TURN_SIN * this.side + y * TURN_COS) / m;
     }
     return 'walking';
   }
@@ -482,6 +580,9 @@ export function inputMode(device: string): InputMode {
   return device === 'gamepad' ? 'pad' : 'keys';
 }
 
+/** An aside in brackets about clicking, with the space before it. */
+const CLICK_ASIDE = / ?\([^)]*\bclicks?\b[^)]*\)/;
+
 /** Scenes where the hands are on the field. Everything else is tapped as DOM. */
 const PLAY_SCENES: readonly string[] = ['hearth', 'expedition', 'befriend'];
 
@@ -544,6 +645,19 @@ const CSS = /* css */ `
   padding: 6px 12px; border-radius: 999px; border: 2px dashed rgba(255, 217, 131, 0.6);
   background: rgba(42, 33, 48, 0.5); color: var(--hw-glow);
   font-family: var(--tc-font-body); font-weight: 700; font-size: 13px; line-height: 1.2;
+}
+/* A tap walk that found no way: the mark goes dashed and still, and says so. Gold: it is yours. */
+.tc-overlay .hw-touch-no {
+  position: absolute; left: 0; top: 0; width: 44px; height: 22px; margin: -11px 0 0 -22px;
+  box-sizing: border-box; border-radius: 50%; pointer-events: none;
+  border: 3px dashed var(--hw-glow); background: rgba(42, 33, 48, 0.35);
+}
+.tc-overlay .hw-touch-no[hidden] { display: none; }
+.tc-overlay .hw-touch-no b {
+  position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -8px); white-space: nowrap;
+  padding: 5px 12px; border-radius: 999px; border: 2px solid var(--hw-glow);
+  background: rgba(42, 33, 48, 0.86); color: var(--hw-glow);
+  font-family: var(--tc-font-body); font-weight: 700; font-size: 15px; line-height: 1.2;
 }
 .tc-overlay .hw-touch-pad:not([data-move="tap"]) .hw-touch-hint,
 .tc-overlay .hw-touch-pad[data-used] .hw-touch-hint { display: none; }
@@ -630,8 +744,9 @@ const CSS = /* css */ `
 .tc-overlay[data-input="touch"] .tc-button .hw-keys { display: none; }
 
 /* The touch rows in Settings: there on a device with a touch screen. */
-.tc-overlay:not([data-input="touch"]):not([data-touchable]) .hw-touch-settings { display: none; }
 .tc-overlay .hw-touch-settings .hw-seg { flex-wrap: wrap; }
+/* Its heading is the first thing in its own box, and still a heading between two sections. */
+.tc-overlay .hw-panel .hw-touch-settings h3:first-child { margin-top: 16px; }
 
 /* A phone lays panels out in CSS px, but the pages are drawn in design px (1920 wide): at one
    CSS px each a page is twice the height of the phone. Scale the page to the phone instead. */
@@ -739,9 +854,8 @@ function icon(doc: Document, id: IconId): { svg: SVGElement; path: SVGElement } 
 // ── Settings rows ──
 
 /**
- * The touch rows for the Settings page: how to move, button opacity, left-handed, buzz. The
- * touch layer adds this to the page itself when Settings opens; `ui/panels.ts` may place it
- * instead (the layer then leaves it alone).
+ * The touch rows for the Settings page: how to move, button opacity, left-handed, buzz.
+ * `ui/panels.ts` places it after Comfort, only where there is a touch screen.
  */
 export function touchSettingsSection(ctx: GameCtx): HTMLElement {
   const { settings } = ctx;
@@ -829,6 +943,9 @@ interface BlessingButton {
 }
 
 /** Scenes that say where the traveller is (`data-hero`, `data-tx`/`data-ty`): a tap can walk. */
+/** Seconds the "no way there" cue stays up. */
+const NO_WAY_SECONDS = 1.4;
+const WATCH: MutationObserverInit = { childList: true, subtree: true, characterData: true };
 const TAP_SCENES: readonly string[] = ['hearth', 'expedition'];
 const USE = 0;
 const STRIKE = 1;
@@ -864,7 +981,12 @@ export function installTouch(ctx: GameCtx): TouchControls {
   );
   const mark = h('i', { class: 'hw-touch-mark', hidden: '', 'aria-hidden': 'true' });
   const hint = h('div', { class: 'hw-touch-hint', 'aria-hidden': 'true' }, line('touch.hint.tap'));
-  const pad = h('div', { class: 'hw-touch-pad', hidden: '' }, stickEl, mark, hint);
+  const no = h(
+    'i',
+    { class: 'hw-touch-no', hidden: '', role: 'status' },
+    h('b', null, line('touch.blocked')),
+  );
+  const pad = h('div', { class: 'hw-touch-pad', hidden: '' }, stickEl, mark, no, hint);
 
   const buttons: HTMLButtonElement[] = [];
   const make = (id: TouchButton, label: string, ...kids: (Node | string)[]): HTMLButtonElement => {
@@ -953,7 +1075,6 @@ export function installTouch(ctx: GameCtx): TouchControls {
   let shown = false;
   let scene = '';
   let dirty = true;
-  let panelsDirty = true;
   /** Seconds since the buttons last copied the HUD (the engine may step more than once a frame). */
   let sinceMirror = 0;
   let screenEl: HTMLElement | null = null;
@@ -1000,11 +1121,37 @@ export function installTouch(ctx: GameCtx): TouchControls {
     return changed;
   };
 
+  /**
+   * A prompt written for a mouse too ("Tap or hold (a click strikes too): ...") loses the aside
+   * about clicking: there is no click on a phone. The words it had are kept on the chip.
+   */
+  const dropClick = (chip: HTMLElement): void => {
+    for (const node of chip.childNodes) {
+      if (node.nodeType === 1 && (node as Element).classList.contains('hw-keys')) continue;
+      if (node.nodeType !== 3 && node.childNodes.length > 1) continue;
+      const text = node.textContent ?? '';
+      if (!text.includes('click')) continue;
+      const said = text.replace(CLICK_ASIDE, '');
+      if (said === text) continue;
+      chip.dataset.hwClick = text;
+      node.textContent = said;
+      return;
+    }
+  };
+
   /** Undo "Tap" on prompts a scene will not rebuild (it caches them by their text). */
   const untap = (): void => {
     for (const el of hud.querySelectorAll('[data-hw-tap]')) {
       swapWord(el, tap, press);
       el.removeAttribute('data-hw-tap');
+    }
+    for (const el of hud.querySelectorAll<HTMLElement>('[data-hw-click]')) {
+      const text = el.dataset.hwClick ?? '';
+      const said = text.replace(CLICK_ASIDE, '');
+      for (const node of el.childNodes) {
+        if (node.textContent === said) node.textContent = text;
+      }
+      delete el.dataset.hwClick;
     }
   };
 
@@ -1088,6 +1235,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
     const el = buttons[slot]!;
     on(el, 'pointerdown', (e: PointerEvent) => {
       e.preventDefault();
+      // Pause is not a held button: it shows the press and opens on the tap's click, below.
+      if (slot === PAUSE) {
+        el.toggleAttribute('data-down', true);
+        return;
+      }
       if (ids[slot] !== -1) return;
       endAuto();
       ids[slot] = e.pointerId;
@@ -1112,6 +1264,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
       } else if (holdsButton(dx, dy, r, 0)) setDown(slot, true);
     });
     const up = (e: PointerEvent): void => {
+      if (slot === PAUSE) el.removeAttribute('data-down');
       if (e.pointerId !== ids[slot]) return;
       ids[slot] = -1;
       if (autoSlot !== slot) setDown(slot, false);
@@ -1120,6 +1273,16 @@ export function installTouch(ctx: GameCtx): TouchControls {
     on(el, 'pointercancel', up);
     on(el, 'lostpointercapture', up);
   }
+  // Pause opens on the click that ends the tap, never on the finger coming down. The menu
+  // lies under the finger once it is open, and the engine closes a panel on a click outside
+  // it: opened on the way down (as a polled action was, whenever a frame fell between the
+  // finger landing and lifting), the same tap's click then closed it, and Pause did nothing.
+  on(buttons[PAUSE]!, 'click', (e: MouseEvent) => {
+    e.preventDefault();
+    if (!shown || ui.stack.hasModal) return;
+    buzz(8);
+    ctx.panels.pause();
+  });
   const dropButtons = (): void => {
     autoSlot = -1;
     for (let slot = 0; slot < buttons.length; slot++) {
@@ -1176,10 +1339,22 @@ export function installTouch(ctx: GameCtx): TouchControls {
     tapQuick = false;
     if (!mark.hidden) mark.hidden = true;
   };
+  /** The "no way there" cue, where the mark was: seconds left of it. */
+  let noT = 0;
+  const hideNo = (): void => {
+    noT = 0;
+    if (!no.hidden) no.hidden = true;
+  };
+  const showNo = (): void => {
+    noT = NO_WAY_SECONDS;
+    no.style.transform = mark.style.transform;
+    no.hidden = false;
+  };
   const restPad = (): void => {
     padId = -1;
     stick.end();
     stopWalk();
+    hideNo();
     state.setStick(0, 0);
     stickEl.dataset.rest = '';
     drawStick();
@@ -1195,6 +1370,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     const y = e.clientY - viewT;
     if (kind === 'tap') {
       endAuto();
+      hideNo();
       tapX = tapX0 = x;
       tapY = tapY0 = y;
       tapAt = e.timeStamp;
@@ -1296,7 +1472,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     // stops a strike's step short and swings; with none, the tap is only a walk.
     const hollows = scene === 'expedition' && Number(screenEl?.dataset.target ?? -1) >= 0 ? 1 : 0;
     const reach = !held && tapQuick && hollows > 0 ? TAP_STRIKE_REACH : TAP_ARRIVE;
-    const res = walk.step(hx, hy, dt, reach);
+    const res = walk.step(hx, hy, dt, reach, !held);
     state.setStick(walk.v[0], walk.v[1]);
     if (res === 'walking' || held) {
       ctx.camera.worldToScreen(walk.x, walk.y, 0, world);
@@ -1311,13 +1487,16 @@ export function installTouch(ctx: GameCtx): TouchControls {
       if (mark.hidden) mark.hidden = false;
       return;
     }
-    // Arrived, or up against something.
+    // Arrived, or up against something. Stopped at the tapped thing itself (a bush is solid)
+    // is as good as there; stopped short of it, the walk says so and does nothing else.
     const quick = tapQuick;
+    const short = res === 'blocked' && !walk.near;
     stopWalk();
     if (!quick) return;
     const placing = (screenEl?.dataset.placing ?? '') !== '';
     const intent = tapIntent(scene, hollows, useLive, placing);
     if (intent === 'strike') startAuto(STRIKE, 0.4);
+    else if (short) showNo();
     else if (intent === 'use') startAuto(USE, useHolds ? 6 : 0.12);
   };
 
@@ -1399,29 +1578,13 @@ export function installTouch(ctx: GameCtx): TouchControls {
   on(win ?? doc, 'blur', dropAll);
 
   // ---- what the scene shows ----
+  // Watched only while fingers are the hands in use: a keyboard or pad player's HUD changes
+  // (every count and prompt) wake nothing here.
   const watch = new MutationObserver(() => {
     dirty = true;
   });
-  watch.observe(hud, { childList: true, subtree: true, characterData: true });
+  let watching = false;
   offs.push(() => watch.disconnect());
-  // Settings opens as a panel: the touch rows go on it.
-  const panelWatch = new MutationObserver(() => {
-    panelsDirty = true;
-  });
-  panelWatch.observe(root, { childList: true, subtree: true });
-  offs.push(() => panelWatch.disconnect());
-  const addSettingsRows = (): void => {
-    const page = root.querySelector<HTMLElement>('.hw-settings');
-    if (!page || page.querySelector('[data-touch-settings]')) return;
-    // Only where there is a touch screen: rows that are in the page but not shown would still
-    // be stops for the Tab key, and a keyboard player has no use for them.
-    if (mode !== 'touch' && !('touchable' in root.dataset)) return;
-    const section = touchSettingsSection(ctx);
-    const foot = page.querySelector(':scope > .hw-row:last-child');
-    if (foot) foot.before(section);
-    else page.append(section);
-  };
-
   const setUse = (verb: string, hold: boolean, live: boolean): void => {
     useLive = live;
     useHolds = hold;
@@ -1512,6 +1675,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
         for (const chip of el.querySelectorAll<HTMLElement>('.hw-prompt, .hwx-prompt .hw-chip')) {
           if (chip.hidden) continue;
           if (swapWord(chip, press, tap)) chip.dataset.hwTap = '';
+          if (!('hwClick' in chip.dataset)) dropClick(chip);
           const glyph = chip.querySelector<HTMLElement>('.hw-key[data-for="touch"]');
           const act = glyph?.dataset.act ?? '';
           const uses = act === 'interact' || act === 'confirm';
@@ -1580,7 +1744,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
     let v = '0';
     if (useHolds && downNow[USE]) {
       holdT += dt;
-      v = promptEl?.style.getPropertyValue('--hold') ?? '';
+      // The hearth puts its hold on the chip, the road on the box round it.
+      v =
+        promptEl?.style.getPropertyValue('--hold') ||
+        promptEl?.parentElement?.style.getPropertyValue('--hold') ||
+        '';
       if (v === '') v = holdT >= 0.5 ? '1' : holdT >= 0.25 ? '0.5' : '0.15';
     } else holdT = 0;
     if (v !== holdShown) {
@@ -1603,19 +1771,29 @@ export function installTouch(ctx: GameCtx): TouchControls {
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
       state.update();
-      if (dirty) {
-        dirty = false;
-        rescan();
-      }
-      if (panelsDirty) {
-        panelsDirty = false;
-        addSettingsRows();
+      if (mode === 'touch') {
+        if (!watching) {
+          watching = true;
+          watch.observe(hud, WATCH);
+          dirty = true;
+        }
+        if (dirty) {
+          dirty = false;
+          rescan();
+        }
+      } else if (watching) {
+        watching = false;
+        watch.disconnect();
       }
       const next =
         mode === 'touch' && screenEl !== null && PLAY_SCENES.includes(scene) && !ui.stack.hasModal;
       if (next !== shown) show(next);
       if (!shown) return;
       if (kind === 'tap') driveTap(dt);
+      if (noT > 0) {
+        noT -= dt;
+        if (noT <= 0) hideNo();
+      }
       if (autoSlot !== -1) {
         autoT -= dt;
         if (autoT <= 0 || (autoSlot === USE && !useLive)) endAuto();

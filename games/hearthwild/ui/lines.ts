@@ -26,6 +26,11 @@ export const SHELL_LINES = {
   // The walk-home question, asked by the pause panel itself (`Panels.walkHome`).
   'shell.pause.retreat.body': 'Walk home now? You keep what you carry.',
   'shell.pause.retreat.bodyMeadow': 'Walk home now? The keeper will wait here in the meadow.',
+  // What walking home costs, said under the question whoever asks it.
+  'shell.pause.retreat.cost': '{days} days pass at the hearth, and this stage starts again.',
+  'shell.pause.retreat.costMeadow': '{days} days pass at the hearth. The Warden stays broken.',
+  'shell.pause.retreat.supper':
+    'The store may run short of supper. A hungry keeper lends a dimmer blessing.',
   'shell.pause.retreat.yes': 'Walk home',
   'shell.pause.retreat.no': 'Stay',
 
@@ -72,7 +77,7 @@ export const SHELL_LINES = {
   'shell.how.strike.keys': 'or left mouse',
   'shell.how.sidestep': 'Sidestep',
   'shell.how.blessings': 'Blessings',
-  'shell.how.eat': 'Eat on the road',
+  'shell.how.eat': 'Eat a berry, on the road',
   'shell.how.build': 'Plans, at the hearth',
   'shell.how.ledger': 'Keeper ledger',
   'shell.how.pause': 'Pause',

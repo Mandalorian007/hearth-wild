@@ -18,7 +18,14 @@ test.describe('pause', () => {
     await expect(pause).toHaveCount(0);
     await expect(screen(page, 'hearth')).toBeVisible();
 
-    await page.waitForTimeout(400);
+    // At once, with no wait: the press that closed the menu is spent when the key comes up,
+    // and the next press is a new one. (A timer here used to eat it on a slow machine.)
+    for (let i = 0; i < 3; i++) {
+      await tap(page, 'Escape');
+      await expect(pause).toBeVisible();
+      await tap(page, 'Escape');
+      await expect(pause).toHaveCount(0);
+    }
     await tap(page, 'Escape');
     await expect(pause).toBeVisible();
     await pause.getByRole('button', { name: 'Resume' }).click();
@@ -87,6 +94,10 @@ test.describe('pause', () => {
     await expect(ask).toBeVisible();
     await expect(page.locator('.hw-confirm')).toHaveCount(1);
     await expect(ask).toContainText('Walk home now? You keep what you carry.');
+    // And what it costs, in one more line, before the answer.
+    await expect(ask.locator('[data-role="cost"]')).toContainText(
+      '2 days pass at the hearth, and this stage starts again.',
+    );
     // The safe answer has the focus, and it goes back to play: no menu left to close.
     await expect(ask.getByRole('button', { name: 'Stay' })).toBeFocused();
     await ask.getByRole('button', { name: 'Stay' }).click();
@@ -149,5 +160,11 @@ test.describe('pause', () => {
     await expect(page.locator('.tc-panel[data-confirm="retreat"]')).toBeVisible();
     await expect(page.locator('.tc-panel[data-confirm="retreat"]')).toHaveCount(1);
     await expect(page.locator('.hw-confirm')).toHaveCount(1);
+    // The scene's own question still says what the walk costs, once, and Stay has the focus.
+    const ask = page.locator('.tc-panel[data-confirm="retreat"]');
+    await expect(ask.locator('[data-role="cost"]')).toHaveCount(1);
+    await expect(ask.locator('[data-role="cost"]')).toContainText('2 days pass at the hearth');
+    await expect(ask.getByRole('button', { name: 'Stay' })).toBeFocused();
+    await expect(ask.getByRole('button', { name: 'Stay' })).toBeInViewport({ ratio: 1 });
   });
 });

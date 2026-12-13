@@ -17,7 +17,7 @@ import {
 } from '@thunderclap-engine/engine/ui';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
-import { inputMode, touchLabel } from './touch';
+import { inputMode, touchLabel, touchWords } from './touch';
 
 export type ChipTone = 'parchment' | 'dusk' | 'lantern' | 'sage';
 
@@ -84,11 +84,12 @@ export function keyboardLabel(ctx: GameCtx, action: Action): string | null {
 
 /**
  * What the hand in use presses for an action when it is not a gamepad, as plain text: the
- * keyboard key ("E"), or on touch the name on the button ("Use"). Null when there is neither.
+ * keyboard key ("E"), or on touch the name on the button ("Use"; a blessing is "tap its
+ * picture"). Null when there is neither.
  */
 export function keyLabel(ctx: GameCtx, action: Action): string | null {
-  const touch = inputMode(ctx.input.lastDevice) === 'touch' ? touchLabel(action) : null;
-  return touch ?? keyboardLabel(ctx, action);
+  if (inputMode(ctx.input.lastDevice) !== 'touch') return keyboardLabel(ctx, action);
+  return touchWords(action) ?? keyboardLabel(ctx, action);
 }
 
 /** The gamepad button bound to an action, by its usual name ("A", "LB", "Start"), or null. */
