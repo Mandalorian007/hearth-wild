@@ -43,3 +43,7 @@ Owns `rules/combat/boss.ts`, `content/wardens.ts`, the Warden lines, the Warden 
 - The chip's `helpGear` marker stood on the store shelf, whose prompt is `store`, never `craft`: the marker and the prompt must agree.
 - The practice figure gets its own `data-prompt` kind (`practice`).
 - Not taken now: H-3 (striking a site counts as help), H-4 (spending Light to hurry work), H-6 (more wood at home): revisit after the bench change is played.
+
+## perf-r7 (after the hearth, Warden, craft and space lanes merge)
+
+From `perf-r6.md` requests 1–9: every sprite caller builds its options with `spriteOpts()` / `resetSpriteOpts()` (hearth, expedition draw and effects, befriend, cover); no per-frame strings (`spriteOf`, `${region}:gold`); sounds built off the boot path in slices so no long task exceeds 50 ms; `boot.spec.ts` waits on a fact, not a global read; `docs/testing.md` names `perf.spec.ts` and says an integrated GPU is unmeasured. Target: the hearth after a journey under 9 KB a frame, measured the same way.
