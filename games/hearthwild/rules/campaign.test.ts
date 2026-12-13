@@ -146,14 +146,14 @@ describe('the road with the kit the hearth made (seeds 1–8, standard bot)', ()
     }
   });
 
-  it('takes a minute and a half to three and a half of fighting a road, and no region is shorter than the one before', () => {
+  it('takes two to four minutes of fighting a road, and no region is shorter than the one before', () => {
     // Fighting seconds only (walking between glades and gathering are the scene's). Measured in
-    // round 6: 121, 139, 139, 147, 181, 180 for the six regions and 91 for the Ringworks, whose
-    // two stages make it the shortest road of all (late-game-r6 proposes a third).
+    // round 7 with the Warden duels (D-049): 146, 180, 180, 182, 214, 210 for the six regions and
+    // 131 for the Ringworks, whose two stages make it the shortest road after the first.
     const seconds = (to: DestinationId) => mean(ideal.map((c) => firstTrip(c, to).seconds));
     for (const to of ROAD) {
-      expect(seconds(to), to).toBeGreaterThanOrEqual(80);
-      expect(seconds(to), to).toBeLessThanOrEqual(210);
+      expect(seconds(to), to).toBeGreaterThanOrEqual(110);
+      expect(seconds(to), to).toBeLessThanOrEqual(240);
     }
     for (let i = 1; i < REGIONS.length; i++) {
       const before = seconds(REGIONS[i - 1]!);
