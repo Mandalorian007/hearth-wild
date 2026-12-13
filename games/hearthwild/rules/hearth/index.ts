@@ -115,5 +115,6 @@ export {
   warmthProgress,
   whatsNew,
 } from './selectors';
+export { SHOWN_THINGS, type ShownThing, shown } from './shown';
 export { coldCost, drainEvents, stepHearth } from './sim';
 export type * from './types';

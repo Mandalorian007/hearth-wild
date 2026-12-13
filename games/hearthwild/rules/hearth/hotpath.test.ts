@@ -20,6 +20,7 @@ import {
   underWork,
   warmth,
 } from './core';
+import { SHOWN_THINGS, shown } from './shown';
 import { build, days, home, nestAll } from './testkit';
 import type { HearthState } from './types';
 
@@ -70,6 +71,9 @@ describe('per-frame helpers', () => {
       expect(firstBuilt(state, kinds[i]!)).not.toBeNull();
       expect(countOf(state, kinds[i]!)).toBeGreaterThan(0);
       craftAt(state, uids[i]!);
+    }
+    for (let i = 0; i < SHOWN_THINGS.length; i++) {
+      expect(typeof shown(state, SHOWN_THINGS[i]!)).toBe('boolean');
     }
     expect(buildingOf(state, 9999)).toBeNull();
     expect(keeperOf(state, 'twigjack')?.id).toBe('twigjack');
