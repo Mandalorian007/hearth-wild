@@ -7,10 +7,12 @@
 import type { Frame } from '@thunderclap-engine/engine/render';
 import { h, menuNav } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
+import { journeyLine } from '../../content/lines/journey';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
+import { hasBeat } from '../../rules/progress';
 import { button, keyGlyph, mountScreen, type Screen } from '../../ui/kit';
-import { chapterPages, type StoryPage } from './pages';
+import { chapterLeads, chapterPages, type StoryPage } from './pages';
 import { storyPlate } from './plates';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
@@ -30,6 +32,8 @@ export class StoryScene implements GameScene {
   private body!: HTMLElement;
   private count!: HTMLElement;
   private turn!: HTMLButtonElement;
+  /** What the last page's button says: where the chapter leads. */
+  private lastLabel = '';
 
   constructor(private readonly params: SceneParams['story']) {
     this.pages = chapterPages(params.chapter);
@@ -46,6 +50,12 @@ export class StoryScene implements GameScene {
     );
     const screen = mountScreen(ctx, 'story', { backdrop: true });
     this.screen = screen;
+    // The last button says what it does: begin play, turn to the credits, or go home.
+    const leads = chapterLeads(this.params.chapter, hasBeat(ctx.save.get().progress, 'credits'));
+    this.lastLabel =
+      leads === 'hearth'
+        ? journeyLine('journey.story.home')
+        : line(leads === 'credits' ? 'shell.story.turn' : 'shell.story.last');
     screen.element.dataset.chapter = this.params.chapter;
 
     this.plate = h('div', { class: 'hw-plate', 'aria-hidden': 'true' });
@@ -124,7 +134,9 @@ export class StoryScene implements GameScene {
     this.body.replaceChildren(...page.body.map((id) => h('p', null, line(id))));
     if (page.closing) this.body.append(h('p', { class: 'hw-page-closing' }, line(page.closing)));
     this.count.textContent = line('shell.story.page', { n: index + 1, total: this.pages.length });
-    this.turn.textContent = line(last ? 'shell.story.last' : 'shell.story.turn');
+    this.turn.textContent = last ? this.lastLabel : line('shell.story.turn');
+    // The last page, whatever its button says (tests and tools read this, not the words).
+    this.turn.dataset.last = String(last);
   }
 
   private next(): void {

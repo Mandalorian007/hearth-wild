@@ -24,6 +24,10 @@ export const JOURNEY = {
     'The road does not reach here yet. First bring all six keepers home.',
   'journey.map.state.lastPage': 'The rings are broken. The last page is waiting.',
   'journey.map.state.ended': 'The book has been read to its end.',
+  // What "Turn back the page" does, said before it is pressed.
+  'journey.map.ended.turnBack':
+    'Turn back the last page to choose again. Your hearth and its keepers stay as they are.',
+  'journey.map.badge.read': 'Read',
   'journey.map.badge.freed': 'Freed',
   'journey.map.badge.next': 'Next',
   'journey.map.badge.locked': 'Not yet',
@@ -49,13 +53,24 @@ export const JOURNEY = {
   'journey.map.teach.ringworks': 'Everything the road has taught you, then the Ringwright.',
   'journey.map.carry': 'You carry',
   'journey.map.carry.flame': 'Flame {flame}',
-  'journey.map.carry.staff': 'Staff level {level}',
   'journey.map.carry.pack': 'Pack: {goods}',
   'journey.map.carry.packEmpty': 'Pack empty. Fill it at the store first.',
   'journey.map.carry.noBlessing': 'No blessing yet. The first keeper lends one.',
   'journey.map.carry.emptySlot': 'An empty slot. Set a blessing at the hearthstone.',
   'journey.map.carry.emptySlots': '{n} empty slots. Set blessings at the hearthstone.',
   'journey.map.carry.dimmed': '{blessing} {tier}, dimmed',
+  'journey.map.carry.dimmedFrom': '{blessing} {tier}, dimmed from {full}',
+  // Under "You carry" when a carried blessing is dimmed: why, what it costs, what undoes it.
+  'journey.map.dimmed.hungry':
+    '{blessing} is dimmed: {keeper} went hungry. It casts at tier {tier}, not {full}, until {keeper} eats.',
+  'journey.map.dimmed.tired':
+    '{blessing} is dimmed: {keeper} slept on the ground. It casts at tier {tier}, not {full}, until {keeper} sleeps in a nest.',
+  'journey.map.dimmed.hungry.low':
+    '{blessing} is dimmed: {keeper} went hungry. Tier I cannot go lower, so it costs nothing yet. It clears when {keeper} eats.',
+  'journey.map.dimmed.tired.low':
+    '{blessing} is dimmed: {keeper} slept on the ground. Tier I cannot go lower, so it costs nothing yet. It clears when {keeper} sleeps in a nest.',
+  'journey.map.dimmed.many':
+    '{n} blessings are dimmed: their keepers went hungry or slept on the ground. Each casts one tier lower (never below I) until its keeper is cared for.',
   'journey.map.carry.blessing': '{blessing} {tier}',
   // `{back}` and `{fell}` are today plus the days away (`awayDays`), as the hearth will show them.
   'journey.map.away':
@@ -74,6 +89,10 @@ export const JOURNEY = {
   'journey.home.home': 'You are home from {place}.',
   'journey.home.fell': 'Your lantern guttered in {place}. You woke by the hearthstone.',
   'journey.home.retreat': 'You walked home early from {place}.',
+  // Home from the Ringworks with the last page read: the story is finished, the play is not.
+  'journey.home.ended': 'The book is read to its end. Your hearth goes on.',
+  'journey.home.after':
+    'The story is told. Tend the hearth as long as you like. The road sign can turn the last page back, to choose again.',
   'journey.home.brought.both': 'You carried in {goods} and {light} Light.',
   'journey.home.brought.goods': 'You carried in {goods}.',
   'journey.home.brought.light': 'You carried in {light} Light.',
@@ -115,12 +134,20 @@ export const JOURNEY = {
   'journey.next.road': 'The road leads to {place}. Open the map when you are ready.',
   // After a walk home (or a fall) from the meadow: the Warden is broken and the keeper waits.
   'journey.next.keeperWaits': 'Open the map and set out for {place} to bring {keeper} home.',
+  // Home from the Ringworks without choosing: the road leads nowhere new, only to the choice.
+  'journey.next.lastPage': 'The last page is waiting. Open the map when you are ready to choose.',
   'journey.next.tend': 'Tend the hearth. It is yours.',
 
   // ── the last page ──────────────────────────────────────────────────────────────────────
   'journey.ending.mend.then': 'The Hollow wakes. The valley’s hearths light again.',
   'journey.ending.keep.then': 'Your lantern turns cold. You stand alone with seven rings.',
   'journey.ending.note': 'Your hearth is kept either way. You can turn back this page later.',
+  'journey.ending.keys': 'Move to an answer',
+  'journey.ending.choose': 'Choose it',
+  'journey.ending.touch': 'Tap an answer',
+
+  // ── the story reader's last button, by where the chapter leads ─────────────────────────
+  'journey.story.home': 'Back to the hearth',
   'journey.ending.back': 'Not yet. Back to the hearth',
 
   // ── the cover ──────────────────────────────────────────────────────────────────────────

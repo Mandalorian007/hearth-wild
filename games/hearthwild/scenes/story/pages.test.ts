@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hasLine } from '../../content/lines';
 import { STORY_SEQUENCES } from '../../content/lines/story';
-import { chapterPages, readStoryBook } from './pages';
+import { chapterLeads, chapterPages, readStoryBook } from './pages';
 
 describe('story pages', () => {
   it('reads every written chapter, and both endings by the names the flow uses', () => {
@@ -41,5 +41,25 @@ describe('story pages', () => {
     expect(Object.keys(book)).toEqual(['prologue']);
     expect(chapterPages('prologue', book)[0]?.id).toBe('p1');
     expect(chapterPages('mend', book)).toBe(book.prologue);
+  });
+});
+
+describe('where a chapter leads', () => {
+  it("begins play after the prologue and a road's chapter page", () => {
+    expect(chapterLeads('prologue', false)).toBe('play');
+    expect(chapterLeads('chapter.greenwake', true)).toBe('play');
+  });
+
+  it('goes home after a page where the story turns, and after the credits', () => {
+    expect(chapterLeads('turn.greenwake', false)).toBe('hearth');
+    expect(chapterLeads('credits', false)).toBe('hearth');
+    expect(chapterLeads('credits', true)).toBe('hearth');
+  });
+
+  it('turns to the credits after an ending the first time, and home after that', () => {
+    expect(chapterLeads('mend', false)).toBe('credits');
+    expect(chapterLeads('keep', false)).toBe('credits');
+    expect(chapterLeads('mend', true)).toBe('hearth');
+    expect(chapterLeads('keep', true)).toBe('hearth');
   });
 });

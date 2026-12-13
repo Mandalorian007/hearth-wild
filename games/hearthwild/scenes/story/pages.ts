@@ -50,3 +50,17 @@ const WRITTEN: StoryBook = readStoryBook(
 export function chapterPages(chapter: string, written: StoryBook = WRITTEN): readonly StoryPage[] {
   return written[chapter] ?? written.prologue ?? [];
 }
+
+/** Where a chapter leads when its last page is turned. */
+export type ChapterLeads = 'play' | 'credits' | 'hearth';
+
+/**
+ * Where `chapter` leads, so the last page's button can say it: the prologue and a road's chapter
+ * page begin play ("Begin"); a page where the story turns, and the credits, go back to the
+ * hearth; an ending is followed by the credits the first time, and by the hearth after that.
+ */
+export function chapterLeads(chapter: string, creditsRead: boolean): ChapterLeads {
+  if (chapter === 'credits' || chapter.startsWith('turn.')) return 'hearth';
+  if (chapter === 'mend' || chapter === 'keep') return creditsRead ? 'hearth' : 'credits';
+  return 'play';
+}

@@ -22,7 +22,7 @@ import {
   setPack,
   simulateAway,
 } from '../rules/hearth';
-import { DESTINATIONS, nextDestination, type ProgressState } from '../rules/progress';
+import { DESTINATIONS, isCleared, nextDestination, type ProgressState } from '../rules/progress';
 import {
   BLESSING_OF_KEEPER,
   type BlessingId,
@@ -190,7 +190,7 @@ function fromCare(lines: readonly ReportLine[]): HomecomingResult['next'] | null
   return null;
 }
 
-function suggest(
+export function suggest(
   state: HearthState,
   progress: ProgressState,
   lines: readonly ReportLine[],
@@ -224,6 +224,10 @@ function suggest(
     return { id: 'journey.next.pack', params: {} };
   }
   const dest = nextDestination(progress);
+  // The Ringworks is walked and the choice not made: the road leads only to the last page.
+  if (dest === 'ringworks' && isCleared(progress, dest)) {
+    return { id: 'journey.next.lastPage', params: {} };
+  }
   if (dest) return { id: 'journey.next.road', params: { destination: dest } };
   return { id: 'journey.next.tend', params: {} };
 }

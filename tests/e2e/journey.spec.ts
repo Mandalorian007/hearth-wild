@@ -234,6 +234,12 @@ test.describe('the last page', () => {
 
     // Not yet: home with the road's report; the map then offers the last page again.
     await action(page, 'ending-back').click();
+    // The Ringworks is walked: whatever the report advises (here a blessing waits for a slot,
+    // which comes first), it no longer sends the traveller up a road that leads nowhere new.
+    const next = panel(page, 'hw-homecoming-panel').locator('[data-role="next"]');
+    await expect(next).toBeVisible();
+    await expect(next).not.toHaveAttribute('data-next', 'journey.next.road');
+    await expect(next).not.toContainText('The road leads');
     await closeHomecoming(page, null);
     await openMap(page);
     await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
