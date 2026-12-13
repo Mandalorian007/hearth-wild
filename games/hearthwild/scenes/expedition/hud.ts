@@ -71,6 +71,13 @@ export class Hud {
   private readonly veil = h('div', { class: 'hwx-veil' });
   private readonly dim = h('div', { class: 'hwx-dim', 'aria-hidden': 'true' });
   private readonly arrow = h('div', { class: 'hwx-arrow', 'data-hide': '', 'aria-hidden': 'true' });
+  private readonly goalName = h('span');
+  private readonly goalEl = h(
+    'div',
+    { class: 'hwx-goal', 'data-hide': '', 'aria-hidden': 'true' },
+    this.goalName,
+  );
+  private readonly flameRow: HTMLElement;
 
   // Caches of what is on screen.
   private flameShown = -1;
@@ -95,6 +102,10 @@ export class Hud {
   private captionT = 0;
   private veilShown = -1;
   private pulseT = 0;
+  private chipT = 0;
+  private healT = 0;
+  private goalX = -1;
+  private goalY = -1;
   private readonly data: Record<string, string | number> = {};
 
   constructor(
@@ -128,13 +139,10 @@ export class Hud {
       this.statusEls.push(el);
       statusRow.append(el);
     }
-    const tl = h(
-      'div',
-      { class: 'hwx-tl' },
-      h('div', { class: 'hwx-row' }, this.meter.element, this.flameN),
-      pack,
-      statusRow,
-    );
+    // A tonic is shown once there is one to drink (an empty bottle means nothing yet).
+    this.tonics.dataset.hide = '';
+    this.flameRow = h('div', { class: 'hwx-row hwx-flame-row' }, this.meter.element, this.flameN);
+    const tl = h('div', { class: 'hwx-tl' }, this.flameRow, pack, statusRow);
 
     // Top centre: the one objective, and the Warden's ring when there is one.
     this.warden = h(
@@ -149,12 +157,28 @@ export class Hud {
     // Top right: where you are and what you carry home.
     const dest = s.stage.destination;
     const total = STAGES[dest].length;
+    // "Stage", the map's word; a Warden's stage says whose ground it is.
+    const stageId =
+      dest === 'ringworks'
+        ? 'expedition.stage.ringworks'
+        : s.stage.ground === 'glade'
+          ? 'expedition.stage'
+          : 'expedition.stage.warden';
     const where = chip(
-      `${line(regionName(dest))} · ${line(dest === 'ringworks' ? 'expedition.stage.ringworks' : 'expedition.stage', { stage: s.stage.index + 1, total })}`,
+      `${line(regionName(dest))} · ${line(stageId, { stage: s.stage.index + 1, total })}`,
       'dusk',
     );
     where.classList.add('hwx-where');
-    this.carry = chip(h('span', { class: 'hwx-row' }, icon('mote', 68), this.light, this.loot));
+    this.carry = chip(
+      h(
+        'span',
+        { class: 'hwx-row' },
+        icon('mote', 68),
+        h('span', { class: 'hwx-carry-label' }, line('ui.hud.light')),
+        this.light,
+        this.loot,
+      ),
+    );
     this.carry.classList.add('hwx-carry');
     this.carry.setAttribute('aria-label', line('ui.hud.light'));
     const tr = h('div', { class: 'hwx-tr' }, where, this.carry);
@@ -214,7 +238,17 @@ export class Hud {
     bar.append(blessings);
     const bottom = h('div', { class: 'hwx-bottom' }, this.captionEl, this.promptBox, bar);
 
-    this.root.append(this.dim, this.veil, this.arrow, tl, tc, tr, bottom, this.bannerEl);
+    this.root.append(
+      this.dim,
+      this.veil,
+      this.arrow,
+      this.goalEl,
+      tl,
+      tc,
+      tr,
+      bottom,
+      this.bannerEl,
+    );
     this.root.dataset.destination = dest;
     this.root.dataset.stage = String(s.stage.index + 1);
     this.root.dataset.of = String(total);
@@ -256,6 +290,7 @@ export class Hud {
       this.tonicsShown = t.tonics;
       this.tonicsN.textContent = String(t.tonics);
       setAttr(this.tonics, 'data-none', t.tonics === 0);
+      if (t.tonics > 0) setAttr(this.tonics, 'data-hide', false);
     }
     const next = t.nextEat ?? '';
     if (next !== this.nextShown) {
@@ -306,14 +341,15 @@ export class Hud {
       this.fact('objective', o.id);
     }
 
-    // The Warden's ring.
-    const show = boss !== null && boss.boss !== null;
+    // The Warden's ring, while it holds. Once it breaks there is nothing left to empty.
+    const show = boss !== null && boss.boss !== null && boss.state !== 'kneel';
     if (show !== this.wardenShown) {
       this.wardenShown = show;
       setAttr(this.warden, 'data-hide', !show);
       if (boss?.boss) {
         const id = boss.boss.warden;
         this.wardenName.textContent = line(`warden.${id}.name`);
+        this.goalName.textContent = line(`warden.${id}.name`);
         this.guard.setAttribute(
           'aria-label',
           id === 'ringwright'
@@ -403,6 +439,14 @@ export class Hud {
       this.captionT -= dt;
       if (this.captionT <= 0) setAttr(this.captionEl, 'data-hide', true);
     }
+    if (this.chipT > 0) {
+      this.chipT -= dt;
+      if (this.chipT <= 0) setAttr(this.guard, 'data-chip', false);
+    }
+    if (this.healT > 0) {
+      this.healT -= dt;
+      if (this.healT <= 0) setAttr(this.flameRow, 'data-heal', false);
+    }
     if (this.pulseT > 0) {
       this.pulseT -= dt;
       if (this.pulseT <= 0) setAttr(this.carry, 'data-pulse', false);
@@ -426,6 +470,31 @@ export class Hud {
   /** The flame is low: the dark closes in round the page (never frost: nothing here harms). */
   low(on: boolean): void {
     setAttr(this.root, 'data-low', on);
+  }
+
+  /** A blow landed on the Warden: its frost bar jumps. */
+  chipped(): void {
+    this.chipT = 0.14;
+    setAttr(this.guard, 'data-chip', true);
+  }
+
+  /** Food eaten: the flame meter glows warm for a moment. */
+  healed(): void {
+    this.healT = 0.9;
+    setAttr(this.flameRow, 'data-heal', true);
+  }
+
+  /** The Warden's name, in gold, over the Warden (frame px); hidden when there is none. */
+  goal(show: boolean, x = 0, y = 0): void {
+    const qx = show ? Math.round(x / 6) : -1;
+    const qy = show ? Math.round(y / 6) : -1;
+    if (qx === this.goalX && qy === this.goalY) return;
+    this.goalX = qx;
+    this.goalY = qy;
+    setAttr(this.goalEl, 'data-hide', !show);
+    if (show) {
+      this.goalEl.style.transform = `translate(calc(${qx * 6} * var(--tc-unit, 1px)), calc(${qy * 6} * var(--tc-unit, 1px)))`;
+    }
   }
 
   pulse(): void {

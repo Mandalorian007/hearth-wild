@@ -201,6 +201,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
       if (step > 0) return -1;
       const r = MOVE_RULES.summonWick;
       aimAtTraveller(s, h);
+      b.wicks += 1;
       spawnHollow(s, 'wick', h.x - h.fx * r.distance, h.y - h.fy * r.distance, h.encounter);
       return r.time;
     }
@@ -325,6 +326,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
     case 'summonFlits': {
       if (step > 0) return -1;
       const r = MOVE_RULES.summonFlits;
+      b.flitCalls += 1;
       for (let i = 0; i < r.count; i++) {
         const a = range(s.rng, 0, Math.PI * 2);
         spawnHollow(
@@ -345,11 +347,13 @@ function moveIsUseful(s: CombatState, h: Hollow, move: MoveId): boolean {
   const b = h.boss!;
   if (move === 'shellUp') return b.shell === 0 && b.shellWait <= 0;
   if (move === 'summonWick') {
+    if (b.wicks >= MOVE_RULES.summonWick.total) return false;
     for (const o of s.hollows)
       if (o.kind === 'wick' && isLive(o) && o.encounter === h.encounter) return false;
     return true;
   }
   if (move === 'summonFlits') {
+    if (b.flitCalls >= MOVE_RULES.summonFlits.total) return false;
     let n = 0;
     for (const o of s.hollows) if (o.kind === 'flit' && isLive(o)) n += 1;
     return n + MOVE_RULES.summonFlits.count <= MOVE_RULES.summonFlits.most;

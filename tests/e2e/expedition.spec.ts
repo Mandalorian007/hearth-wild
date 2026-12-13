@@ -57,9 +57,10 @@ test.describe('expedition', () => {
     await expect(root).toHaveAttribute('data-prompt', 'lesson.strike');
     await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
     await expect(root.locator('.hwx-prompt')).toContainText('Strike');
-    // Frost on the ground takes the prompt while it lies there.
-    await expect(root).toHaveAttribute('data-prompt', 'hint.sidestep', { timeout: 20_000 });
+    // Stand and read, as a new player does. Frost on the ground takes the prompt while it
+    // lies there.
     await page.keyboard.up('KeyD');
+    await expect(root).toHaveAttribute('data-prompt', 'hint.sidestep', { timeout: 30_000 });
     await expect(root.locator('.hwx-prompt')).toContainText('Sidestep');
   });
 
@@ -160,6 +161,66 @@ test.describe('expedition', () => {
     await page.mouse.up();
   });
 
+  test('a strike turns to the Hollow beside you, whichever way you face', async ({ page }) => {
+    test.setTimeout(90_000);
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.keyboard.up('KeyD');
+    // It comes to you; once it is in reach it wears the warm mark (`data-target` is its id).
+    await expect.poll(() => fact(page, 'target'), { timeout: 30_000 }).toBeGreaterThan(-1);
+    // Face one way and strike, then the other way and strike: both land, so one of them
+    // landed on a Hollow that was behind the traveller.
+    for (const key of ['KeyA', 'KeyD']) {
+      const before = await fact(page, 'hits');
+      await expect(async () => {
+        if ((await fact(page, 'hollows')) === 0) return;
+        await tap(page, key);
+        await tap(page, 'KeyJ');
+        await page.waitForTimeout(250);
+        expect(await fact(page, 'hits')).toBeGreaterThan(before);
+      }).toPass({ timeout: 20_000 });
+    }
+    expect(await fact(page, 'hits')).toBeGreaterThan(0);
+  });
+
+  test('a warm glow in a glade is gathered with one press', async ({ page }) => {
+    test.setTimeout(60_000);
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    const nodes = await fact(page, 'nodes');
+    expect(nodes).toBeGreaterThan(0);
+    // Walk to the nearest one.
+    const keys = { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS' } as const;
+    const held = new Set<string>();
+    const hold = async (key: string, on: boolean) => {
+      if (on === held.has(key)) return;
+      if (on) held.add(key);
+      else held.delete(key);
+      await (on ? page.keyboard.down(key) : page.keyboard.up(key));
+    };
+    await expect(async () => {
+      const dx = (await fact(page, 'nodex')) - (await fact(page, 'tx'));
+      const dy = (await fact(page, 'nodey')) - (await fact(page, 'ty'));
+      await hold(keys.left, dx < -50);
+      await hold(keys.right, dx > 50);
+      await hold(keys.up, dy < -50);
+      await hold(keys.down, dy > 50);
+      expect(Math.abs(dx)).toBeLessThanOrEqual(50);
+      expect(Math.abs(dy)).toBeLessThanOrEqual(50);
+    }).toPass({ timeout: 30_000, intervals: [50] });
+    for (const key of [...held]) await hold(key, false);
+    // The prompt says the key and the thing; one press picks it.
+    await expect(root).toHaveAttribute('data-prompt', 'gather');
+    await expect(root.locator('.hwx-prompt')).toContainText(/Press .+ to gather \w+/);
+    await shot(page, 'expedition-gather');
+    await tap(page, 'KeyE');
+    await expect.poll(() => fact(page, 'nodes')).toBe(nodes - 1);
+  });
+
   test('High Draught glade 1 is cleared and the way leads on', async ({ page }) => {
     test.setTimeout(240_000);
     await boot(page, url('dest=highDraught&stage=1&bot=1&seed=7'));
@@ -225,6 +286,25 @@ test.describe('expedition', () => {
     await expect(root.locator('.hwx-pip').first()).toBeVisible();
     await expect.poll(() => fact(page, 'telegraphs'), { timeout: 60_000 }).toBeGreaterThan(0);
     await shot(page, 'expedition-warden');
+  });
+
+  test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root.locator('.hwx-where')).toContainText('Warden');
+    await expect(root.locator('.hwx-carry-label')).toHaveText('Light');
+    await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 60_000 });
+    // The goal is named over the Warden itself, not only in the bar.
+    const name = root.locator('.hwx-goal > span');
+    await expect(name).toBeVisible({ timeout: 30_000 });
+    await expect(name).toContainText('Gale');
+    // A short fight: the ring breaks, the bar and the name go, and the ring comes to you.
+    await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 150_000 });
+    await expect(root.locator('.hwx-warden')).toBeHidden();
+    await expect(name).toBeHidden();
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.ring.taken', { timeout: 20_000 });
+    await shot(page, 'expedition-ring-taken');
   });
 
   test('the Ringworks loads with the Ringwright at its heart', async ({ page }) => {

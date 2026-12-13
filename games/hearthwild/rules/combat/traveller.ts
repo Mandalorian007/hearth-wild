@@ -19,6 +19,7 @@ import {
   burnTraveller,
   damageHollow,
   emit,
+  findHollow,
   isLive,
   pushHollow,
   resolveBody,
@@ -40,37 +41,75 @@ function addEffect(
   return e;
 }
 
-/** Turn to the explicit aim, or softly toward the nearest Hollow near the facing. */
-function takeAim(s: CombatState, input: CombatInput, range: number): void {
+/** Which way the player is pointing: the aim if there is one, else the walk, else the facing. */
+const wish = { x: 1, y: 0 };
+function readWish(s: CombatState, input: CombatInput): void {
   const t = s.traveller;
-  if (input.aim) {
-    const len = Math.hypot(input.aim.x, input.aim.y);
-    if (len > 0.001) {
-      t.fx = input.aim.x / len;
-      t.fy = input.aim.y / len;
-    }
-    return;
+  let x = t.fx;
+  let y = t.fy;
+  if (input.aim && Math.hypot(input.aim.x, input.aim.y) > 0.001) {
+    x = input.aim.x;
+    y = input.aim.y;
+  } else if (Math.hypot(input.moveX, input.moveY) > 0.1) {
+    x = input.moveX;
+    y = input.moveY;
   }
-  const facing = Math.atan2(t.fy, t.fx);
+  const len = Math.hypot(x, y) || 1;
+  wish.x = x / len;
+  wish.y = y / len;
+}
+
+/**
+ * The auto-target: the best Hollow or Warden within `range` (edge distance) anywhere around
+ * the traveller, or null. One rule for the strike and for every aimed blessing: nearest wins,
+ * leaning toward where the player points; the Warden is preferred over its companion and its
+ * adds; what cannot be hurt right now comes last.
+ */
+function pickTarget(s: CombatState, input: CombatInput, range: number): Hollow | null {
+  const t = s.traveller;
+  const a = TRAVELLER.autoAim;
+  readWish(s, input);
+  const dir = Math.atan2(wish.y, wish.x);
   let best: Hollow | null = null;
-  let bestD = Number.POSITIVE_INFINITY;
+  let bestScore = Number.POSITIVE_INFINITY;
   for (const h of s.hollows) {
     if (!isLive(h)) continue;
     const dx = h.x - t.x;
     const dy = h.y - t.y;
     const d = Math.hypot(dx, dy) - h.radius;
-    if (d > range || d >= bestD) continue;
-    if (Math.abs(angleDiff(Math.atan2(dy, dx), facing)) > TRAVELLER.softAimHalfAngle) continue;
-    best = h;
-    bestD = d;
-  }
-  if (best) {
-    const d = Math.hypot(best.x - t.x, best.y - t.y);
-    if (d > 0.001) {
-      t.fx = (best.x - t.x) / d;
-      t.fy = (best.y - t.y) / d;
+    if (d > range) continue;
+    let score = d + Math.abs(angleDiff(Math.atan2(dy, dx), dir)) * a.lean;
+    if (h.boss) score -= a.warden;
+    if (h.companion) score += a.companion;
+    if (h.shielded) score += a.shielded;
+    if (score < bestScore) {
+      best = h;
+      bestScore = score;
     }
   }
+  return best;
+}
+
+function faceToward(s: CombatState, x: number, y: number): void {
+  const t = s.traveller;
+  const d = Math.hypot(x - t.x, y - t.y);
+  if (d > 0.001) {
+    t.fx = (x - t.x) / d;
+    t.fy = (y - t.y) / d;
+  }
+}
+
+/** Turn to the auto-target within `range`; with nothing there, to where the player points. */
+function takeAim(s: CombatState, input: CombatInput, range: number): Hollow | null {
+  const t = s.traveller;
+  const best = range > 0 ? pickTarget(s, input, range) : null;
+  if (best) faceToward(s, best.x, best.y);
+  else {
+    readWish(s, input);
+    t.fx = wish.x;
+    t.fy = wish.y;
+  }
+  return best;
 }
 
 function strikeDamage(s: CombatState, step: number): number {
@@ -80,11 +119,55 @@ function strikeDamage(s: CombatState, step: number): number {
   return TRAVELLER.swings[step]!.damage * staff * tonic;
 }
 
+/** Begin a swing: turn to the target and, if it is a little out of reach, step in. */
+function beginSwing(s: CombatState, input: CombatInput): void {
+  const t = s.traveller;
+  const target = takeAim(s, input, TRAVELLER.autoAim.range);
+  t.target = target ? target.id : -1;
+  t.stepX = 0;
+  t.stepY = 0;
+  if (target && t.rooted <= 0) {
+    const si = TRAVELLER.stepIn;
+    const gap = Math.hypot(target.x - t.x, target.y - t.y) - target.radius;
+    const go = Math.min(si.distance, gap - (TRAVELLER.strikeReach - si.stop));
+    if (go > 0) {
+      t.stepX = t.fx * go;
+      t.stepY = t.fy * go;
+    }
+  }
+  t.swing = t.comboNext;
+  t.swingT = 0;
+  t.swingDuration = TRAVELLER.swings[t.swing]!.duration;
+  t.swingLanded = false;
+  t.comboWindow = 0;
+  emit(s, { type: 'strike', step: t.swing });
+}
+
+/** Travel some of the swing's step-in. */
+function stepIn(s: CombatState, dt: number): void {
+  const t = s.traveller;
+  const left = Math.hypot(t.stepX, t.stepY);
+  if (left < 0.5 || t.rooted > 0) {
+    t.stepX = 0;
+    t.stepY = 0;
+    return;
+  }
+  const go = Math.min(left, TRAVELLER.stepIn.speed * dt);
+  t.x += (t.stepX / left) * go;
+  t.y += (t.stepY / left) * go;
+  t.stepX -= (t.stepX / left) * go;
+  t.stepY -= (t.stepY / left) * go;
+}
+
 function landSwing(s: CombatState): void {
   const t = s.traveller;
   const step = t.swing;
   const dmg = strikeDamage(s, step);
+  // The swing follows its target to the moment it lands.
+  const target = t.target >= 0 ? findHollow(s, t.target) : null;
+  if (target && isLive(target)) faceToward(s, target.x, target.y);
   const facing = Math.atan2(t.fy, t.fx);
+  let touched = 0;
   for (const h of s.hollows) {
     if (!isLive(h)) continue;
     const dx = h.x - t.x;
@@ -97,8 +180,14 @@ function landSwing(s: CombatState): void {
       const slack = Math.asin(Math.min(1, h.radius / d));
       if (off > TRAVELLER.strikeHalfArc + slack) continue;
     }
-    damageHollow(s, h, dmg, 'strike', step);
+    touched += 1;
+    const dealt = damageHollow(s, h, dmg, 'strike', step);
+    // The last swing of a combo knocks a small Hollow back.
+    if (dealt > 0 && step === 2 && isLive(h) && !h.boss && !h.companion && h.kind !== 'brute') {
+      if (d > 0.001) pushHollow(h, dx / d, dy / d, TRAVELLER.knock);
+    }
   }
+  if (touched === 0) emit(s, { type: 'whiff', step });
 }
 
 // ---------------------------------------------------------------- blessings
@@ -395,6 +484,9 @@ function stepHazards(s: CombatState, dt: number): void {
 const EXIT_REACH = 90;
 const EXIT_CLEAR = 130;
 const EXIT_WAIT = 4;
+/** Bodies keep this share of their two radii apart, eased out at this speed (px/s). */
+const APART = 0.85;
+const APART_SPEED = 260;
 
 export function stepTraveller(s: CombatState, input: CombatInput, dt: number): void {
   const t = s.traveller;
@@ -523,17 +615,10 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
     emit(s, { type: 'ate', food });
   }
 
-  // The lantern strike.
-  if (input.strike && t.swing < 0 && !t.eating) {
-    takeAim(s, input, TRAVELLER.softAimRange);
-    t.swing = t.comboNext;
-    t.swingT = 0;
-    t.swingDuration = TRAVELLER.swings[t.swing]!.duration;
-    t.swingLanded = false;
-    t.comboWindow = 0;
-    emit(s, { type: 'strike', step: t.swing });
-  }
+  // The lantern strike. Held or pressed: holding chains the combo.
+  if (input.strike && t.swing < 0 && !t.eating) beginSwing(s, input);
   if (t.swing >= 0) {
+    stepIn(s, dt);
     t.swingT += dt;
     if (!t.swingLanded && t.swingT >= TRAVELLER.swings[t.swing]!.hitAt) {
       t.swingLanded = true;
@@ -543,7 +628,14 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
       t.comboNext = t.swing === 2 ? 0 : t.swing + 1;
       t.comboWindow = t.comboNext === 0 ? 0 : TRAVELLER.comboWindow;
       t.swing = -1;
+      t.stepX = 0;
+      t.stepY = 0;
     }
+  }
+  // What the next strike would hit, for the marker the scene draws on it.
+  if (t.swing < 0) {
+    const next = s.status === 'active' ? pickTarget(s, input, TRAVELLER.autoAim.range) : null;
+    t.target = next ? next.id : -1;
   }
 
   // Walking.
@@ -564,6 +656,7 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
     }
   }
   if (input.aim && t.swing < 0) takeAim(s, input, 0);
+  keepApart(s, dt);
   resolveBody(s, t);
 
   stepHold(s, input, dt);
@@ -587,7 +680,7 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   }
 }
 
-/** Hold to gather at a node; hold to give the cracked ring back (Cinder Steps). */
+/** Press (or hold) to gather at a node; hold to give the cracked ring back (Cinder Steps). */
 function stepHold(s: CombatState, input: CombatInput, dt: number): void {
   const t = s.traveller;
   if (!input.interact || t.swing >= 0) {
@@ -616,7 +709,7 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
     }
   }
   let near = -1;
-  let nearD: number = TRAVELLER.gather.reach;
+  let nearD: number = TRAVELLER.stageGather.reach;
   for (let i = 0; i < s.nodes.length; i++) {
     const n = s.nodes[i]!;
     if (n.taken) continue;
@@ -626,22 +719,34 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
       nearD = d;
     }
   }
-  if (near < 0) {
-    t.holdProgress = 0;
-    t.holdNode = -1;
-    return;
-  }
-  if (t.holdNode !== near) {
-    t.holdNode = near;
-    t.holdProgress = 0;
-  }
-  t.holdProgress += dt / TRAVELLER.gather.hold;
-  if (t.holdProgress >= 1) {
-    const n = s.nodes[near]!;
-    n.taken = true;
-    t.loot[n.resource] = (t.loot[n.resource] ?? 0) + n.amount;
-    t.holdProgress = 0;
-    t.holdNode = -1;
-    emit(s, { type: 'gathered', node: near, resource: n.resource, amount: n.amount });
+  t.holdProgress = 0;
+  t.holdNode = -1;
+  if (near < 0) return;
+  // A press picks; holding keeps picking as you walk from one to the next.
+  const n = s.nodes[near]!;
+  n.taken = true;
+  t.loot[n.resource] = (t.loot[n.resource] ?? 0) + n.amount;
+  emit(s, { type: 'gathered', node: near, resource: n.resource, amount: n.amount });
+}
+
+/**
+ * Bodies do not stand inside each other: the traveller is eased out of any Hollow they
+ * overlap (a Warden kneeling included), so both can always be seen. Flits hover overhead.
+ */
+function keepApart(s: CombatState, dt: number): void {
+  const t = s.traveller;
+  for (const h of s.hollows) {
+    if (h.broken || h.kind === 'flit' || h.state === 'attack') continue;
+    const dx = t.x - h.x;
+    const dy = t.y - h.y;
+    const min = (h.radius + t.radius) * APART;
+    const d = Math.hypot(dx, dy);
+    if (d >= min) continue;
+    const go = Math.min(min - d, APART_SPEED * dt);
+    if (d < 0.001) t.x += go;
+    else {
+      t.x += (dx / d) * go;
+      t.y += (dy / d) * go;
+    }
   }
 }

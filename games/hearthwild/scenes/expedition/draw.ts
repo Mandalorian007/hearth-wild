@@ -9,13 +9,16 @@ import { effects, PALETTE, type SpriteOpts, type Stage, UNIT } from '../../art';
 import { EL } from '../../art/ink';
 import { BLESSING_META, ECHO_SECONDS, TIDE_WALL, TRAVELLER } from '../../content/blessings';
 import { WARDEN_DEFS } from '../../content/wardens';
-import type { CombatState, Hazard, Hollow, Shape } from '../../rules/combat';
+import type { CombatState, Hazard, Hollow, Shape, Telegraph } from '../../rules/combat';
 import type { ResourceId } from '../../rules/types';
 
 const U = UNIT;
 const FROST = PALETTE.frost;
 const GOLD = PALETTE.glow;
 const INK = PALETTE.ink;
+/** Wind is weather, not harm: a pale, neutral streak, never frost. */
+const WIND = '#efe9da';
+const WIND_STREAKS = 9;
 const STRIKE_POSE = ['strike1', 'strike2', 'strike3'] as const;
 /** The trees a glade's dead ones become when its light is back. */
 const LIVING = ['tree.sage', 'tree.olive', 'tree.amber', 'tree.deep'] as const;
@@ -23,6 +26,14 @@ const LIVING = ['tree.sage', 'tree.olive', 'tree.amber', 'tree.deep'] as const;
 const LIVING_SCALE = 0.62;
 /** Cold lights spent on frost marks per frame (the light map holds 32 in all). */
 const FROST_LIGHTS = 6;
+/**
+ * The wind element's own green-grey sits too near frost to be something of yours: a wind you
+ * called is drawn in a pale warm tint, so only harm is ever cold.
+ */
+const WARM_WIND = '#f3dfa2';
+function yours(element: keyof typeof EL): string {
+  return element === 'wind' ? WARM_WIND : EL[element];
+}
 
 /** What the renderer remembers about one Hollow between frames. */
 interface Mark {
@@ -34,6 +45,47 @@ interface Mark {
   sprite: string;
   /** A phase offset so a pack does not walk in step. */
   phase: number;
+  /** A struck Hollow rocks back from the blow for a moment (drawn only: the rules do not move). */
+  kx: number;
+  ky: number;
+  /** Its painted shape (see `SHAPES`). */
+  shape: Body;
+}
+
+/**
+ * Where a painted Hollow carries its cold light and how tall it stands, in world px at scale 1,
+ * facing right (read off the painters in `art/painters`: painter units × the Stage's 3 × the
+ * sprite's own scale). The frost heart, the target mark and the small bar are placed from it.
+ */
+interface Body {
+  /** The heart: ahead of the feet (+ is the way it faces) and above them. */
+  hx: number;
+  hy: number;
+  /** Radius of the heart's ring; 0 = no ring drawn over it. */
+  hr: number;
+  /** Top of the head above the feet. */
+  tall: number;
+}
+const body = (hx: number, hy: number, hr: number, tall: number): Body => ({ hx, hy, hr, tall });
+const SHAPES: Record<string, Body> = {
+  stalker: body(0, 150, 36, 235),
+  flit: body(0, 75, 13, 115),
+  spitter: body(73, 148, 0, 180),
+  brute: body(3, 96, 36, 220),
+  wick: body(0, 60, 0, 110),
+  'hollow.twigjack': body(-14, 134, 0, 400),
+  'hollow.tumblemoss': body(-10, 67, 0, 275),
+  'hollow.pailican': body(0, 82, 0, 250),
+  'hollow.grubble': body(-38, 82, 0, 240),
+  'hollow.kilnback': body(24, 106, 0, 420),
+  'hollow.glimmoth': body(0, 43, 0, 230),
+  ringwright: body(122, 490, 54, 560),
+};
+/** A Warden holds its ring in one hand: out at rest, high on the windup, low on the blow. */
+const WARDEN_SHAPE = body(74, 140, 31, 135);
+const SHAPE_DEFAULT = body(0, 60, 0, 120);
+function shapeOf(sprite: string): Body {
+  return SHAPES[sprite] ?? (sprite.startsWith('warden.') ? WARDEN_SHAPE : SHAPE_DEFAULT);
 }
 
 /** What the scene tells the renderer each frame. */
@@ -50,6 +102,13 @@ export interface View {
   exitOpen: boolean;
   /** Hold progress 0..1 on the Ringwright's ember (the choice beat), else 0. */
   choice: number;
+  /** The Warden's ring has broken: the fight is over and what is left of it softens. */
+  over: boolean;
+  /** 0..1 while the cracked ring flies from the Warden to the traveller (0 = not flying). */
+  ringFly: number;
+  /** Where the ring left from. */
+  ringX: number;
+  ringY: number;
 }
 
 const NODE_SPRITE: Record<ResourceId, string> = {
@@ -120,7 +179,16 @@ export class StageDraw {
   private mark(h: Hollow): Mark {
     let m = this.marks.get(h.id);
     if (!m) {
-      m = { px: h.x, py: h.y, flash: 0, sprite: spriteOf(h), phase: (h.id * 0.37) % 1 };
+      m = {
+        px: h.x,
+        py: h.y,
+        flash: 0,
+        sprite: spriteOf(h),
+        phase: (h.id * 0.37) % 1,
+        kx: 0,
+        ky: 0,
+        shape: shapeOf(spriteOf(h)),
+      };
       this.marks.set(h.id, m);
     }
     return m;
@@ -138,10 +206,16 @@ export class StageDraw {
     }
   }
 
-  /** A Hollow was hit: flash it. */
-  flash(id: number): void {
+  /** A Hollow was hit: flash it, and rock it back from the blow. */
+  flash(id: number, fromX = 0, fromY = 0, x = 0, y = 0, knock = 0): void {
     const m = this.marks.get(id);
-    if (m) m.flash = 1;
+    if (!m) return;
+    m.flash = 1;
+    const d = Math.hypot(x - fromX, y - fromY);
+    if (knock > 0 && d > 0.001) {
+      m.kx = ((x - fromX) / d) * knock;
+      m.ky = ((y - fromY) / d) * knock;
+    }
   }
 
   /** A Hollow is gone: returns the sprite it wore (for the fading shape it leaves). */
@@ -159,6 +233,11 @@ export class StageDraw {
   private fadeDt = 0;
   private readonly fade = (m: Mark): void => {
     if (m.flash > 0) m.flash = Math.max(0, m.flash - this.fadeDt * 7);
+    if (m.kx !== 0 || m.ky !== 0) {
+      const k = Math.max(0, 1 - this.fadeDt * 11);
+      m.kx = Math.abs(m.kx) < 0.3 ? 0 : m.kx * k;
+      m.ky = Math.abs(m.ky) < 0.3 ? 0 : m.ky * k;
+    }
   };
 
   draw(stage: Stage, alpha: number, v: View): void {
@@ -177,15 +256,24 @@ export class StageDraw {
     for (const hz of s.hazards) this.hazard(stage, hz, time);
     this.exit(stage, v);
     if (s.pathMarker && s.status === 'active') {
-      // The way on is gold wherever it lies: it carries its own light through the dark.
-      stage.ground.pathMarker(s.pathMarker.x, s.pathMarker.y, 16 * U);
-      stage.light(s.pathMarker.x, s.pathMarker.y, 150, 'warm', 0.7, 0.5);
-      stage.fx.ring(s.pathMarker.x, s.pathMarker.y, 50, 18, GOLD, 1.6 * U, 0.55);
+      // The way on is a gold beacon: a standing beam and a chevron, nothing like the low warm
+      // glow of something to gather (that glow always means "press to pick this up").
+      const px = s.pathMarker.x;
+      const py = s.pathMarker.y;
+      const bob = calm ? 0 : Math.sin(time * 3) * 8;
+      stage.light(px, py, 150, 'warm', 0.7, 0.5);
+      stage.fx.ring(px, py, 46, 16, GOLD, 1.6 * U, 0.7);
+      stage.fx.streak(px, py - 6, px, py - 150, 10, GOLD, 0.22);
+      stage.fx.streak(px, py - 6, px, py - 150, 3, GOLD, 0.6);
+      stage.fx.streak(px - 26, py - 196 + bob, px, py - 170 + bob, 7, GOLD, 0.95);
+      stage.fx.streak(px + 26, py - 196 + bob, px, py - 170 + bob, 7, GOLD, 0.95);
     }
     this.frostLights = 0;
     for (const tg of s.telegraphs) {
       if (tg.t < 0) continue;
-      this.telegraph(stage, tg.shape, Math.min(1, tg.t / tg.duration));
+      const u = Math.min(1, tg.t / tg.duration);
+      if (tg.attack === 'gust') this.wind(stage, tg, u, calm ? 0 : time);
+      else this.telegraph(stage, tg.shape, u);
     }
     this.effectsGround(stage);
 
@@ -212,6 +300,10 @@ export class StageDraw {
       reset(so);
       stage.sprite(NODE_SPRITE[n.resource], n.x, n.y + 14, so);
       stage.light(n.x, n.y - 20, 120, 'warm', 0.45);
+      // In reach: a gold ring says "this one, now".
+      if (s.status !== 'fell' && Math.hypot(n.x - t.x, n.y - t.y) <= TRAVELLER.stageGather.reach) {
+        stage.fx.ring(n.x, n.y, 58, 22, GOLD, 1.8 * U, 0.85);
+      }
       if (t.holdNode === i && t.holdProgress > 0) {
         stage.ground.ring(n.x, n.y, 62, 62, GOLD, 3 * U, 0, 0, 0, 1, t.holdProgress);
       }
@@ -249,7 +341,18 @@ export class StageDraw {
     if (t.sidestepT > 0) so.alpha = 0.75;
     const k = t.slots;
     stage.ground.bands(tx, ty, bandOf(k[0]), bandOf(k[1]), bandOf(k[2]), bandOf(k[3]), 1);
+    // The traveller is never lost behind a Hollow: drawn in front of any body it is up
+    // against, with a gold ring at its feet that shows over everything.
+    let front = ty;
+    for (const h of s.hollows) {
+      if (h.broken || h.y <= ty) continue;
+      const reach = h.radius + (h.boss ? 150 : 110) * (h.scale || 1);
+      if (Math.abs(h.x - tx) < reach && h.y - ty < reach && h.y + 1 > front) front = h.y + 1;
+    }
+    so.sortY = front;
     stage.sprite('hero', tx, ty, so);
+    so.sortY = undefined;
+    if (s.status !== 'fell') stage.fx.ring(tx, ty + 2, 30, 11, GOLD, 1.5 * U, 0.55);
 
     const frac = Math.max(0, Math.min(1, t.flame / t.maxFlame)) * (1 - v.gutter);
     let glow = 0.95;
@@ -266,8 +369,23 @@ export class StageDraw {
       }
     }
     if (t.eatT > 0 && t.eating) {
+      // Eating is warm and plain to see: rings rise off the traveller and the lantern swells.
       const u = 1 - t.eatT / TRAVELLER[t.eating].over;
+      const w = (u * 2.2) % 1;
       stage.fx.ring(tx, ty - 50, 30 + u * 40, 30 + u * 40, GOLD, 2 * U, 1 - u);
+      stage.fx.ring(tx, ty - 30 - w * 70, 34 - w * 10, 12, GOLD, 2.4 * U, (1 - w) * 0.9);
+      stage.fx.dab(tx, ty - 56, 46, 46, GOLD, 0.28 * (1 - u), 1, 1);
+      stage.light(tx, ty - 50, 320, 'warm', 0.5 * (1 - u));
+    }
+    if (v.ringFly > 0) {
+      // The cracked ring comes to the traveller's hand: taken, in the picture.
+      const u = v.ringFly;
+      const e = u * u * (3 - 2 * u);
+      const rx = v.ringX + (tx - v.ringX) * e;
+      const ry = v.ringY - 60 + (ty - 60 - (v.ringY - 60)) * e - Math.sin(u * Math.PI) * 120;
+      stage.fx.ring(rx, ry, 20, 20, GOLD, 3 * U, 1);
+      stage.fx.dab(rx, ry, 34, 34, GOLD, 0.35, 1, 1);
+      stage.light(rx, ry, 180, 'warm', 0.6);
     }
     if (t.echo && t.echoT > 0) {
       effects.keeperEcho(
@@ -314,8 +432,8 @@ export class StageDraw {
     calm: boolean,
   ): void {
     const m = this.mark(h);
-    const x = m.px + (h.x - m.px) * alpha;
-    const y = m.py + (h.y - m.py) * alpha;
+    const x = m.px + (h.x - m.px) * alpha + m.kx;
+    const y = m.py + (h.y - m.py) * alpha + m.ky;
     const so = this.so;
     reset(so);
     const scale = h.scale || 1;
@@ -333,26 +451,68 @@ export class StageDraw {
     if (h.state === 'warmed' && h.kin) sprite = h.kin;
     else if (h.state === 'warmed') pose = 'idle';
     if (h.kind === 'wick') pose = m.flash > 0.2 ? 'hurt' : 'idle';
-    if (h.state === 'still') so.grey = 0.5;
+    if (h.state === 'still') {
+      // Stilled: down, pale and small. Plainly out of the fight, and plainly not the goal.
+      so.grey = 0.6;
+      so.alpha = v.over ? 0.75 : 0.6;
+      so.scale = scale * 0.86;
+      if (stage.has(sprite, 'broken')) pose = 'broken';
+      else if (stage.has(sprite, 'hurt')) pose = 'hurt';
+    }
     if (h.kind === 'flit' && !quiet) so.hop = 26 + (calm ? 0 : Math.sin(time * 5 + h.id) * 6);
     if (h.state === 'stagger' && !calm) so.hop = (so.hop ?? 0) + Math.abs(Math.sin(time * 30)) * 3;
     so.pose = stage.has(sprite, pose) ? pose : 'idle';
     stage.sprite(sprite, x, y, so);
 
-    const tall = (h.boss ? 150 : h.kind === 'brute' ? 110 : 70) * scale;
-    if (h.state === 'warmed' || (quiet && v.freed)) {
+    const sh = m.shape;
+    const tall = sh.tall * scale;
+    const lift = so.hop ?? 0;
+    // The Warden's ring hand moves with the blow; everything else carries its heart still.
+    let hox = sh.hx;
+    let hoy = sh.hy;
+    if (sh === WARDEN_SHAPE) {
+      if (so.pose === 'windup') {
+        hox = 47;
+        hoy = 203;
+      } else if (so.pose === 'attack') {
+        hox = 105;
+        hoy = 94;
+      }
+    }
+    const hx = x + (h.fx < 0 ? -hox : hox) * scale;
+    const hy = y - hoy * scale - lift;
+    if (h.state === 'warmed' || (quiet && (v.freed || v.over))) {
       stage.light(x, y - tall * 0.5, 200, 'warm', 0.6);
     } else if (!quiet) {
       // Every Hollow's heart is a cold light.
       const wind = h.state === 'windup' || h.state === 'channel' ? 0.25 : 0;
-      stage.light(x, y - tall * 0.5, (h.boss ? 260 : 130) * scale, 'cold', 0.5 + wind);
+      stage.light(hx, hy, (h.boss ? 260 : 130) * scale, 'cold', 0.5 + wind);
     }
     if (quiet) return;
+
+    // Frost stays frost under the lantern: the heart is drawn over the light, so it is cold
+    // wherever the Hollow stands.
+    if (h.kind !== 'wick') {
+      const hr = (sh.hr || 20) * scale;
+      stage.fx.dab(hx, hy, hr * 1.7, hr * 1.7, FROST, h.companion ? 0.2 : 0.3, 1, 1);
+      // The bold ring is the Warden's to wear. A Hollow's eye is a thin cold circle, and the
+      // companion only has the glow.
+      if (sh.hr > 0) stage.fx.ring(hx, hy, hr, hr, FROST, (h.boss ? 2.2 : 1) * U, h.boss ? 1 : 0.7);
+    }
+    // What the next strike will hit: a small warm mark, yours.
+    if (h.id === this.s.traveller.target && this.s.status === 'active') {
+      const r = h.radius + 14;
+      const top = y - tall - 34 - lift;
+      const bob = calm ? 0 : Math.sin(time * 6) * 3;
+      stage.ground.ring(x, y, r, r * 0.42, GOLD, 2.4 * U, 0, 0, 0, 1);
+      stage.fx.streak(x - 11, top - 12 + bob, x, top + bob, 5, GOLD, 1);
+      stage.fx.streak(x + 11, top - 12 + bob, x, top + bob, 5, GOLD, 1);
+    }
 
     // What it is wearing, drawn the way the rules treat it.
     if (h.shielded) {
       // Lit by a wick: swings do nothing until the wick is snuffed.
-      const r = h.radius + 16;
+      const r = Math.max(h.radius + 16, tall * 0.42);
       stage.fx.ring(x, y - tall * 0.45, r, r * 1.1, FROST, 1.6 * U, 0.75);
     }
     if (h.plated) stage.ground.ring(x, y, h.radius + 10, (h.radius + 10) * 0.6, INK, 2.4 * U);
@@ -380,16 +540,16 @@ export class StageDraw {
     if (h.burning > 0) stage.fx.dab(x, y - tall * 0.5, 26 * scale, 36 * scale, EL.fire, 0.4, 1, 1);
     if (h.state === 'hesitate') {
       // The companion knows the lantern: a warm flicker where its heart is.
-      stage.fx.dab(x, y - tall * 0.55, 20, 20, GOLD, 0.5 + 0.3 * Math.sin(time * 9), 1, 1);
+      stage.fx.dab(hx, hy, 20, 20, GOLD, 0.5 + 0.3 * Math.sin(time * 9), 1, 1);
     }
 
     // A small bar for anything that takes more than a swing or two; the Warden's is in the HUD.
     if (!h.boss && h.kind !== 'wick' && h.hp < h.maxHp) {
-      const w = 26 * scale + 14;
-      const by = y - tall - 18;
+      const w = 26 * scale + 16;
+      const by = y - tall - 14 - lift;
       const f = Math.max(0, h.hp / h.maxHp);
-      stage.fx.streak(x - w, by, x + w, by, 7, INK, 0.7);
-      if (f > 0) stage.fx.streak(x - w, by, x - w + 2 * w * f, by, 4, FROST, 0.95);
+      stage.fx.streak(x - w, by, x + w, by, 10, INK, 0.8);
+      if (f > 0) stage.fx.streak(x - w, by, x - w + 2 * w * f, by, 6, FROST, 1);
     }
   }
 
@@ -398,6 +558,26 @@ export class StageDraw {
    * inside the lantern's circle it would read warm: the edge is drawn over the light and a
    * cold light sits on it, and frost stays frost wherever it falls.
    */
+  /**
+   * A gust is wind, not a blow: it shoves and never hurts, so it is not frost. Pale streaks
+   * run the way it will blow, thicker as it comes.
+   */
+  private wind(stage: Stage, tg: Telegraph, u: number, time: number): void {
+    const sh = tg.shape;
+    if (sh.kind !== 'band') return;
+    const nx = -sh.dy;
+    const ny = sh.dx;
+    const a = 0.12 + 0.3 * u;
+    for (let i = 0; i < WIND_STREAKS; i++) {
+      const across = ((i + 0.5) / WIND_STREAKS - 0.5) * 2 * sh.half * 0.92;
+      const run = 150 + ((i * 53) % 110);
+      const along = (((time * (380 + i * 37) + i * 331) % (sh.len - run + 1)) + sh.len) % sh.len;
+      const x0 = sh.x + sh.dx * along + nx * across;
+      const y0 = sh.y + sh.dy * along + ny * across;
+      stage.fx.streak(x0, y0, x0 + sh.dx * run, y0 + sh.dy * run, 5 + (i % 3) * 2, WIND, a);
+    }
+  }
+
   private telegraph(stage: Stage, shape: Shape, u: number): void {
     const a = 0.55 + 0.4 * u;
     const w = 2 * U;
@@ -434,6 +614,18 @@ export class StageDraw {
       lx = shape.x + Math.cos(shape.dir) * shape.r * 0.6;
       ly = shape.y + Math.sin(shape.dir) * shape.r * 0.6;
       lr = shape.r * 0.6;
+      // A frost wash over the light, so the cone is cold even inside the lantern's circle.
+      const mid = shape.r * 0.5;
+      const mw = 2 * mid * Math.tan(Math.min(1.2, shape.half));
+      stage.fx.streak(
+        shape.x + Math.cos(shape.dir) * shape.r * 0.2,
+        shape.y + Math.sin(shape.dir) * shape.r * 0.2,
+        shape.x + Math.cos(shape.dir) * shape.r * 0.85,
+        shape.y + Math.sin(shape.dir) * shape.r * 0.85,
+        Math.min(mw, shape.r),
+        FROST,
+        0.1 + 0.1 * u,
+      );
     } else {
       const nx = -shape.dy * shape.half;
       const ny = shape.dx * shape.half;
@@ -443,6 +635,8 @@ export class StageDraw {
       stage.fx.streak(shape.x - nx, shape.y - ny, ex - nx, ey - ny, w, FROST, a);
       stage.fx.streak(shape.x + nx, shape.y + ny, shape.x - nx, shape.y - ny, w, FROST, a);
       stage.fx.streak(ex + nx, ey + ny, ex - nx, ey - ny, w, FROST, a);
+      // The lane itself, over the light: frost stays frost inside the lantern's circle.
+      stage.fx.streak(shape.x, shape.y, ex, ey, shape.half * 2, FROST, 0.1 + 0.12 * u);
       lx = shape.x + shape.dx * shape.len * 0.5;
       ly = shape.y + shape.dy * shape.len * 0.5;
       lr = Math.max(shape.half, shape.len * 0.5);
@@ -473,7 +667,7 @@ export class StageDraw {
       const x1 = sh.x + sh.dx * sh.len;
       const y1 = sh.y + sh.dy * sh.len;
       if (hz.kind === 'gale') {
-        const hex = hz.friendly ? EL.wind : FROST;
+        const hex = hz.friendly ? WARM_WIND : FROST;
         stage.fx.streak(sh.x, sh.y, x1, y1, sh.half * 2, hex, hz.friendly ? 0.22 : 0.3);
       } else {
         stage.ground.telegraphLine(sh.x, sh.y, x1, y1, sh.half * 2, arming ? 0 : 1);
@@ -507,7 +701,7 @@ export class StageDraw {
         break;
       }
       case 'gale': {
-        const hex = hz.friendly ? EL.wind : FROST;
+        const hex = hz.friendly ? WARM_WIND : FROST;
         stage.ground.ring(x, y, r, r, hex, 2 * U, 6 * U, 6 * U, time * 60, hz.friendly ? 0.6 : 0.9);
         break;
       }
@@ -533,7 +727,7 @@ export class StageDraw {
     for (const e of this.s.effects) {
       const u = Math.min(1, e.t / e.duration);
       const sh = e.shape;
-      const hex = EL[BLESSING_META[e.blessing].element];
+      const hex = yours(BLESSING_META[e.blessing].element);
       if (e.blessing === 'rootSnare' && sh.kind === 'circle') {
         stage.ground.dab(sh.x, sh.y, sh.r, sh.r, hex, 0.3 * (1 - u * 0.6), 0.2);
         stage.ground.ring(sh.x, sh.y, sh.r, sh.r, hex, 2.4 * U, 5 * U, 4 * U, 0, 1 - u * 0.5);
@@ -568,7 +762,7 @@ export class StageDraw {
     for (const e of this.s.effects) {
       const u = Math.min(1, e.t / e.duration);
       const sh = e.shape;
-      const hex = EL[BLESSING_META[e.blessing].element];
+      const hex = yours(BLESSING_META[e.blessing].element);
       if (e.blessing === 'galeStep' && sh.kind === 'band') {
         stage.fx.streak(
           sh.x,
@@ -630,4 +824,5 @@ function reset(so: SpriteOpts): void {
   so.flash = 0;
   so.grey = 0;
   so.reveal = 1;
+  so.sortY = undefined;
 }

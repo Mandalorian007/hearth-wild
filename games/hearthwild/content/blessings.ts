@@ -20,12 +20,27 @@ export const TRAVELLER = {
   ],
   /** After a swing ends, how long the next one still continues the combo. */
   comboWindow: 0.45,
-  /** Half of the 120° strike arc, radians. */
-  strikeHalfArc: Math.PI / 3,
-  strikeReach: 130,
-  /** Soft aim: the swing turns toward the nearest Hollow within this angle of facing. */
-  softAimHalfAngle: Math.PI / 3,
+  /** Half of the 150° strike arc, radians. */
+  strikeHalfArc: (Math.PI * 5) / 12,
+  strikeReach: 140,
+  /** The hearth's practice Hollow turns the swing within this range (the hearth scene reads it). */
   softAimRange: 230,
+  /**
+   * Auto-target: a strike turns to the best Hollow or Warden within `range` (edge distance),
+   * anywhere around the traveller. "Best" is nearest, leaning toward where the player points
+   * (`lean` px per radian away from the walk or aim direction), with the Warden preferred
+   * (`warden` px closer than it is), and a stilled-soon companion or a frost-shielded Hollow
+   * put behind anything that can be hurt.
+   */
+  autoAim: { range: 250, lean: 45, warden: 170, companion: 90, shielded: 220 },
+  /**
+   * The step-in: a swing at a target just out of reach carries the traveller toward it, so a
+   * strike that looks as if it should land does. At most `distance` px, ending `stop` px
+   * short of the staff's full reach, travelled at `speed` px/s before the swing lands.
+   */
+  stepIn: { distance: 130, stop: 28, speed: 1500 },
+  /** How far the third swing of a combo knocks a small Hollow back, px. */
+  knock: 40,
   /** Strike damage factor by `ExpeditionKit.staffLevel` (0 untempered … 3 forge-lit II). */
   staffDamage: [1, 1.15, 1.35, 1.55],
   sidestep: { distance: 220, duration: 0.18, invulnerable: 0.25, cooldown: 0.7 },
@@ -37,8 +52,13 @@ export const TRAVELLER = {
   tonicWhenMissing: 60,
   /** Flame returned by each Hollow broken. */
   flamePerBreak: 3,
-  /** Hold-to-gather time at a node, and how close you must stand. */
+  /** The hearth's gather time at a node, and how close you must stand (the hearth scene reads it). */
   gather: { hold: 0.5, reach: 90 },
+  /**
+   * Gathering in the blight: a press picks at once and holding keeps picking as you walk (the
+   * hearth's rule), from this close.
+   */
+  stageGather: { reach: 125 },
   /** Hold-to-return-the-ring time (Cinder Steps), and reach. */
   returnRing: { hold: 1.2, reach: 130 },
 } as const;

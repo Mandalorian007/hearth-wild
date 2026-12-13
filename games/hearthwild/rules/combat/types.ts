@@ -13,7 +13,10 @@ export interface CombatInput {
   /** Move vector; any length (longer than 1 is clamped). */
   moveX: number;
   moveY: number;
-  /** Explicit aim direction from the traveller (mouse), or null for soft aim. */
+  /**
+   * Explicit aim direction from the traveller (mouse), or null. It never overrides the
+   * auto-target: it only says which way to lean when choosing, and where to swing at nothing.
+   */
   aim: { x: number; y: number } | null;
   /** Held or pressed: swings, and continues the combo while held. */
   strike: boolean;
@@ -21,7 +24,7 @@ export interface CombatInput {
   /** Blessing slot pressed this step (0–3), or -1. */
   blessing: number;
   eat: boolean;
-  /** Held: gather at a node; give the ring back. */
+  /** Held: gather at a node (at once: a press picks, holding keeps picking); give the ring back. */
   interact: boolean;
 }
 
@@ -52,6 +55,15 @@ export interface Traveller {
   swingT: number;
   swingDuration: number;
   swingLanded: boolean;
+  /**
+   * What the next strike will turn to and hit: a Hollow's id, or -1 when nothing is in range
+   * (the swing then goes where the traveller faces). Kept up to date every step, so the scene
+   * can mark it. While a swing is in the air it is that swing's target.
+   */
+  target: number;
+  /** The step-in of the swing in progress: displacement still to travel toward the target. */
+  stepX: number;
+  stepY: number;
   /** Which swing a strike would be now (0..2) and how long that stays true. */
   comboNext: number;
   comboWindow: number;
@@ -152,6 +164,9 @@ export interface BossState {
   shellWait: number;
   /** The direction (radians) a multi-part move was aimed along when it began. */
   aim: number;
+  /** Summons spent in this fight (each kind has a total: no fight has endless adds). */
+  wicks: number;
+  flitCalls: number;
 }
 
 export interface Hollow {
@@ -198,7 +213,7 @@ export interface Hollow {
   comboHits: number;
   /** Size factor for drawing (companions are larger). */
   scale: number;
-  /** A Warden's companion Hollow: cannot be broken, only stilled for a while. */
+  /** A Warden's companion Hollow: cannot be broken, only stilled (it stays down for the fight). */
   companion: boolean;
   /** Which keeper's kin a companion is (drawn as that species, hollowed). */
   kin: KeeperId | null;
@@ -331,6 +346,8 @@ export type DamageSource = 'strike' | BlessingId | 'burning';
 
 export type CombatEvent =
   | { type: 'strike'; step: number }
+  /** A swing that touched nothing at all. */
+  | { type: 'whiff'; step: number }
   | { type: 'sidestep' }
   | {
       type: 'hit';
@@ -370,7 +387,6 @@ export type CombatEvent =
   | { type: 'shellCrack'; id: number; left: number }
   | { type: 'shellBroken'; id: number }
   | { type: 'companionStilled'; id: number }
-  | { type: 'companionRises'; id: number }
   | { type: 'wardenBroken'; warden: WardenId; x: number; y: number }
   | { type: 'ringReturned'; id: number }
   | { type: 'choice' }
@@ -412,6 +428,8 @@ export interface CombatState {
   pathMarker: { x: number; y: number } | null;
   /** Seconds of quiet left before the next pack comes hunting. */
   restless: number;
+  /** Seconds in which no Hollow starts a new attack: a breath after a blow lands on you. */
+  respite: number;
   /** Seconds until the next gust (High Draught). */
   gustIn: number;
   /** The Warden on this stage once risen (id into `hollows`), else -1. */

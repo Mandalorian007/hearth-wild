@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { BLESSING_META, STATUS, STONE_SKIN, TRAVELLER } from '../../content/blessings';
 import {
+  FIRST_GLADE,
   HOLLOW_DEFS,
   HOLLOW_KINDS,
   HOLLOW_RULES,
   HOLLOW_SCALE,
+  isFirstGlade,
   TWIST_RULES,
 } from '../../content/enemies';
 import { STAGES } from '../../content/regions';
-import { WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
+import { MOVE_RULES, WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
 import { addTelegraph, damageHollow, spawnWarden } from './core';
 import { pointInShape } from './geom';
 import { createCombat, NO_INPUT, stepCombat } from './sim';
@@ -81,20 +83,98 @@ describe('the traveller', () => {
     expect(ofType(ev, 'hit')[0]!.amount).toBeCloseTo(12 * TRAVELLER.staffDamage[2], 5);
   });
 
-  it('soft-aims at a Hollow within 60° of facing, and not at one behind', () => {
+  it('auto-targets: a strike turns to a Hollow anywhere around, even right behind', () => {
     const s = setup();
     dummy(s, 70, -70);
     let ev = run(s, 0.2, { strike: true });
     expect(ofType(ev, 'hit')).toHaveLength(1);
     expect(s.traveller.fy).toBeLessThan(-0.5);
 
+    // Facing right, walking right, the Hollow straight behind: the strike still connects.
     const s2 = setup();
-    dummy(s2, -100);
-    ev = run(s2, 0.2, { strike: true });
-    expect(ofType(ev, 'hit')).toHaveLength(0);
-    run(s2, 1);
-    ev = run(s2, 0.2, { strike: true, aim: { x: -1, y: 0 } });
+    const behind = dummy(s2, -100);
+    expect(s2.traveller.fx).toBe(1);
+    ev = run(s2, 0.2, { strike: true, moveX: 1 });
     expect(ofType(ev, 'hit')).toHaveLength(1);
+    expect(ofType(ev, 'hit')[0]!.id).toBe(behind.id);
+    expect(s2.traveller.fx).toBeLessThan(-0.9);
+    expect(ofType(ev, 'whiff')).toHaveLength(0);
+  });
+
+  it('steps in to close a small gap, so a strike that looks close lands', () => {
+    const s = setup();
+    const h = dummy(s, TRAVELLER.strikeReach + 28 + 80);
+    const x = s.traveller.x;
+    const ev = run(s, 0.2, { strike: true });
+    expect(ofType(ev, 'hit')).toHaveLength(1);
+    expect(s.traveller.x).toBeGreaterThan(x + 40);
+    expect(s.traveller.x).toBeLessThan(h.x - h.radius);
+    // Rooted, the traveller cannot step: the same swing falls short.
+    const s2 = setup();
+    dummy(s2, TRAVELLER.strikeReach + 28 + 80);
+    s2.traveller.rooted = 2;
+    const ev2 = run(s2, 0.2, { strike: true });
+    expect(ofType(ev2, 'hit')).toHaveLength(0);
+    expect(ofType(ev2, 'whiff')).toHaveLength(1);
+  });
+
+  it('marks what the next strike will hit, and nothing when nothing is in range', () => {
+    const s = setup();
+    run(s, 0.1);
+    expect(s.traveller.target).toBe(-1);
+    const near = dummy(s, -150, 60);
+    dummy(s, 0, 600);
+    run(s, 0.1);
+    expect(s.traveller.target).toBe(near.id);
+  });
+
+  it('with nothing in range the swing goes where you walk or aim, and is a whiff', () => {
+    const s = setup();
+    dummy(s, 0, 700);
+    let ev = run(s, 0.2, { strike: true, moveY: -1 });
+    expect(ofType(ev, 'strike')).toHaveLength(1);
+    expect(ofType(ev, 'whiff')).toHaveLength(1);
+    expect(s.traveller.fy).toBeLessThan(-0.9);
+    run(s, 1);
+    ev = run(s, 0.2, { strike: true, aim: { x: -1, y: 0 } });
+    expect(s.traveller.fx).toBeLessThan(-0.9);
+    expect(ofType(ev, 'whiff')).toHaveLength(1);
+  });
+
+  it('leans toward where you point when two Hollows are as near as each other', () => {
+    const s = setup();
+    const left = dummy(s, -120);
+    const right = dummy(s, 120);
+    let ev = run(s, 0.2, { strike: true, moveX: -1 });
+    expect(ofType(ev, 'hit')[0]!.id).toBe(left.id);
+    run(s, 1.2);
+    ev = run(s, 0.2, { strike: true, aim: { x: 1, y: 0 } });
+    expect(ofType(ev, 'hit')[0]!.id).toBe(right.id);
+  });
+
+  it('a player who only holds a direction and holds strike near Hollows hits them', () => {
+    const s = setup();
+    // Real stalkers' guard, scattered either side of the way: nobody dead in line.
+    dummy(s, 150, -150, 'stalker', 30);
+    dummy(s, 420, 110, 'stalker', 30);
+    dummy(s, 700, -120, 'stalker', 30);
+    const ev = run(s, 6, { strike: true, moveX: 1 });
+    expect(ofType(ev, 'broken')).toHaveLength(3);
+  });
+
+  it('the third swing knocks a small Hollow back', () => {
+    const s = setup();
+    const h = dummy(s, 90);
+    run(s, 1.2, { strike: true });
+    expect(h.x).toBeGreaterThan(s.traveller.x + 90 + TRAVELLER.knock * 0.5);
+  });
+
+  it('does not stand inside a Hollow: bodies are eased apart', () => {
+    const s = setup();
+    const h = dummy(s, 4);
+    run(s, 1);
+    const d = Math.hypot(h.x - s.traveller.x, h.y - s.traveller.y);
+    expect(d).toBeGreaterThan((h.radius + s.traveller.radius) * 0.8);
   });
 
   it('sidesteps 220 px, on a 0.7 s cooldown', () => {
@@ -187,13 +267,23 @@ describe('the traveller', () => {
     expect(s.traveller.x).toBe(x);
   });
 
-  it('gathers at a node by holding interact', () => {
-    const stage = arena('ringworks', { nodes: [{ x: 1040, y: 850, resource: 'wood', amount: 2 }] });
+  it('gathers at a node on a press, and keeps picking while interact is held', () => {
+    const stage = arena('ringworks', {
+      nodes: [
+        { x: 1100, y: 850, resource: 'wood', amount: 2 },
+        { x: 1500, y: 850, resource: 'stone', amount: 1 },
+      ],
+    });
     const s = createCombat(stage, kit(), 1);
-    const ev = run(s, TRAVELLER.gather.hold + 0.1, { interact: true });
+    // One short press from a comfortable distance picks it.
+    const ev = run(s, DT, { interact: true });
     expect(ofType(ev, 'gathered')[0]).toMatchObject({ resource: 'wood', amount: 2 });
     expect(s.traveller.loot.wood).toBe(2);
     expect(s.nodes[0]!.taken).toBe(true);
+    expect(s.nodes[1]!.taken).toBe(false);
+    // Holding it while walking picks the next one on the way past.
+    run(s, 1.5, { interact: true, moveX: 1 });
+    expect(s.traveller.loot.stone).toBe(1);
   });
 
   it('crawls through brambles, and is told so', () => {
@@ -295,6 +385,11 @@ describe('regional twists', () => {
   it('gusts (High Draught) shove without hurting', () => {
     const s = createCombat(arena('highDraught'), kit(), 5);
     expect(s.twist).toBe('gusts');
+    // No wind crosses an empty glade: the gust belongs to a fight.
+    const calm = run(s, TWIST_RULES.gusts.every * 2 + 1);
+    expect(ofType(calm, 'telegraphStart')).toHaveLength(0);
+    s.encounters[0]!.state = 'active';
+    dummy(s, 900, 600);
     const ev = runUntil(s, 'telegraphStart', TWIST_RULES.gusts.every + 1);
     expect(ofType(ev, 'telegraphStart')[0]!.attack).toBe('gust');
     expect(s.telegraphs[0]!.duration).toBeGreaterThanOrEqual(0.5);
@@ -400,11 +495,46 @@ describe('encounters', () => {
   });
 
   it('come hunting if the traveller dawdles', () => {
-    const s = createCombat(stage, kit(), 1);
-    const ev = runUntil(s, 'encounterStart', stage.restless + 1);
-    expect(s.time).toBeCloseTo(stage.restless, 0);
+    const later = STAGES.highDraught[1]!;
+    const s = createCombat(later, kit(), 1);
+    const ev = runUntil(s, 'encounterStart', later.restless + 1);
+    expect(s.time).toBeCloseTo(later.restless, 0);
     expect(ofType(ev, 'encounterStart')[0]!.hunted).toBe(true);
     expect(s.encounters[0]!.hunted).toBe(true);
+  });
+
+  it('the first glade of the road is gentle: nothing hunts a reader, and blows come slowly', () => {
+    expect(isFirstGlade(stage)).toBe(true);
+    const s = createCombat(stage, kit(), 1);
+    const quiet = run(s, stage.restless * 3);
+    expect(ofType(quiet, 'encounterStart')).toHaveLength(0);
+    expect(s.traveller.flame).toBe(100);
+    // Walk in and then just stand there: the first frost mark is a good while coming, and
+    // after a blow lands nothing else begins for a breath.
+    runUntil(s, 'encounterStart', 10, { moveX: 1 });
+    const woke = s.time;
+    runUntil(s, 'telegraphStart', 20);
+    expect(s.time - woke).toBeGreaterThanOrEqual(FIRST_GLADE.firstPause);
+    runUntil(s, 'hurt', 20);
+    expect(s.respite).toBeCloseTo(FIRST_GLADE.respite, 1);
+    const hurtAt = s.time;
+    const after = run(s, FIRST_GLADE.respite - 0.2);
+    expect(ofType(after, 'telegraphStart')).toHaveLength(0);
+    // A player who stands and reads for twenty seconds in the middle of it is still standing.
+    run(s, 20 - (s.time - hurtAt));
+    expect(s.status).toBe('active');
+    expect(s.traveller.flame).toBeGreaterThan(40);
+  });
+
+  it('after a blow lands, no Hollow begins an attack for a breath (every region)', () => {
+    const s = setup();
+    foe(s, 'stalker', 150);
+    foe(s, 'stalker', -150);
+    foe(s, 'stalker', 0, 150);
+    runUntil(s, 'hurt', 10);
+    expect(s.respite).toBeCloseTo(HOLLOW_SCALE.highDraught.respite, 1);
+    const ev = run(s, HOLLOW_SCALE.highDraught.respite - 0.1);
+    expect(ofType(ev, 'telegraphStart')).toHaveLength(0);
   });
 });
 
@@ -475,15 +605,54 @@ describe('Wardens', () => {
     expect(s.hollows).toHaveLength(2);
   });
 
-  it('a companion Hollow is only stilled, and rises again', () => {
-    const { s, comp } = withWarden('gale');
+  it('a stilled companion stays down for the fight, and its Warden reels', () => {
+    const { s, w, comp } = withWarden('gale');
     damageHollow(s, comp, 99999, 'strike');
     expect(comp.state).toBe('still');
     expect(comp.broken).toBe(false);
-    const ev = run(s, HOLLOW_RULES.companionStill + 0.2, { moveX: -1 });
+    expect(s.events.some((e) => e.type === 'companionStilled')).toBe(true);
+    expect(w.state).toBe('stagger');
+    expect(w.stateDuration).toBe(WARDEN_RULES.companionDown);
+    const ev = run(s, 40, { moveX: -1 });
     expect(ofType(ev, 'broken')).toHaveLength(0);
-    expect(ofType(ev, 'companionRises')).toHaveLength(1);
-    expect(comp.hp).toBe(comp.maxHp);
+    expect(comp.state).toBe('still');
+    expect(comp.hp).toBe(0);
+  });
+
+  it('summons are finite: a long fight calls up only so many Wicks and flits', () => {
+    for (const [id, kind, most] of [
+      ['sluice', 'wick', MOVE_RULES.summonWick.total],
+      ['glass', 'flit', MOVE_RULES.summonFlits.total * MOVE_RULES.summonFlits.count],
+    ] as const) {
+      const { s, w } = withWarden(id, []);
+      // Into its last phase, where it calls for help.
+      for (let i = 1; i < WARDEN_DEFS[id].phases.length; i++) damageHollow(s, w, 99999, 'strike');
+      s.traveller.maxFlame = 1e9;
+      s.traveller.flame = 1e9;
+      const ev = run(s, 240);
+      const called = ofType(ev, 'spawn').filter((e) => e.kind === kind).length;
+      expect(called, id).toBeGreaterThan(0);
+      expect(called, id).toBeLessThanOrEqual(most);
+      expect(s.status, id).toBe('active');
+    }
+  });
+
+  it('the strike prefers the Warden to its companion when both are in range', () => {
+    const { s, w, comp } = withWarden('gale');
+    const t = s.traveller;
+    w.state = 'stagger';
+    w.stateDuration = 99;
+    comp.speed = 0;
+    comp.pause = 1e9;
+    // The companion is nearer and dead ahead; the Warden is off to the side.
+    comp.x = t.x + 110;
+    comp.y = t.y;
+    w.x = t.x - 60;
+    w.y = t.y + 190;
+    run(s, DT);
+    expect(t.target).toBe(w.id);
+    const ev = run(s, 0.2, { strike: true });
+    expect(ofType(ev, 'hit')[0]!.id).toBe(w.id);
   });
 
   it("Cairn's shell turns plain strikes; a full combo cracks a layer", () => {

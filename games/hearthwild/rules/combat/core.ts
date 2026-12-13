@@ -2,10 +2,12 @@
  * matters to more than one of them lives here. */
 import { ROOT_SNARE, STONE_SKIN, TRAVELLER } from '../../content/blessings';
 import {
+  FIRST_GLADE,
   HOLLOW_DEFS,
   HOLLOW_RULES,
   HOLLOW_SCALE,
   type HollowKind,
+  isFirstGlade,
   TWIST_RULES,
 } from '../../content/enemies';
 import { isCombatLine } from '../../content/lines/combat';
@@ -116,7 +118,9 @@ export function spawnHollow(
     state: 'rising',
     stateT: 0,
     stateDuration: HOLLOW_RULES.rise,
-    pause: range(s.rng, 0.2, def.pause[1]) * scale.pause,
+    pause:
+      range(s.rng, 0.2, def.pause[1]) * scale.pause +
+      (isFirstGlade(s.stage) ? FIRST_GLADE.firstPause : 0),
     spin: range(s.rng, 0, 1) < 0.5 ? -1 : 1,
     toX: x,
     toY: y,
@@ -176,6 +180,8 @@ export function spawnWarden(
     shellMax: WARDEN_RULES.shellLayers,
     shellWait: 0,
     aim: 0,
+    wicks: 0,
+    flitCalls: 0,
   };
   s.events[s.events.length - 1] = { type: 'spawn', id: w.id, kind: 'warden', x: w.x, y: w.y };
   s.wardenId = w.id;
@@ -297,6 +303,9 @@ export function damageTraveller(s: CombatState, amount: number, source: AttackId
   }
   loseFlame(s, amount, source);
   t.hurtT = TRAVELLER.hurtMercy;
+  s.respite = isFirstGlade(s.stage)
+    ? FIRST_GLADE.respite
+    : HOLLOW_SCALE[s.stage.destination].respite;
   return true;
 }
 
@@ -471,8 +480,11 @@ export function damageHollow(
 function stillCompanion(s: CombatState, h: Hollow): void {
   cancelTelegraphsOf(s, h.id);
   h.hp = 0;
-  setState(h, 'still', HOLLOW_RULES.companionStill);
+  // It stays down for the rest of the fight, and its Warden reels: the way to the ring is open.
+  setState(h, 'still', 0);
   emit(s, { type: 'companionStilled', id: h.id });
+  const w = findHollow(s, s.wardenId);
+  if (w?.boss && isLive(w)) staggerHollow(s, w, WARDEN_RULES.companionDown);
 }
 
 function breakHollow(s: CombatState, h: Hollow): void {

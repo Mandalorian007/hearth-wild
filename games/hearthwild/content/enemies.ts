@@ -124,8 +124,6 @@ export const HOLLOW_RULES = {
   bruteStagger: 1.4,
   /** How long the lunge / hop itself takes after the telegraph lands. */
   lungeSeconds: 0.14,
-  /** A stilled companion Hollow rises again after this long. */
-  companionStill: 7,
   /** Shalefall plating: plain strikes do this fraction until a heavy hit cracks it. */
   platedFactor: 0.6,
 } as const;
@@ -134,15 +132,37 @@ export const HOLLOW_RULES = {
  * How much tougher Hollows are along the road (the hearth makes you stronger too). `pause`
  * scales the wait between one Hollow's attacks: below 1 the pack presses harder.
  */
-export const HOLLOW_SCALE: Record<DestinationId, { hp: number; damage: number; pause: number }> = {
-  highDraught: { hp: 1, damage: 0.8, pause: 1.25 },
-  greenwake: { hp: 1, damage: 1, pause: 1.2 },
-  lowFens: { hp: 1.1, damage: 1.1, pause: 1 },
-  shalefall: { hp: 1.2, damage: 1.15, pause: 0.85 },
-  cinderSteps: { hp: 1.3, damage: 1.25, pause: 0.75 },
-  stormfield: { hp: 1.45, damage: 1.35, pause: 1 },
-  ringworks: { hp: 1.8, damage: 1.7, pause: 0.45 },
+export const HOLLOW_SCALE: Record<
+  DestinationId,
+  { hp: number; damage: number; pause: number; respite: number }
+> = {
+  highDraught: { hp: 1, damage: 0.8, pause: 1.25, respite: 1.6 },
+  greenwake: { hp: 1, damage: 1, pause: 1.1, respite: 1 },
+  lowFens: { hp: 1.1, damage: 1.1, pause: 1, respite: 1 },
+  shalefall: { hp: 1.2, damage: 1.15, pause: 0.85, respite: 0.8 },
+  cinderSteps: { hp: 1.6, damage: 1.3, pause: 0.3, respite: 0.2 },
+  stormfield: { hp: 1.45, damage: 1.35, pause: 1, respite: 0.6 },
+  ringworks: { hp: 1.8, damage: 1.7, pause: 0.45, respite: 0.3 },
 };
+
+/**
+ * `respite` above: after a blow lands on the traveller, no Hollow begins a new attack for
+ * that many seconds (a pack cannot chain a standing player down; Wardens keep their rhythm).
+ *
+ * The very first glade of the road teaches, so it is gentler still: Hollows there wait
+ * `firstPause` seconds after rising before their first attack, the breath after a blow is
+ * `respite`, and no pack comes hunting a traveller who is standing still to read.
+ */
+export const FIRST_GLADE = {
+  destination: 'highDraught' as DestinationId,
+  stage: 0,
+  firstPause: 2.4,
+  respite: 2.6,
+} as const;
+
+export function isFirstGlade(stage: { destination: DestinationId; index: number }): boolean {
+  return stage.destination === FIRST_GLADE.destination && stage.index === FIRST_GLADE.stage;
+}
 
 export const TWISTS = ['gusts', 'thorns', 'puddles', 'plated', 'cinders', 'discharge'] as const;
 export type TwistId = (typeof TWISTS)[number];

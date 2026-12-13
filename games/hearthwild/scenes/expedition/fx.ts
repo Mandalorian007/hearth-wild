@@ -28,6 +28,8 @@ export const FX = {
   fizzle: 9,
   /** A frost-lit Hollow shrugging a swing off. */
   deflect: 10,
+  /** A swing that met nothing: a pale breath of air (neither gold nor frost). */
+  whiff: 11,
 } as const;
 
 interface Mark {
@@ -173,6 +175,11 @@ export class FxPool {
         case FX.deflect: {
           const r = m.r * (0.9 + 0.25 * u);
           stage.fx.ring(m.x, m.y, r, r, PALETTE.frost, 2 * U, (1 - u) * 0.9);
+          break;
+        }
+        case FX.whiff: {
+          const r = m.r * (0.7 + 0.6 * u);
+          stage.fx.ring(m.x, m.y, r, r * 0.5, '#efe9da', 1.2 * U, (1 - u) * 0.45);
           break;
         }
       }

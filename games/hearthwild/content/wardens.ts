@@ -88,7 +88,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'gale',
     region: 'highDraught',
     element: 'wind',
-    guard: 650,
+    guard: 900,
     radius: 26,
     speed: 170,
     range: 360,
@@ -99,9 +99,11 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     companion: {
       kin: 'twigjack',
       base: 'stalker',
-      hp: 60,
+      // One full combo stills it, and it stands small: the first Warden's companion must
+      // never read as the thing to break.
+      hp: 44,
       damage: 1,
-      scale: 1.35,
+      scale: 1.1,
       hesitates: false,
     },
     flits: 0,
@@ -114,7 +116,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'briar',
     region: 'greenwake',
     element: 'leaf',
-    guard: 750,
+    guard: 1050,
     radius: 26,
     speed: 130,
     range: 330,
@@ -141,7 +143,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'sluice',
     region: 'lowFens',
     element: 'water',
-    guard: 850,
+    guard: 1400,
     radius: 26,
     speed: 130,
     range: 380,
@@ -168,7 +170,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'cairn',
     region: 'shalefall',
     element: 'stone',
-    guard: 800,
+    guard: 1450,
     radius: 30,
     speed: 110,
     range: 220,
@@ -194,7 +196,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'ashmother',
     region: 'cinderSteps',
     element: 'fire',
-    guard: 1000,
+    guard: 1700,
     radius: 26,
     speed: 130,
     range: 300,
@@ -221,7 +223,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'glass',
     region: 'stormfield',
     element: 'spark',
-    guard: 1100,
+    guard: 2200,
     radius: 26,
     speed: 150,
     range: 380,
@@ -272,6 +274,8 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
 export const WARDEN_RULES = {
   /** A Warden reels this long when a phase ends: an open moment for the traveller. */
   phaseStagger: 1.5,
+  /** A Warden reels this long when its companion is stilled: the reward for stilling it. */
+  companionDown: 3,
   /** Seconds a Warden stays open after a move, before resting. */
   recover: 0.7,
   /** A cracked stone shell leaves the Warden reeling this long. */
@@ -315,7 +319,8 @@ export const MOVE_RULES = {
   },
   /** A wave from the Warden and a second across it, half a second behind. */
   crossWave: { gap: 0.5, sideStart: 420 },
-  summonWick: { time: 0.8, distance: 150 },
+  /** `total`: the most Wicks one fight calls up (summons are finite). */
+  summonWick: { time: 0.8, distance: 150, total: 2 },
   shellUp: { time: 0.8 },
   slam: { windup: 1.0, radius: 230, damage: 20, after: 0.3 },
   boulders: {
@@ -344,5 +349,6 @@ export const MOVE_RULES = {
   embers: { windup: 0.95, radius: 100, damage: 12, count: 4, gap: 0.25, spread: 240, after: 0.2 },
   chain: { windup: 1.1, half: 32, damage: 16, after: 0.3 },
   bolt: { windup: 0.7, length: 620, half: 36, damage: 14, after: 0.2 },
-  summonFlits: { time: 0.7, count: 2, distance: 170, most: 4 },
+  /** `total`: the most times one fight calls flits (summons are finite). */
+  summonFlits: { time: 0.7, count: 2, distance: 170, most: 4, total: 3 },
 } as const;
