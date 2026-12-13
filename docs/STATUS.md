@@ -2,17 +2,21 @@
 
 _Updated by the PM._
 
-**Now:** M1 — wave 1 running.
+**Now:** M2 — wave 1 merged; wave 2 (scenes) and economy running.
 
 | Workstream | Wave | Branch | State |
 |---|---|---|---|
 | scaffold + docs | 0 | main | ✅ |
-| art | 1 | ws/art | 🏃 |
+| art | 1 | ws/art | ✅ merged: 876 frames, Stage + light pass; fps unverified on a real display, atlas ~200 MB |
 | rules-hearth | 1 | ws/rules-hearth | ✅ merged: 172 tests; balance against assumed loot only |
 | economy | 1.5 | ws/economy | 🏃 reconcile combat yields ↔ hearth costs, campaign test, kit derivation |
 | rules-combat | 1 | ws/rules-combat | ✅ merged: bot wins all 20 stages on seeds 1–8; balance is bot-only (flame left high, light 7–29 per stage), loot/kit tables to align with hearth costs |
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
+| hearth-scene | 2 | ws/hearth-scene | 🏃 |
+| expedition-scene | 2 | ws/expedition-scene | 🏃 |
+| journey | 2 | ws/journey | 🏃 |
+| plates | 2 | ws/plates | 🏃 |
 
 ## Notes
 - This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.
