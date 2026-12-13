@@ -53,7 +53,6 @@ import {
   type HearthEvent,
   type HearthState,
   type HollowOutcome,
-  haulByHand,
   helpBuild,
   hungerShort,
   type LedgerRow,
@@ -83,19 +82,12 @@ import {
   topUpPack,
   topUpRoom,
   underWork,
-  waitingTotal,
   warmthProgress,
 } from '../../rules/hearth';
 import { figureInReach } from '../../rules/hearth/practice';
-import { kitFromHearth } from '../../rules/kit';
+import { kitAtHome } from '../../rules/kit';
 import { nextDestination } from '../../rules/progress';
-import {
-  type BuildingId,
-  type DestinationId,
-  type KeeperId,
-  RESOURCES,
-  type ResourceId,
-} from '../../rules/types';
+import type { BuildingId, DestinationId, KeeperId, ResourceId } from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
 import { clearMoments } from '../../ui/moment';
 import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
@@ -536,7 +528,7 @@ class HearthScene implements GameScene {
       changed: () => this.changed(),
     });
     this.gear.adopt(this.state);
-    this.practice = createPractice(kitFromHearth(this.state, ctx.save.get().progress), 1);
+    this.practice = createPractice(kitAtHome(this.state, ctx.save.get().progress), 1);
     this.kit = new KitDraw(this.practice.sim, -OFF, -OFF);
   }
 
@@ -1492,43 +1484,12 @@ class HearthScene implements GameScene {
         break;
       }
       case 'craft':
-      case 'haul': {
-        const b = buildingOf(state, s.id);
-        // A bench at work needs no hands (D-049.5): goods waiting there are carried as anywhere.
-        if (s.kind === 'craft' && !(b && waitingTotal(b) > 0)) {
-          hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
-          break;
-        }
-        let sum = 0;
-        if (b) {
-          for (let i = 0; i < RESOURCES.length; i++) {
-            sum = sum * 37 + Math.floor(b.waiting[RESOURCES[i]!] ?? 0);
-          }
-        }
-        this.prompt(
-          this.kept(0, 'hearthScene.prompt.haul', s.id, sum) ??
-            this.keep(0, line('hearthScene.prompt.haul', { goods: b ? goodsList(b.waiting) : '' })),
-          'interact',
-          'gold',
-          'haul',
-        );
-        // The same spot is a bench once it is cleared: say so, so the prompt's change is no puzzle.
-        if (b && GEAR_BENCHES.has(b.kind) && state.keepers.length > 0) {
-          this.hint(line('hearthScene.hint.thenGear'), null, 'plain');
-        }
-        if (pressed) {
-          const r = haulByHand(state, s.id);
-          if (r.ok) {
-            this.ctx.sfx('haulDrop');
-            this.say(line('hearthScene.toast.stored', { goods: goodsList(r.goods) }));
-            this.pickT = 0;
-            this.pickAt.x = s.x;
-            this.pickAt.y = s.y - 40;
-            this.changed();
-          }
-        }
+        // A bench at work needs no hands (D-049.5).
+        hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
         break;
-      }
+      // Nothing waits at a building (D-055): no spot is ever 'haul'.
+      case 'haul':
+        break;
       case 'bench':
         hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
         break;
@@ -2406,7 +2367,7 @@ class HearthScene implements GameScene {
         }
         break;
       case 'pickBerries':
-        if (this.state.pack.berries >= this.berriesNeed) {
+        if (this.state.stock.berries >= this.berriesNeed) {
           // Then the first staff: started here, ready at the first homecoming.
           this.step = 'bindStaff';
           this.refreshHud();
@@ -2463,7 +2424,7 @@ class HearthScene implements GameScene {
       case 'strikeHollow':
         return { step: this.step };
       case 'pickBerries':
-        return { step: 'pickBerries', have: state.pack.berries, need: this.berriesNeed };
+        return { step: 'pickBerries', have: state.stock.berries, need: this.berriesNeed };
       case 'bindStaff':
         return this.gear.staffGoal();
       default:
@@ -2839,7 +2800,7 @@ class HearthScene implements GameScene {
     }
     hud.setPack(state.pack.berries, state.pack.tonics, packCapacity(state));
     // What is worn and carried is what is practised with: the road's own numbers.
-    refitPractice(this.practice, kitFromHearth(state, this.ctx.save.get().progress));
+    refitPractice(this.practice, kitAtHome(state, this.ctx.save.get().progress));
     setFigure(this.practice, this.step === null && this.lit, FIGURE_AT.x, FIGURE_AT.y);
     const chips = this.keeperRows;
     for (let i = 0; i < rows.length; i++) {
@@ -3238,7 +3199,7 @@ class HearthScene implements GameScene {
       const body = this.bodies[i];
       if (!body) continue;
       const o = this.so();
-      o.pose = body.moving ? (k.haul ? 'carry' : 'walk') : keeperPose(k);
+      o.pose = body.moving ? 'walk' : keeperPose(k);
       o.flip = body.flip;
       o.phase = i * 0.37;
       const greeted = i === this.greetI && this.greetT >= 0;
@@ -3320,14 +3281,6 @@ interface CellRect {
   w: number;
   h: number;
 }
-
-/** Buildings where gear is asked for (the forge and the sawmill make it). */
-const GEAR_BENCHES: ReadonlySet<BuildingId> = new Set([
-  'sawmill',
-  'forge',
-  'gardenBed',
-  'storeShelf',
-]);
 
 /** How big each building is drawn so it stands on its footprint. */
 const BUILDING_SCALE: Partial<Record<BuildingId, number>> = {

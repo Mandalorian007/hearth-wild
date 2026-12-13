@@ -1,22 +1,30 @@
 /** The hearth's clock: ticks, dawn, dusk, night, and the Hollow at the edge of the light. */
 import { TROUGH_SKILL_MULT } from '../../content/buildings';
 import { HEARTH, WILD_NODES } from '../../content/hearth';
-import { KEEPER_DEFS, SKILL } from '../../content/keepers';
+import { JOB_DEFS, KEEPER_DEFS, SKILL } from '../../content/keepers';
 import { chance, pick } from '../rng';
-import { BLESSING_OF_KEEPER, JOBS_OF_KEEPER, type KeeperId, RESOURCES } from '../types';
+import {
+  BLESSING_OF_KEEPER,
+  type BuildingId,
+  JOBS,
+  JOBS_OF_KEEPER,
+  type JobId,
+  type KeeperId,
+  type Stock,
+} from '../types';
 import {
   DAY,
   firstBuilt,
   inHearthLight,
   keeperOf,
+  levelMult,
   nestOf,
   phaseOf,
   refreshRank,
   takeOut,
   tierOfSkill,
-  waitingTotal,
 } from './core';
-import { applyTask, benchWork, chooseTask, deliver, evalJob, nonZero } from './keepers';
+import { applyTask, benchWork, chooseTask, evalJob } from './keepers';
 import type { BuildingState, HearthEvent, HearthState } from './types';
 
 const TICK = HEARTH.tickSeconds;
@@ -29,7 +37,6 @@ const HOLLOW_GONE = Math.round(DAY * HEARTH.hollowGoneAt);
 function onDusk(state: HearthState): void {
   state.events.push({ type: 'dusk', day: state.day });
   for (const k of state.keepers) {
-    deliver(state, k);
     k.workedNight = false;
     const appetite = KEEPER_DEFS[k.id].appetite;
     if (state.stock.berries >= appetite) {
@@ -82,11 +89,33 @@ function onNight(state: HearthState): void {
   }
 }
 
+/** The job that makes goods at each kind of building (the buildings a Hollow can leave cold). */
+const MAKING: Partial<Record<BuildingId, JobId>> = {};
+for (const job of JOBS) {
+  const def = JOB_DEFS[job];
+  if (def.site && def.outputs.length > 0) MAKING[def.site] = job;
+}
+
+/**
+ * What a Hollow's cold costs a making building: `HEARTH.snuffShare` of a work day of each thing
+ * it makes at its level, at least one. Empty for a building that makes nothing.
+ */
+export function coldCost(b: BuildingState): Partial<Stock> {
+  const cost: Partial<Stock> = {};
+  const job = MAKING[b.kind];
+  if (!job) return cost;
+  for (const out of JOB_DEFS[job].outputs) {
+    cost[out.res] = Math.max(1, Math.round(out.perDay * levelMult(b) * HEARTH.snuffShare));
+  }
+  return cost;
+}
+
 /**
  * After dark a Hollow may test the light (game-design §5). It turns back if Glimmoth keeps
  * watch, if the lamps are lit, or if everything built stands inside the hearthstone's circle.
- * Otherwise it snuffs the goods waiting at one worksite outside the light. Never keepers,
- * never the store.
+ * Otherwise it reaches one building outside the light. A building that makes goods is left
+ * cold: the next goods it makes (`coldCost`, a quarter of a day's work) are lost. Any other
+ * building it only walks around. Never keepers, never the store, never goods already made.
  */
 function onHollow(state: HearthState): void {
   if (state.keepers.length === 0) return;
@@ -99,24 +128,23 @@ function onHollow(state: HearthState): void {
     event = { type: 'hollow', outcome: 'lamps', building: -1, kind: null, lost: {} };
   } else {
     const outside: BuildingState[] = [];
-    const laden: BuildingState[] = [];
+    const making: BuildingState[] = [];
     for (const b of state.buildings) {
       if (!b.built || b.kind === 'storeShelf' || inHearthLight(state, b)) continue;
       outside.push(b);
-      if (waitingTotal(b) > 0) laden.push(b);
+      if (MAKING[b.kind]) making.push(b);
     }
     if (outside.length === 0) {
       event = { type: 'hollow', outcome: 'light', building: -1, kind: null, lost: {} };
-    } else if (laden.length === 0) {
+    } else if (making.length === 0) {
       const b = pick(state.rng, outside);
       event = { type: 'hollow', outcome: 'prowled', building: b.uid, kind: b.kind, lost: {} };
     } else {
-      const b = pick(state.rng, laden);
-      const lost = nonZero(b.waiting);
-      for (const res of RESOURCES) {
-        state.tally.snuffed[res] += b.waiting[res];
-        b.waiting[res] = 0;
-      }
+      const b = pick(state.rng, making);
+      const lost = coldCost(b);
+      const outputs = JOB_DEFS[MAKING[b.kind]!].outputs;
+      // A building already cold is not made colder: the cost is set, not added.
+      for (let i = 0; i < outputs.length; i++) b.cold[i] = lost[outputs[i]!.res] ?? 0;
       event = { type: 'hollow', outcome: 'snuffed', building: b.uid, kind: b.kind, lost };
     }
   }

@@ -210,13 +210,9 @@ describe('never at a loose end (hearth-truth)', () => {
       // The scene gives it its task as it moves in (scenes/hearth/index.ts reconcile).
       chooseTask(state, state.keepers[0]!, phaseOf(state));
       const row = ledgerRows(state)[0]!;
-      expect(row.state.id).toBe(id === 'twigjack' ? 'state.foraging' : 'state.waiting');
+      expect(row.state.id).toBe('state.waiting');
       expect(row.fix?.id).toBe('fix.planShort');
     }
-    const state = createHearth(1);
-    addKeeper(state, 'twigjack');
-    chooseTask(state, state.keepers[0]!, phaseOf(state));
-    expect(ledgerRows(state)[0]!.doing.id).toBe('doing.foraging');
   });
 });
 

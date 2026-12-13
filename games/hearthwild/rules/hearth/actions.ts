@@ -33,7 +33,6 @@ import {
   takeOut,
   underWork,
   unlockPlan,
-  waitingTotal,
 } from './core';
 import { nonZero } from './keepers';
 import type { GearJob, HearthState, LineRef, Result } from './types';
@@ -56,7 +55,6 @@ export function addKeeper(state: HearthState, id: KeeperId): Result {
     target: { place: 'hearth', uid: -1 },
     blocked: null,
     blockedJob: null,
-    haul: null,
     acc: 0,
     workedToday: 0,
     workedNight: false,
@@ -115,8 +113,7 @@ export function placePlan(
 /**
  * Pick a building up and set it down somewhere else (D-049): free, at once, any number of
  * times. The same test as a new plan, not counting the building itself. Only its place
- * changes: goods waiting in it, work under way, its level, its keeper and whoever sleeps in it
- * all stay with it.
+ * changes: work under way, its level, its keeper and whoever sleeps in it all stay with it.
  */
 export function moveBuilding(
   state: HearthState,
@@ -194,13 +191,10 @@ export function gatherByHand(
   if (node.amount < 1) return no('no.nothingToGather');
   const n = Math.min(HEARTH.handGather, node.amount);
   node.amount -= n;
-  // Berries go to the pack, as the chip says ("pick berries for your pack"); the rest to the
-  // store. Supper is kept by the store's reserve (fillPack, topUpRoom) and by feeding a hungry
-  // keeper from the pack (packToSupper), never by taking a pick the traveller was told was theirs.
-  const packed = node.res === 'berries' ? Math.min(n, packRoom(state)) : 0;
-  state.pack.berries += packed;
-  putIn(state, node.res, n - packed);
-  return { ok: true, res: node.res, n, packed, stored: n - packed };
+  // Everything picked by hand is in the store at once, berries too (D-055): the traveller
+  // holds no goods at the hearth. `packed` is always 0 and is kept for the scene's toast.
+  putIn(state, node.res, n);
+  return { ok: true, res: node.res, n, packed: 0, stored: n };
 }
 
 /** The gear step in the making at this building, if any. The bench works with nobody at it. */
@@ -212,26 +206,6 @@ export function craftAt(state: HearthState, uid: number): GearJob | null {
     if (firstBuilt(state, def.at)?.uid === uid) return job;
   }
   return null;
-}
-
-/** Carry goods waiting at a worksite to the store by hand, so nothing waits on a hauler. */
-export function haulByHand(state: HearthState, uid: number): Result<{ goods: Partial<Stock> }> {
-  const b = buildingOf(state, uid);
-  if (!b) return no('no.unknown');
-  if (waitingTotal(b) === 0) return no('no.nothingToHaul');
-  let room: number = HEARTH.handCarry;
-  const goods: Partial<Stock> = {};
-  for (const res of RESOURCES) {
-    const n = Math.min(b.waiting[res], room);
-    if (n <= 0) continue;
-    b.waiting[res] -= n;
-    state.tally.taken[res] += n;
-    putIn(state, res, n);
-    goods[res] = n;
-    room -= n;
-  }
-  state.events.push({ type: 'hauled', by: 'traveller', goods });
-  return { ok: true, goods };
 }
 
 /** Pin a keeper to one of its two jobs, or null for Auto. */
@@ -332,8 +306,9 @@ export function hungerShort(state: HearthState): number {
 }
 
 /**
- * Put berries from the pack in the store for the keepers that went hungry, as many as they
- * lack (they eat them on the next tick). Answers how many moved.
+ * Put berries from the pack in the store for the keepers that went hungry.
+ * @deprecated The pack is empty at home (D-055), so this never has anything to move. Kept
+ * until the store's "feed" prompt is taken out of the scene.
  */
 export function packToSupper(state: HearthState): Result<{ berries: number }> {
   const berries = Math.min(state.pack.berries, hungerShort(state));
@@ -343,7 +318,10 @@ export function packToSupper(state: HearthState): Result<{ berries: number }> {
   return { ok: true, berries };
 }
 
-/** Put whatever is in the pack back in the store. */
+/**
+ * Put whatever is in the pack back in the store: what happens to the food that comes home
+ * uneaten. At home the pack is empty.
+ */
 export function unpack(state: HearthState): void {
   putIn(state, 'berries', state.pack.berries);
   putIn(state, 'tonics', state.pack.tonics);
@@ -352,10 +330,30 @@ export function unpack(state: HearthState): void {
 }
 
 /**
+ * What the road sign packs when the traveller sets out, read without changing anything: tonics
+ * up to half the pack, berries for the rest, and the keepers' supper left in the store
+ * (`supperNeed`). The one rule for food: `packForRoad` packs exactly this, and a bite at home
+ * is from this (`kitAtHome`). Counts anything still in the pack as if it were in the store.
+ */
+export function roadPack(state: HearthState): { berries: number; tonics: number } {
+  const cap = packCapacity(state);
+  const tonics = Math.min(state.stock.tonics + state.pack.tonics, Math.floor(cap / 2));
+  const spare = Math.max(0, state.stock.berries + state.pack.berries - supperNeed(state));
+  return { berries: Math.min(spare, cap - tonics), tonics };
+}
+
+/** Pack for the road at the sign: exactly `roadPack`, taken from the store. */
+export function packForRoad(state: HearthState): { berries: number; tonics: number } {
+  const r = fillPack(state);
+  return { berries: r.ok ? r.berries : 0, tonics: r.ok ? r.tonics : 0 };
+}
+
+/**
  * Fill the pack from the store. With no `want`, takes tonics for up to half the pack and
- * berries for the rest, and leaves the keepers' supper in the store (`supperNeed`). A `want`
- * is the caller's own count and may reach into supper. Whatever was in the pack goes back to
- * the store first.
+ * berries for the rest, and leaves the keepers' supper in the store (`supperNeed`). Whatever
+ * was in the pack goes back to the store first.
+ * @deprecated `want` (the store panel's own counts, which may reach into supper) goes with the
+ * panel's pack buttons; rules and sims call `packForRoad`.
  */
 export function fillPack(
   state: HearthState,
@@ -417,6 +415,22 @@ function topUpTonics(state: HearthState): number {
 export function topUpRoom(state: HearthState): number {
   const tonics = topUpTonics(state);
   return tonics + Math.min(spareBerries(state), packRoom(state) - tonics);
+}
+
+/**
+ * A bite at home (D-055): one berry or tonic straight from the store, by the same rule the
+ * road sign packs by (`roadPack`), so the keepers' supper is never eaten and the count the
+ * traveller sees at home is the count they may eat.
+ */
+export function eatFromStore(
+  state: HearthState,
+  food: 'berries' | 'tonics',
+): Result<{ food: 'berries' | 'tonics'; left: number }> {
+  const have = roadPack(state)[food];
+  if (have < 1) return no(food === 'berries' ? 'no.packNoBerries' : 'no.storeEmpty');
+  if (state.pack[food] > 0) state.pack[food] -= 1;
+  else takeOut(state, food, 1);
+  return { ok: true, food, left: roadPack(state)[food] };
 }
 
 /** Tell the hearth what is left in the pack after an expedition. */

@@ -446,7 +446,7 @@ export class HomePanels {
   }
 
   /** What a keeper's jobs need that the hearth does not have yet, in plain words. */
-  private jobNotes(row: LedgerRow, full: boolean): HTMLElement[] {
+  private jobNotes(row: LedgerRow, _full: boolean): HTMLElement[] {
     const state = this.host.state();
     const out: HTMLElement[] = [];
     for (const job of row.jobs) {
@@ -461,9 +461,6 @@ export class HomePanels {
           }),
         ),
       );
-    }
-    if (full && row.jobs.includes('hauling')) {
-      out.push(p('hw-dim', line('hearthScene.keeper.hauling')));
     }
     return out;
   }

@@ -73,7 +73,6 @@ export const PLAN_BLURBS: Record<BuildingId, string> = {
 };
 
 export const JOB_NAMES: Record<JobId, string> = {
-  hauling: 'Hauling',
   lumber: 'Lumber',
   planting: 'Planting',
   gathering: 'Gathering',

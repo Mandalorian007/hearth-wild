@@ -345,7 +345,7 @@ export class HearthHud {
 
   setStock(chips: readonly StockChip[]): void {
     let key = '';
-    for (const c of chips) key += `${c.res}${c.n}/${c.cap}+${c.waiting};`;
+    for (const c of chips) key += `${c.res}${c.n}/${c.cap};`;
     if (key === this.stockKey) return;
     const first = this.stockKey === '';
     this.stockKey = key;
@@ -358,9 +358,6 @@ export class HearthHud {
       const img = iconImg(this.ctx, `resource:${c.res}`, 34);
       if (img) el.append(img);
       el.append(h('span', null, name), h('b', null, String(c.n)));
-      if (c.waiting > 0) {
-        el.append(h('small', null, line('hearthScene.hud.waiting', { n: c.waiting })));
-      }
       el.setAttribute('aria-label', line('hearthScene.hud.stock', { name, n: c.n, cap: c.cap }));
       el.dataset.res = c.res;
       const before = this.stockN.get(c.res);

@@ -184,49 +184,54 @@ describe('simulateAway', () => {
     expect(ids(report)).not.toContain('home.idle.noBuilding.short');
   });
 
-  it('lets Twigjack fetch what its own sawmill needs, then says to set the plan down', () => {
+  it("says what Twigjack's sawmill plan lacks: no keeper fetches it", () => {
     const state = home(['twigjack'], { berries: 40 });
     nestAll(state);
     const report = away(state);
     const cost = BUILDING_DEFS.sawmill.cost;
-    expect(state.stock.wood).toBeGreaterThanOrEqual(cost.wood!);
-    expect(state.stock.stone).toBeGreaterThanOrEqual(cost.stone!);
-    expect(line(report, 'home.idle.noBuilding')?.params).toEqual({
+    expect(state.stock.wood + state.stock.stone).toBe(0);
+    expect(report.events.some((e) => e.type === 'hauled')).toBe(false);
+    expect(line(report, 'home.idle.noBuilding.short')?.params).toMatchObject({
       keeper: 'twigjack',
       building: 'sawmill',
+      wood: cost.wood,
     });
     expect(ids(report)).not.toContain('home.idle.nothing');
   });
 
-  it('still says nobody hauled from a worksite when a keeper only fetched loose goods', () => {
-    const state = home(['twigjack'], { berries: 60, wood: STORE_CAP });
+  it('counts what was made in the store, with nothing left at a building to carry', () => {
+    const state = home(['twigjack'], { berries: 20 });
     nestAll(state);
-    const mill = build(state, 'sawmill');
-    simulateAway(state, 4);
-    expect(mill.waiting.wood).toBeGreaterThan(0);
+    build(state, 'sawmill');
     const report = away(state);
-    expect(report.events.some((e) => e.type === 'hauled' && e.wild === true)).toBe(true);
-    expect(report.events.some((e) => e.type === 'hauled' && !e.wild)).toBe(false);
-    expect(line(report, 'home.waiting')).toMatchObject({
-      params: { building: 'sawmill', wood: mill.waiting.wood },
+    expect(state.stock.wood).toBeGreaterThan(0);
+    expect(report.delta.wood).toBe(state.stock.wood);
+    expect(state.tally.made.wood).toBe(state.stock.wood);
+    expect(ids(report)).not.toContain('home.waiting');
+    expect(ids(report)).not.toContain('home.idle.siteFull');
+  });
+
+  it('says the store is full when a keeper could make nothing more', () => {
+    const state = home(['grubble'], { berries: 80, stone: STORE_CAP, ore: STORE_CAP });
+    nestAll(state);
+    build(state, 'quarry');
+    const report = away(state);
+    expect(state.stock.stone).toBe(STORE_CAP);
+    expect(state.stock.ore).toBe(STORE_CAP);
+    expect(line(report, 'home.idle.storeFull')).toMatchObject({
+      tone: 'care',
+      params: { keeper: 'grubble' },
     });
   });
 
-  it('says when goods sat at a worksite because nobody hauled', () => {
-    const state = home(['twigjack'], { berries: 20 });
+  it('says nothing is wrong when Twigjack rests beside a full woodpile', () => {
+    const state = home(['twigjack'], { berries: 80, wood: HEARTH.woodTarget });
     nestAll(state);
-    const mill = build(state, 'sawmill');
-    setPin(state, 'twigjack', 'lumber');
+    build(state, 'sawmill');
     const report = away(state);
-    expect(line(report, 'home.waiting')).toMatchObject({
-      tone: 'care',
-      params: { building: 'sawmill', wood: mill.waiting.wood },
-    });
-    expect(report.lines[0]?.id).toBe('home.away.quiet');
-    // Left alone, the full sawmill stops the work, and the next report says that too.
-    expect(line(away(state), 'home.idle.siteFull')).toMatchObject({
-      params: { keeper: 'twigjack', building: 'sawmill' },
-    });
+    expect(state.stock.wood).toBe(HEARTH.woodTarget);
+    expect(ids(report).filter((id) => id.startsWith('home.idle'))).toEqual([]);
+    expect(keeperOf(state, 'twigjack')!.skill).toBeGreaterThan(0);
   });
 
   it('says a smelter ran out of ore, and a brewer of berries', () => {
@@ -268,7 +273,7 @@ describe('simulateAway', () => {
   it('says a plan is still unfinished when nobody was free to raise it', () => {
     const state = home(['twigjack'], { berries: 20, wood: 30, stone: 10 });
     nestAll(state);
-    setPin(state, 'twigjack', 'hauling');
+    setPin(state, 'twigjack', 'lumber');
     plan(state, 'sawmill');
     const report = away(state);
     expect(line(report, 'home.unbuilt')).toMatchObject({
@@ -407,9 +412,9 @@ describe('the auditors used by the story tests', () => {
     state.stock.wood += 1;
     expect(auditBooks(state)).toContain('wood store books off');
     state.stock.wood -= 1;
-    state.buildings[1]!.waiting.wood += 1;
-    expect(auditBooks(state)).toContain('wood worksite books off');
-    state.buildings[1]!.waiting.wood -= 1;
+    state.tally.made.wood = state.tally.into.wood + 1;
+    expect(auditBooks(state).join()).toContain('wood');
+    state.tally.made.wood = 0;
     state.stock.berries = -1;
     expect(auditBooks(state)).toContain('berries stock is -1');
   });

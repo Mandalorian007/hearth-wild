@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { STORE_CAP } from '../../content/buildings';
 import { hearthLine } from '../../content/lines/hearth';
 import { KEEPERS, REGIONS } from '../types';
-import { haulByHand, setPin } from './actions';
+import { addKeeper, gatherByHand, setPin } from './actions';
 import { simulateAway } from './report';
 import { blessingStatus, expeditionKit, ledgerRows } from './selectors';
 import { playStory, type Story } from './story';
-import { auditBooks, auditReport, build, home, nestAll, waitingAll } from './testkit';
+import { auditBooks, auditReport, build, home, nestAll } from './testkit';
 import type { HearthState } from './types';
 
 const SEEDS = [1, 7, 42, 2024, 99991];
@@ -237,8 +238,8 @@ describe('determinism and saving', () => {
   });
 });
 
-describe('no deadlock without a hauler', () => {
-  it('lets the traveller carry goods in by hand when Twigjack is pinned to the saw', () => {
+describe('no carrying, and no deadlock', () => {
+  it('feeds supper from what the bed made, with nobody carrying anything', () => {
     const state = home(['twigjack', 'tumblemoss'], { berries: 2 });
     nestAll(state);
     build(state, 'sawmill');
@@ -247,41 +248,62 @@ describe('no deadlock without a hauler', () => {
     setPin(state, 'tumblemoss', 'planting');
     const before = { ...state.stock };
     const report = simulateAway(state, 3);
-    // Nobody hauled: berries piled up at the bed while supper ran out.
-    expect(report.events.some((e) => e.type === 'hauled')).toBe(false);
-    expect(waitingAll(state).berries).toBeGreaterThan(0);
-    expect(waitingAll(state).wood).toBeGreaterThan(0);
     expect(auditReport(report, before, state)).toEqual([]);
-    const waiting = report.lines.filter((l) => l.id === 'home.waiting');
-    expect(waiting.map((l) => l.params.building).sort()).toEqual(['gardenBed', 'sawmill']);
-    expect(report.lines.some((l) => l.id === 'home.hungry')).toBe(true);
-    expect(blessingStatus(state, 'twigjack')?.reason).toBe('hungry');
-
-    // By hand, everything comes in: a late supper at once, and the next one at dusk.
-    for (const b of state.buildings) while (haulByHand(state, b.uid).ok) {}
-    expect(waitingAll(state)).toEqual({ ...waitingAll(state), berries: 0, wood: 0 });
-    expect(state.stock.berries).toBeGreaterThan(2);
-    const night = simulateAway(state, 1);
-    const ate = night.events.filter((e) => e.type === 'ate');
-    expect(ate.filter((e) => e.late)).toHaveLength(2);
-    expect(ate.filter((e) => !e.late)).toHaveLength(2);
+    // Every berry and plank made is in the store or was eaten: none waits anywhere.
+    expect(state.stock.wood).toBe(state.tally.made.wood);
+    expect(state.tally.made.berries).toBeGreaterThan(0);
+    expect(report.lines.some((l) => l.id === 'home.waiting')).toBe(false);
+    const ate = report.events.filter((e) => e.type === 'ate');
+    expect(ate.length).toBeGreaterThanOrEqual(4);
     expect(blessingStatus(state, 'twigjack')?.dimmed).toBe(false);
     expect(auditBooks(state)).toEqual([]);
   });
 
-  it('stops work at a full site instead of losing goods, and resumes once it is cleared', () => {
-    const state = home(['twigjack'], { berries: 40 });
+  it('stops work when the store has no room instead of losing goods, and resumes', () => {
+    const state = home(['grubble'], { berries: 80, stone: STORE_CAP, ore: STORE_CAP });
     nestAll(state);
-    const mill = build(state, 'sawmill');
-    setPin(state, 'twigjack', 'lumber');
-    simulateAway(state, 4);
-    const cap = mill.waiting.wood;
+    build(state, 'quarry');
     simulateAway(state, 2);
-    expect(mill.waiting.wood).toBe(cap);
-    expect(ledgerRows(state)[0]?.fix?.id).toBe('fix.haul');
-    while (haulByHand(state, mill.uid).ok) {}
+    expect(state.stock.stone).toBe(STORE_CAP);
+    expect(state.tally.made.stone).toBe(0);
+    expect(state.tally.snuffed.stone).toBe(0);
+    expect(ledgerRows(state)[0]?.fix?.id).toBe('fix.storeFull');
+    state.stock.stone -= 10;
+    state.tally.out.stone += 10;
     simulateAway(state, 1);
-    expect(mill.waiting.wood).toBeGreaterThan(0);
+    expect(state.tally.made.stone).toBeGreaterThan(0);
     expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('never misses a supper in the ideal story', () => {
+    for (const seed of SEEDS) {
+      const story = playStory('ideal', seed);
+      expect(story.events.filter((e) => e.type === 'wentHungry')).toEqual([]);
+    }
+  });
+
+  it('keeps every other keeper at work when any one keeper is missing', () => {
+    const sites = ['sawmill', 'gardenBed', 'still', 'quarry', 'forge', 'dynamo'] as const;
+    for (const missing of KEEPERS) {
+      const state = home([], { berries: 80, wood: 20, stone: 20, fibre: 20 });
+      for (const id of KEEPERS) if (id !== missing) addKeeper(state, id);
+      nestAll(state);
+      for (const kind of sites) build(state, kind);
+      const report = simulateAway(state, 4);
+      // The traveller's own hands stand in for the one missing: berries and reeds by hand.
+      for (const n of state.nodes) while (gatherByHand(state, n.id).ok) {}
+      const worked = new Set(
+        report.events
+          .filter((e) => e.type === 'hauled')
+          .map((e) => (e.type === 'hauled' ? e.by : '')),
+      );
+      for (const k of state.keepers) {
+        // A maker made goods, unless its only work needs what the missing keeper makes.
+        const starved = (k.id === 'kilnback' && missing === 'grubble') || k.id === 'glimmoth';
+        if (!starved) expect(worked.has(k.id), `${k.id} without ${missing}`).toBe(true);
+      }
+      expect(state.stock.berries, `supper without ${missing}`).toBeGreaterThan(0);
+      expect(auditBooks(state)).toEqual([]);
+    }
   });
 });

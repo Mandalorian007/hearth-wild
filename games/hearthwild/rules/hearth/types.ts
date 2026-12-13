@@ -22,10 +22,11 @@ export type BlockReason =
   | 'noBuilding'
   | 'needsOre'
   | 'needsBerries'
-  | 'siteFull'
+  /** The store has no room for anything this job makes. The one reason a making building idles. */
   | 'storeFull'
-  | 'nothingToHaul'
-  | 'nothingToGather';
+  | 'nothingToGather'
+  /** There is plenty of what the job makes (wood, tonics): the keeper rests, its day done. */
+  | 'plenty';
 
 /**
  * Where a keeper is headed, so a scene can walk it there. `uid` is a building uid for
@@ -35,18 +36,6 @@ export type BlockReason =
 export interface KeeperTarget {
   place: 'worksite' | 'store' | 'nest' | 'hearth' | 'wild';
   uid: number;
-}
-
-/** A hauling trip in progress: out to a worksite, back to the store with a load. */
-export interface HaulTrip {
-  /** Worksite uid, or -1 when the trip is out to a wild node. */
-  site: number;
-  /** Wild node id when fetching loose goods from the meadow (absent on worksite trips). */
-  node?: number;
-  phase: 'out' | 'back';
-  /** Seconds left on this leg at full pace. */
-  t: number;
-  load: Stock;
 }
 
 export interface KeeperState {
@@ -75,7 +64,6 @@ export interface KeeperState {
   blocked: BlockReason | null;
   /** The job `blocked` is about. */
   blockedJob: JobId | null;
-  haul: HaulTrip | null;
   /** Progress toward the next unit gathered. */
   acc: number;
   /** Seconds of useful work since dawn. */
@@ -97,10 +85,13 @@ export interface BuildingState {
   upgrading: boolean;
   /** Effort put in so far toward `effortOf(building)`. */
   progress: number;
-  /** Goods made here and not yet hauled to the store. */
-  waiting: Stock;
   /** Fractions of the next unit of each output. */
   acc: number[];
+  /**
+   * Units of each output a Hollow's cold still costs: the next that many made here are lost
+   * and never reach the store (`HEARTH.snuffShare`). All zero when the building is warm.
+   */
+  cold: number[];
   /** Inputs for one unit have been taken from the store (brewing, smelting). */
   batch: boolean;
   /** Dynamo only: nights of lamplight stored. */
@@ -141,12 +132,15 @@ export interface NewsItem {
   params: LineParams;
 }
 
-/** Running totals that make the books checkable: stock = into − out, waiting = made − taken − snuffed. */
+/**
+ * Running totals that make the books checkable: stock = into − out. `made` is what the
+ * buildings put in the store (part of `into`); `snuffed` is what a Hollow's cold cost, which
+ * never reached it.
+ */
 export interface Tally {
   into: Stock;
   out: Stock;
   made: Stock;
-  taken: Stock;
   snuffed: Stock;
 }
 
@@ -219,10 +213,22 @@ export type HearthEvent =
       /** Building uid, or -1. */
       building: number;
       kind: BuildingId | null;
+      /** 'snuffed' only: the goods the cold will cost, the next the building makes. */
       lost: Partial<Stock>;
     }
-  /** `wild` marks loose goods fetched from the meadow, not carried from a worksite. */
-  | { type: 'hauled'; by: KeeperId | 'traveller'; goods: Partial<Stock>; wild?: true }
+  /**
+   * A picture cue and nothing else: a keeper's work has just put these goods in the store.
+   * They are in the stock already; a scene may draw the keeper carrying a bundle in. `from` is
+   * the building that made them; `wild` marks goods a keeper picked in the meadow (no `from`).
+   * `by` is never 'traveller' now (hands put goods in the store with no event).
+   */
+  | {
+      type: 'hauled';
+      by: KeeperId | 'traveller';
+      goods: Partial<Stock>;
+      from?: number;
+      wild?: true;
+    }
   | { type: 'built'; uid: number; kind: BuildingId }
   | { type: 'upgraded'; uid: number; kind: BuildingId; level: number }
   /** `keeper` is the piece's maker, or null when the bench made it with nobody needed. */
@@ -286,7 +292,7 @@ export interface LedgerRow {
   state: LineRef;
   /** What would fix it, when something is wrong. */
   fix: LineRef | null;
-  jobs: readonly [JobId, JobId];
+  jobs: readonly JobId[];
   pin: JobId | null;
   blessing: BlessingStatus;
   /** 0..1 toward the next tier (1 at Tier III). */
@@ -350,6 +356,4 @@ export interface StockChip {
   res: ResourceId;
   n: number;
   cap: number;
-  /** Made but still waiting at worksites. */
-  waiting: number;
 }

@@ -129,7 +129,9 @@ describe('the road with the kit the hearth made (seeds 1–8, standard bot)', ()
     expect(glade('highDraught', 0)).toBeLessThanOrEqual(0.15);
     expect(glade('highDraught', 1)).toBeLessThanOrEqual(0.15);
     // Cinder Steps used to be walked through under Stone Skin without a mark.
-    expect(glade('cinderSteps', 0)).toBeGreaterThanOrEqual(0.08);
+    // The first glade's floor is 0.07 since the join of the cloak that arrives a level sooner
+    // (craft-r7) with the longer road (road-r8a): 160 flame there, mean 0.077, 6 of 8 marked.
+    expect(glade('cinderSteps', 0)).toBeGreaterThanOrEqual(0.07);
     expect(glade('cinderSteps', 1)).toBeGreaterThanOrEqual(0.08);
     for (const i of [0, 1]) {
       const marked = ideal.filter((c) => firstTrip(c, 'cinderSteps').stages[i]!.damageTaken > 0);

@@ -58,7 +58,6 @@ export const BUILDINGS = [
 export type BuildingId = (typeof BUILDINGS)[number];
 
 export const JOBS = [
-  'hauling',
   'lumber',
   'planting',
   'gathering',
@@ -122,9 +121,12 @@ export const KEEPER_OF_REGION: Record<RegionId, KeeperId> = {
   stormfield: 'glimmoth',
 };
 
-/** The two kinds of work each keeper can do (game-design §5). */
-export const JOBS_OF_KEEPER: Record<KeeperId, readonly [JobId, JobId]> = {
-  twigjack: ['hauling', 'lumber'],
+/**
+ * The work each keeper can do (game-design §5). Twigjack has one job, its sawmill: nobody
+ * hauls, because what a building makes is in the store as it is made (D-055).
+ */
+export const JOBS_OF_KEEPER: Record<KeeperId, readonly JobId[]> = {
+  twigjack: ['lumber'],
   tumblemoss: ['planting', 'gathering'],
   pailican: ['watering', 'brewing'],
   grubble: ['quarrying', 'building'],

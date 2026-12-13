@@ -1,7 +1,7 @@
 /** Helpers shared by the hearth tests. Not used by the game. */
 import { HEARTH_LINES, hearthLine } from '../../content/lines/hearth';
 import { type BuildingId, type KeeperId, RESOURCES, type ResourceId, type Stock } from '../types';
-import { addKeeper, addLoot, haulByHand, helpBuild, placePlan, planCost } from './actions';
+import { addKeeper, addLoot, helpBuild, placePlan, planCost } from './actions';
 import { planShortfall } from './advice';
 import { createHearth, DAY, nestOf, takeOut, zeroStock } from './core';
 import { suggestSpot } from './selectors';
@@ -64,39 +64,34 @@ export function days(state: HearthState, n: number): HearthEvent[] {
   return run(state, n * DAY);
 }
 
-/** Carry everything in by hand and empty the store of one resource, so work never backs up. */
+/** Empty the store of one resource, so work never backs up. */
 export function clear(state: HearthState, res: ResourceId): void {
-  for (const b of state.buildings) while (haulByHand(state, b.uid).ok) {}
   takeOut(state, res, state.stock[res]);
   drainEvents(state);
 }
 
-/** Everything waiting at worksites, by resource. */
-export function waitingAll(state: HearthState): Stock {
-  const w = zeroStock();
-  for (const b of state.buildings) for (const res of RESOURCES) w[res] += b.waiting[res];
-  return w;
+/** Everything the keepers have made at buildings so far, by resource (all of it stored). */
+export function madeAll(state: HearthState): Stock {
+  return { ...state.tally.made };
 }
 
 /**
- * The books: nothing is ever negative, the store holds exactly what went in minus what
- * came out, and worksites hold exactly what was made minus what was carried off or snuffed
- * (goods on a hauler's back count as carried off). Returns a list of problems (empty = fine).
+ * The books: nothing is ever negative, the store holds exactly what went in minus what came
+ * out, everything a keeper made went into the store, and at home the pack is empty.
+ * Returns a list of problems (empty = fine).
  */
 export function auditBooks(state: HearthState): string[] {
   const problems: string[] = [];
-  const waiting = waitingAll(state);
   const t = state.tally;
   for (const res of RESOURCES) {
     if (state.stock[res] < 0) problems.push(`${res} stock is ${state.stock[res]}`);
     if (!Number.isInteger(state.stock[res])) problems.push(`${res} stock is not whole`);
     if (state.stock[res] !== t.into[res] - t.out[res]) problems.push(`${res} store books off`);
-    if (waiting[res] !== t.made[res] - t.taken[res] - t.snuffed[res]) {
-      problems.push(`${res} worksite books off`);
-    }
+    if (t.made[res] > t.into[res]) problems.push(`${res} made but never stored`);
+    if (t.made[res] < 0 || t.snuffed[res] < 0) problems.push(`${res} tally < 0`);
   }
   for (const b of state.buildings) {
-    for (const res of RESOURCES) if (b.waiting[res] < 0) problems.push(`${b.kind} ${res} < 0`);
+    for (const c of b.cold) if (c < 0) problems.push(`${b.kind} cold < 0`);
     if (b.charge < 0) problems.push('dynamo charge < 0');
   }
   for (const n of state.nodes) if (n.amount < 0 || n.amount > n.max) problems.push('node off');
@@ -187,14 +182,6 @@ export function auditReport(report: HomecomingReport, before: Stock, state: Hear
             if ((p[res] ?? 0) !== (short?.[res] ?? 0)) say(`${kind} shortfall of ${res} wrong`);
           }
         }
-        break;
-      }
-      case 'home.waiting': {
-        const waiting = zeroStock();
-        for (const b of state.buildings) {
-          if (b.kind === p.building) for (const res of RESOURCES) waiting[res] += b.waiting[res];
-        }
-        for (const res of RESOURCES) if ((p[res] ?? 0) !== waiting[res]) say('waiting wrong');
         break;
       }
       case 'home.hollow.snuffed': {

@@ -26,7 +26,6 @@ import {
   suggest,
   topUpRoom,
   underWork,
-  waitingTotal,
 } from '../../rules/hearth';
 import {
   BLESSING_OF_KEEPER,
@@ -285,7 +284,6 @@ export function roadWith(
 }
 
 /** Goods waiting at a worksite before the chip asks the traveller to carry them. */
-const HAUL_WORTH = 4;
 
 /** The goal once the first visit is behind the traveller. */
 export function nextGoal(state: HearthState, view: GuideView): Goal {
@@ -334,18 +332,6 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
 
   // Something to do while work is under way, which finishes without the traveller: carry,
   // fill the pack, gather for the next plan; only then lend a hand.
-  for (const b of state.buildings) {
-    // Not from a bench making gear: there E helps the gear along (scenes/hearth/world.ts).
-    if (
-      b.built &&
-      b.kind !== 'storeShelf' &&
-      waitingTotal(b) >= HAUL_WORTH &&
-      !craftAt(state, b.uid)
-    ) {
-      return { step: 'haul', uid: b.uid };
-    }
-  }
-
   // A fuller pack before setting out: from the store while it has food, else a few by hand.
   if (view.roadAhead && packRoom(state) > 0) {
     if (topUpRoom(state) > 0) return { step: 'fillPack' };

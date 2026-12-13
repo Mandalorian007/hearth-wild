@@ -19,7 +19,6 @@ import {
   type HearthState,
   type KeeperState,
   underWork,
-  waitingTotal,
   warmRadius,
 } from '../../rules/hearth';
 import {
@@ -316,7 +315,6 @@ export function spotKindOf(b: BuildingState): SpotKind | null {
   if (underWork(b) && !b.built) return 'site';
   if (!b.built) return null;
   if (b.kind === 'storeShelf') return 'store';
-  if (waitingTotal(b) > 0) return 'haul';
   if (underWork(b)) return 'site';
   if (BENCHES.includes(b.kind)) return 'bench';
   return null;
@@ -473,7 +471,7 @@ export function keeperPose(k: KeeperState): 'idle' | 'work' | 'eat' | 'sleep' {
     case 'work':
     case 'raise':
     case 'craft':
-      return k.haul ? 'idle' : 'work';
+      return 'work';
     case 'supper':
       // A keeper that went hungry is not drawn eating: the picture tells the truth.
       return k.fed ? 'eat' : 'idle';

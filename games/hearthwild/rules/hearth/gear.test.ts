@@ -2,21 +2,25 @@ import { describe, expect, it } from 'vitest';
 import { BASE_PACK, BENCH, GEAR_DEFS } from '../../content/gear';
 import { HEARTH, RANK_AT, SLOT_RANKS, WARMTH } from '../../content/hearth';
 import { SKILL } from '../../content/keepers';
-import { MAX_SLOTS } from '../types';
+import type { Stock } from '../types';
+import { type KeeperId, MAX_SLOTS } from '../types';
 import * as actions from './actions';
 import {
   addKeeper,
   addLight,
   addLoot,
   craftAt,
+  eatFromStore,
   fillPack,
   gatherByHand,
   helpBuild,
   hungerShort,
   markGearShown,
   packCapacity,
+  packForRoad,
   packToSupper,
   queueUpgrade,
+  roadPack,
   setLoadout,
   setPack,
   setPin,
@@ -450,8 +454,10 @@ describe('gear', () => {
       progress: null,
       making: null,
     });
+    const had = { ...state.stock };
     expect(queueUpgrade(state, 'staff')).toEqual({ ok: true, level: 1 });
-    expect(state.stock.wood).toBe(0);
+    expect(state.stock.wood).toBe(had.wood - (def.cost.wood ?? 0));
+    expect(state.stock.fibre).toBe(had.fibre - (def.cost.fibre ?? 0));
     expect(queueUpgrade(state, 'staff')).toMatchObject({ ok: false, reason: 'no.busy' });
     run(state, def.effort);
     expect(gearRows(state)[0]).toMatchObject({ level: 0, next: null });
@@ -605,19 +611,58 @@ describe('the pack', () => {
     expect(auditBooks(state)).toEqual([]);
   });
 
-  it('picked berries fill the pack first, and what does not fit goes to the store', () => {
+  it('picked berries go to the store at once: the traveller holds none at the hearth', () => {
     const state = home([]);
     const bushes = state.nodes.filter((n) => n.res === 'berries');
-    const cap = packCapacity(state);
-    expect(gatherByHand(state, bushes[0]!.id)).toMatchObject({ packed: 2, stored: 0 });
-    state.pack.berries = cap - 1;
-    expect(gatherByHand(state, bushes[0]!.id)).toMatchObject({ n: 2, packed: 1, stored: 1 });
-    expect(state.pack.berries).toBe(cap);
-    expect(gatherByHand(state, bushes[1]!.id)).toMatchObject({ packed: 0, stored: 2 });
-    expect(state.stock.berries).toBe(3);
-    // Tonics take room in the pack too.
-    state.pack = { berries: 0, tonics: cap };
-    expect(gatherByHand(state, bushes[1]!.id)).toMatchObject({ packed: 0, stored: 2 });
+    expect(gatherByHand(state, bushes[0]!.id)).toMatchObject({ n: 2, packed: 0, stored: 2 });
+    expect(gatherByHand(state, bushes[1]!.id)).toMatchObject({ n: 2, packed: 0, stored: 2 });
+    expect(state.pack).toEqual({ berries: 0, tonics: 0 });
+    expect(state.stock.berries).toBe(4);
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('shows at home what the road sign will pack, and packs exactly that', () => {
+    const cases: [KeeperId[], Partial<Stock>][] = [
+      [[], {}],
+      [[], { berries: 10, tonics: 5 }],
+      [[], { berries: 1 }],
+      [['twigjack', 'grubble'], { berries: 4 }],
+      [['twigjack', 'grubble'], { berries: 3, tonics: 1 }],
+      [['twigjack'], { berries: 40, tonics: 9 }],
+    ];
+    for (const [keepers, stock] of cases) {
+      const state = home(keepers, stock);
+      const total = { berries: state.stock.berries, tonics: state.stock.tonics };
+      const shown = roadPack(state);
+      expect(state.pack).toEqual({ berries: 0, tonics: 0 });
+      expect(shown.tonics).toBe(Math.min(total.tonics, Math.floor(packCapacity(state) / 2)));
+      expect(shown.berries + shown.tonics).toBeLessThanOrEqual(packCapacity(state));
+      expect(packForRoad(state)).toEqual(shown);
+      expect(state.pack).toEqual(shown);
+      // Supper stays in the store, and looking again says the same.
+      expect(state.stock.berries).toBeGreaterThanOrEqual(
+        Math.min(total.berries, supperNeed(state)),
+      );
+      expect(roadPack(state)).toEqual(shown);
+      // Home again with nothing eaten: all of it is back in the store.
+      unpack(state);
+      expect(state.pack).toEqual({ berries: 0, tonics: 0 });
+      expect(state.stock).toMatchObject(total);
+      expect(auditBooks(state)).toEqual([]);
+    }
+  });
+
+  it('a bite at home is from the store, by the road sign’s rule, and never from supper', () => {
+    const state = home(['twigjack', 'grubble'], { berries: 5, tonics: 1 });
+    expect(supperNeed(state)).toBe(3);
+    expect(roadPack(state)).toEqual({ berries: 2, tonics: 1 });
+    expect(eatFromStore(state, 'berries')).toEqual({ ok: true, food: 'berries', left: 1 });
+    expect(eatFromStore(state, 'tonics')).toEqual({ ok: true, food: 'tonics', left: 0 });
+    expect(eatFromStore(state, 'berries')).toEqual({ ok: true, food: 'berries', left: 0 });
+    expect(eatFromStore(state, 'berries')).toMatchObject({ ok: false });
+    expect(eatFromStore(state, 'tonics')).toMatchObject({ ok: false });
+    expect(state.stock).toMatchObject({ berries: 3, tonics: 0 });
+    expect(state.pack).toEqual({ berries: 0, tonics: 0 });
     expect(auditBooks(state)).toEqual([]);
   });
 
@@ -655,19 +700,6 @@ describe('the pack', () => {
     // An asked-for count is the caller's own choice and may reach into supper.
     const own = home(['twigjack'], { berries: 2 });
     expect(fillPack(own, { berries: 2, tonics: 0 })).toEqual({ ok: true, berries: 2, tonics: 0 });
-    expect(auditBooks(state)).toEqual([]);
-  });
-
-  it('picked berries go to the pack, as the chip says, though the store is short of supper', () => {
-    const state = home(['twigjack', 'grubble']);
-    const bush = state.nodes.find((n) => n.res === 'berries')!;
-    bush.amount = bush.max = 8;
-    expect(supperShort(state)).toBeGreaterThan(0);
-    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 2, stored: 0 });
-    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 2, stored: 0 });
-    // A full pack sends the rest to the store.
-    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 0, stored: 2 });
-    expect(state.stock.berries).toBe(2);
     expect(auditBooks(state)).toEqual([]);
   });
 
