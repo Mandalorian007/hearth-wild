@@ -1,0 +1,286 @@
+// The art module (contract C5): `createArt(ctx)` bakes the atlas and returns the Stage, the
+// icons for DOM panels and the plate renderer. Everything is drawn by code; nothing is loaded.
+import type { Renderer, Texture } from '@thunderclap-engine/engine/render';
+import {
+  BLESSINGS,
+  BUILDINGS,
+  ELEMENT_OF_REGION,
+  KEEPERS,
+  REGIONS,
+  RESOURCES,
+  type RegionId,
+} from '../rules/types';
+import { type Atlas, bakeAtlas, FRAME_STRIDE } from './atlas';
+import { boilSeed, type Ctx2D, EL, rgb01, setCtx, setSeed, srgbToLinear } from './ink';
+import {
+  BAND_H,
+  BLIGHT,
+  DUSK,
+  GOLD,
+  type GroundPalette,
+  grainPixels,
+  ground,
+  groundTile,
+  HEARTH_CLEARING,
+  HEARTH_PATHS,
+  type PlateId,
+  parchmentMap,
+  renderPlate,
+  setPaintScale,
+  skyBand,
+  TILE_H,
+  TILE_W,
+  tintPalette,
+} from './painters/backdrops';
+import { BLESSING_ICON, moteIcon, RESOURCE_ICON } from './painters/icons';
+import { ENEMIES, paintFrame, spriteDef } from './sprites';
+import { type BackdropSource, Stage } from './stage';
+
+export * as effects from './effects';
+export { PALETTE } from './ink';
+export { hearthLights, type PlateLight } from './painters/backdrops';
+export { ENEMIES, type EnemyId, spriteIds } from './sprites';
+export {
+  AMBIENT,
+  type Ambient,
+  type AmbientId,
+  type LightKind,
+  type SpriteOpts,
+  Stage,
+  UNIT,
+} from './stage';
+
+/**
+ * The post-processing the art is painted for: no tonemap or grade (the paint is the final
+ * colour), no engine mist, rays or vignette (the Stage draws its own), a gentle bloom fed only
+ * by what the Stage marks emissive. Apply with `ctx.post.set(PICTURE_BOOK_POST)`.
+ */
+export const PICTURE_BOOK_POST = {
+  bloom: { enabled: true, intensity: 0.35, threshold: 4, knee: 0.5, emissiveWeight: 1 },
+  mist: { enabled: false },
+  godRays: { enabled: false },
+  vignette: { enabled: false },
+  grade: { enabled: true, tonemap: 'none', exposure: 1, saturation: 1, contrast: 1 },
+} as const;
+export { MAP_POINTS, type PlateId } from './painters/backdrops';
+
+/** Ground palettes a `stage.field` can use. */
+export function paletteIds(): string[] {
+  const ids = ['dusk', 'gold', 'blight', 'ringworks'];
+  for (const r of REGIONS) ids.push(`${r}:gold`, `${r}:blight`);
+  return ids;
+}
+/** Whole pictures a `stage.plate` can use. */
+export const PLATE_IDS = ['hearth', 'dusk', 'gold', 'blight', 'map'] as const;
+
+function palette(id: string): GroundPalette {
+  if (id === 'dusk') return DUSK;
+  if (id === 'gold') return GOLD;
+  if (id === 'blight') return BLIGHT;
+  if (id === 'ringworks') return tintPalette(BLIGHT, '#2a1f4a', 0.35);
+  const [region, mood] = id.split(':');
+  const e = ELEMENT_OF_REGION[region as RegionId];
+  if (!e || (mood !== 'gold' && mood !== 'blight')) throw new Error(`art: unknown palette ${id}`);
+  return mood === 'gold' ? tintPalette(GOLD, EL[e], 0.16) : tintPalette(BLIGHT, EL[e], 0.1);
+}
+
+function canvas(w: number, h: number, read = false): [HTMLCanvasElement, Ctx2D] {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', read ? { willReadFrequently: true } : undefined) as Ctx2D;
+  return [cv, g];
+}
+
+/** Paints backdrops on first use and keeps their textures. */
+class Backdrops implements BackdropSource {
+  private readonly tex = new Map<string, Texture>();
+  private readonly skies = new Map<string, readonly [number, number, number]>();
+  constructor(private readonly renderer: Renderer) {}
+  private make(key: string, w: number, h: number, res: number, paint: () => void): Texture {
+    let t = this.tex.get(key);
+    if (!t) {
+      const [cv, g] = canvas(w * res, h * res, true);
+      setCtx(g);
+      setPaintScale(res);
+      g.scale(res, res);
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      paint();
+      setPaintScale(1);
+      t = this.renderer.textureFromSource(cv, `hw-${key}`);
+      this.tex.set(key, t);
+    }
+    return t;
+  }
+  plate(id: string): Texture {
+    return this.make(`plate:${id}`, TILE_W, TILE_H, 3, () => {
+      if (id === 'hearth') ground(TILE_W, TILE_H, DUSK, HEARTH_PATHS, HEARTH_CLEARING);
+      else if (id === 'map') parchmentMap(TILE_W, TILE_H);
+      else ground(TILE_W, TILE_H, palette(id));
+    });
+  }
+  tile(id: string): Texture {
+    return this.make(`tile:${id}`, TILE_W, TILE_H, 2, () => groundTile(palette(id)));
+  }
+  band(id: string): Texture {
+    return this.make(`band:${id}`, TILE_W, BAND_H, 3, () => skyBand(palette(id)));
+  }
+  sky(id: string): readonly [number, number, number] {
+    let s = this.skies.get(id);
+    if (!s) {
+      const c = rgb01(palette(id).sky[0]);
+      s = [srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2])];
+      this.skies.set(id, s);
+    }
+    return s;
+  }
+}
+
+export interface Art {
+  stage: Stage;
+  /**
+   * An icon as a canvas, for DOM panels (cached per id and size). Ids: `keeper:<KeeperId>`,
+   * `enemy:<EnemyId>`, `building:<BuildingId>`, `resource:<ResourceId>`,
+   * `blessing:<BlessingId>`, `sprite:<sprite id>[/<pose>]`, `lantern`, `mote`.
+   */
+  icon(id: string, size?: number): HTMLCanvasElement;
+  /** The same icon as a PNG data URL (for `<img>` and CSS backgrounds). */
+  iconUrl(id: string, size?: number): string;
+  /** Every icon id (the dev gallery and the coverage test list them). */
+  iconIds(): string[];
+  /**
+   * A whole lit story picture rendered in Canvas2D exactly as the pitch composes it (`cover` is
+   * the hearth at dusk; also `ringwright`, `meadow`, `map`). For the title and story pages.
+   */
+  plate(id: PlateId, width?: number, t?: number): HTMLCanvasElement;
+  /** Atlas facts for the dev gallery. */
+  info: { pages: number; frames: number; bakeMs: number; pageSizes: string[] };
+  /** @internal The atlas pages (the gallery shows them). */
+  atlas: Atlas;
+}
+
+/** Every icon id the game can ask for. */
+export function allIconIds(): string[] {
+  return [
+    ...KEEPERS.map((k) => `keeper:${k}`),
+    ...ENEMIES.map((k) => `enemy:${k}`),
+    ...BUILDINGS.map((k) => `building:${k}`),
+    ...RESOURCES.map((k) => `resource:${k}`),
+    ...BLESSINGS.map((k) => `blessing:${k}`),
+    'lantern',
+    'mote',
+  ];
+}
+
+/** What an icon id draws: a boxed painter, or a sprite and pose. Pure, for the coverage test. */
+export function iconSource(
+  id: string,
+): { paint: () => void } | { sprite: string; pose: string } | null {
+  const i = id.indexOf(':');
+  const kind = i < 0 ? id : id.slice(0, i);
+  const name = i < 0 ? '' : id.slice(i + 1);
+  if (kind === 'resource') {
+    const p = RESOURCE_ICON[name as keyof typeof RESOURCE_ICON];
+    return p ? { paint: p } : null;
+  }
+  if (kind === 'blessing') {
+    const p = BLESSING_ICON[name as keyof typeof BLESSING_ICON];
+    return p ? { paint: p } : null;
+  }
+  if (kind === 'mote') return { paint: moteIcon };
+  if (kind === 'lantern') return { sprite: 'lantern', pose: 'idle' };
+  if (kind === 'keeper' || kind === 'enemy' || kind === 'building') {
+    return spriteDef(name) ? { sprite: name, pose: 'idle' } : null;
+  }
+  if (kind === 'sprite') {
+    const [s, pose] = name.split('/');
+    const d = s ? spriteDef(s) : undefined;
+    return s && d?.poses[pose || 'idle'] ? { sprite: s, pose: pose || 'idle' } : null;
+  }
+  return null;
+}
+
+/**
+ * Bake the art. Takes about a second: every sprite frame is painted into atlas pages, uploaded
+ * once, and the Stage built over them. `onProgress` gets 0..1 for a loading bar.
+ */
+export async function createArt(
+  ctx: { renderer: Renderer },
+  onProgress?: (u: number) => void,
+): Promise<Art> {
+  const atlas = await bakeAtlas(onProgress);
+  const pages = atlas.pages.map((p, i) => ctx.renderer.textureFromSource(p, `hw-atlas-${i}`));
+  const grain = ctx.renderer.textureFromPixels({
+    width: 320,
+    height: 180,
+    data: new Uint8Array(grainPixels()),
+    format: 'rgba8unorm',
+    label: 'hw-grain',
+  });
+  const stage = new Stage(ctx.renderer, atlas, pages, grain, new Backdrops(ctx.renderer));
+  const icons = new Map<string, HTMLCanvasElement>();
+  const urls = new Map<string, string>();
+
+  function icon(id: string, size = 64): HTMLCanvasElement {
+    const key = `${id}@${size}`;
+    let cv = icons.get(key);
+    if (cv) return cv;
+    const src = iconSource(id);
+    const [made, g] = canvas(size, size);
+    cv = made;
+    icons.set(key, cv);
+    if (!src) {
+      if (import.meta.env.DEV) console.warn(`art: unknown icon ${id}`);
+      return cv;
+    }
+    setCtx(g);
+    setSeed(boilSeed(0));
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    if ('paint' in src) {
+      g.translate(size / 2, size / 2);
+      g.scale(size / 44, size / 44);
+      src.paint();
+      return cv;
+    }
+    const sp = atlas.sprites.get(src.sprite);
+    const pose = sp?.poses.get(src.pose) ?? sp?.idle;
+    if (!sp || !pose) {
+      if (import.meta.env.DEV) console.warn(`art: icon ${id} has no sprite`);
+      return cv;
+    }
+    const o = pose.start * FRAME_STRIDE;
+    const f = atlas.frames;
+    const w = f[o + 7]!;
+    const h = f[o + 8]!;
+    const s = (size * 0.94) / Math.max(w, h);
+    g.translate(size / 2 - (f[o + 5]! + w / 2) * s, size / 2 - (f[o + 6]! + h / 2) * s);
+    g.scale(s, s);
+    paintFrame(sp.def, sp.def.poses[src.pose] ?? sp.def.poses.idle!, 0);
+    return cv;
+  }
+
+  return {
+    stage,
+    icon,
+    iconUrl(id, size = 64) {
+      const key = `${id}@${size}`;
+      let u = urls.get(key);
+      if (!u) {
+        u = icon(id, size).toDataURL('image/png');
+        urls.set(key, u);
+      }
+      return u;
+    },
+    iconIds: allIconIds,
+    plate: renderPlate,
+    info: {
+      pages: atlas.pages.length,
+      frames: atlas.frames.length / FRAME_STRIDE,
+      bakeMs: atlas.bakeMs,
+      pageSizes: atlas.pages.map((p) => `${p.width}×${p.height}`),
+    },
+    atlas,
+  };
+}
