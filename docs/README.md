@@ -1,0 +1,15 @@
+# Hearthwild docs hub
+
+| Doc | What it is |
+|---|---|
+| [design/pitch.md](design/pitch.md) | **Canonical pitch** (the user's concept, transcribed). [pitch-demo.html](design/pitch-demo.html) is the original artifact, verbatim: also the art reference. |
+| [design/game-design.md](design/game-design.md) | The game derived from the pitch: loop, controls, combat, befriending, hearth, chapter beats, UI, sound. |
+| [design/art-direction.md](design/art-direction.md) | The picture-book look, the light rule, palette, UI style. |
+| [PLAN.md](PLAN.md) | Milestones, waves, feedback backlog. |
+| [STATUS.md](STATUS.md) | Live board: what is running, merged, blocked. |
+| [DECISIONS.md](DECISIONS.md) | Decision log (D-xxx). |
+| [architecture.md](architecture.md) | Folders, layering, contracts between workstreams. |
+| [engineering.md](engineering.md) | Tooling, branch/worktree workflow, definition of done, testing. |
+| [workstreams/](workstreams/) | One brief + log per agent workstream. |
+
+Roles: the **user** sets direction and playtests. The **PM** (the coordinating Claude session) owns the plan, contracts, briefs, merges to `main`, and the quality bar. **Workstream agents** build one brief each on their own branch.

@@ -1,0 +1,29 @@
+# Plan
+
+**Goal:** ship *Hearthwild* v1: a polished, intuitive, tested, documented browser game (WebGPU, ThunderClap engine), 75–100 minutes from cover to ending, delivered on GitHub Pages. Built from [design/pitch.md](design/pitch.md) via [design/game-design.md](design/game-design.md).
+**Mode:** autonomous build (user direction 2026-12-12): the PM decides and executes; the user checks in, playtests the result and gives tweaks. Quality over speed.
+
+## Hard constraints
+See `CLAUDE.md` non-negotiables: the light rule, intuitiveness, green gate, procedural art/audio, layering, public-repo hygiene, performance.
+
+## Milestones
+
+| # | Milestone | State | Exit criteria |
+|---|---|---|---|
+| M0 | Scaffold + docs | ✅ 2026-12-12 | Repo, tooling, CI/Pages workflows, pitch recorded, design, architecture, contracts, briefs |
+| M1 | Foundations (wave 1) | ⏳ | Art + Stage + light with gallery; hearth sim; combat sim + befriend + bot; shell (boot, save, flow, UI kit, title, story reader, e2e harness); story copy + audio |
+| M2 | Playable book (wave 2) | — | Hearth scene + panels; expedition scene + HUD; befriend, map, homecoming, ending; flow wired end to end with real saves; full story completable |
+| M3 | Truth + polish (wave 3) | — | Scripted full-run e2e; first-time-player screenshot review of every screen; onboarding pass; balance pass with the bot; audio mix; perf pass; a11y/settings; README + how to play |
+| M4 | Alpha on Pages | — | Public repo, Pages deploy green, playtest link to the user |
+| M5 | Feedback rounds | — | User playtest items closed |
+
+## Waves (disjoint file ownership; PM merges between waves)
+
+**Wave 1 — foundations (parallel):** `art`, `rules-hearth`, `rules-combat`, `shell`, `story-audio`.
+**Wave 2 — scenes (parallel, after wave 1 is merged):** `hearth-scene`, `expedition-scene` (incl. befriend), `journey` (flow integration, map, homecoming, ending, tutorial director).
+**Wave 3 — polish (parallel where files allow):** `playtest` (full-run e2e + bot balance), `first-look` (cold-read review of every screen, fixes), `juice` (feel, particles, audio mix), `perf-a11y`, `docs`.
+
+## Feedback backlog
+| Date | Feedback (verbatim) | Owner | State |
+|---|---|---|---|
+| 2026-12-12 | "this is an autonomous build out. I will check in occasionally but you are expected to make decisions and execute and I will react to produced result for tweaks." | PM | standing direction |

@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearthwild pitch demo</title>
+<meta name="claude:search" content="Hearthwild is a game concept told as an illustrated storybook in eleven short chapters. Painted, hand-inked looping scenes show the villain called the Ringwright, a hearth at dusk, befriending a wild creature, six elemental creatures working a base, building a sawmill, choosing blessings, and solo combat against Hollows. A solo action RPG with a creature-run base; a cozy monster-taming base builder with a picture-book look.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* layout idea: a picture book in one column; each chapter is a title, a few lines, and one painted plate */
+:root{--ink:#2a2130;--dusk:#3b3350;--page:#2a2433;--parch:#e6d5ae;--gold:#f2b54a;--glow:#ffd983;--text:#eadcbd;--soft:#cdbf9f;--dim:#bfae8e;
+--display:'IM Fell English',Georgia,serif;--body:'Alegreya Sans',system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--page) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .9 0 0 0 0 .7 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");color:var(--text);font:16px/1.5 var(--body)}
+main{max-width:620px;margin:0 auto;padding:30px 16px 60px;display:flex;flex-direction:column;gap:44px}
+h1,h2,h3,p{margin:0}
+canvas{display:block;width:100%;height:auto}
+.plate{position:relative;container-type:inline-size;background:var(--parch);padding:6px;border-radius:14px 9px 13px 8px/9px 13px 8px 14px;box-shadow:0 0 0 1.5px var(--ink),0 6px 18px rgba(0,0,0,.45)}
+.plate canvas{border-radius:9px 6px 9px 5px/6px 9px 5px 9px;border:1.5px solid var(--ink)}
+.parch{background:var(--parch);color:var(--ink);border:1.5px solid var(--ink);box-shadow:2px 3px 0 rgba(20,14,24,.55),inset 0 0 14px rgba(150,110,60,.28)}
+.tag{flex:none;background:var(--e,#d9623a);color:var(--ink);border:1.5px solid var(--ink);padding:1px 10px 2px;border-radius:12px 7px 11px 8px/8px 11px 7px 12px;font:700 12px var(--body);letter-spacing:.08em;text-transform:uppercase;transform:rotate(-2deg)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+.title .kicker,.ch .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);font-weight:500}
+.mark{font-family:var(--display);font-weight:400;font-style:italic;font-size:clamp(46px,15vw,68px);line-height:1;letter-spacing:.01em;margin:4px 0 6px}
+.mark span{color:var(--gold);text-shadow:0 0 18px rgba(242,181,74,.55),0 0 2px rgba(255,217,131,.8)}
+.rule{height:7px;margin:8px 0 14px;border-top:2px solid var(--dim);border-radius:60% 40% 0 0/100% 100% 0 0;opacity:.55;width:72%}
+.title p{color:#d9cbb0;max-width:56ch}
+.title b{color:var(--glow)}
+</style>
+<header class="title">
+  <p class="kicker">A game concept in eleven short chapters</p>
+  <h1 class="mark"><span>Hearth</span>wild</h1>
+  <div class="rule"></div>
+  <p>A solo action RPG with a creature-run base, told as a picture book. You fight alone. The creatures you befriend keep your hearth, make your gear, and each lends you one blessing. One rule lights every page: <b>warm light is home, cold light is harm</b>.</p>
+</header>
+
+<style>
+.ch{display:flex;flex-direction:column;gap:10px}
+.ch h2{font-family:var(--display);font-style:italic;font-weight:400;font-size:32px;line-height:1.1;text-wrap:balance}
+.ch>p{color:#d9cbb0;max-width:58ch}
+.lore{display:grid;gap:8px;margin-top:4px}
+.note{border-radius:13px 8px 12px 9px/8px 12px 9px 13px;padding:9px 13px 10px;font-size:14.5px;line-height:1.4;color:#4a3b44}
+.note b{display:block;font-family:var(--display);font-style:italic;font-weight:400;font-size:20px;color:var(--ink)}
+.ch .cap{font-family:var(--display);font-style:italic;font-size:15px;color:var(--soft);text-align:center;margin-top:-2px}
+.hud{position:absolute;left:4%;bottom:7%;display:flex;gap:1.6cqw;align-items:center;font-size:3.1cqw;font-weight:700;line-height:1}
+.chip{display:flex;align-items:center;gap:1.4cqw;padding:1.2cqw 2.4cqw 1.2cqw 1.8cqw;border-radius:22px 16px 20px 15px/16px 21px 15px 22px}
+.chip::before{content:"";width:2cqw;height:2.6cqw;border-radius:4px 4px 5px 5px;background:var(--gold);border:1.5px solid var(--ink);box-shadow:0 0 9px 2px rgba(242,181,74,.8)}
+.chip i{width:3cqw;height:3cqw;border-radius:50%;border:.75cqw solid var(--e);box-shadow:0 0 0 1px var(--ink)}
+</style>
+<section class="ch">
+  <p class="kicker">Chapter one</p>
+  <h2>The Ringwright</h2>
+  <p>Someone has learned to tear a creature's element out of it and forge it into a ring. What is left behind is a Hollow, an empty husk with a cold light where its heart was. The Ringwright wears six stolen elements, and six Wardens hold the six regions for him.</p>
+  <div class="plate"><canvas id="p1" width="640" height="360" role="img" aria-label="The Ringwright among Hollows, with six stolen rings chained above him"></canvas></div>
+  <p class="cap">Six rings, six empty creatures. The only cold light in the book is his.</p>
+  <div class="lore">
+    <div class="note parch"><b>Embers</b>Every creature carries an ember of one element. It is why moss grows where Tumblemoss sleeps and why Kilnback never goes cold. An ember shared freely is a blessing. An ember taken is a ring.</div>
+    <div class="note parch"><b>Hearthstones</b>Old standing stones that hold a circle of warm light. Creatures settle where one is lit. Yours stood dark for a generation until you carried a flame back to it.</div>
+    <div class="note parch"><b>The Ringwright</b>Once the best keeper in the valley. When his oldest companion died, every blessing it had lent him died too. He swore never to depend on a living thing again, and learned to keep the ember without the creature.</div>
+    <div class="note parch"><b>Hollows and Wardens</b>A creature without its ember does not die. It forgets warmth and hunts for it. The Wardens are keepers who accepted his rings, and each one's own companion is the Hollow that guards them.</div>
+    <div class="note parch"><b>The lantern</b>Your lantern holds flame from your hearthstone. It is your weapon, and it is how a blessing reaches you when you are far from home. If the hearth goes dark, so does the lantern.</div>
+  </div>
+</section>
+
+<section class="ch">
+  <p class="kicker">Chapter two</p>
+  <h2>A hearth at dusk</h2>
+  <p>You keep a hearthstone. Around it the light is warm: your lantern, the forge, and the blessings at your feet. Everything you build starts here, and everything out in the dark wants it gone.</p>
+  <div class="plate"><canvas id="p2" width="640" height="360" role="img" aria-label="Dusk at the base: the traveller, Kilnback at the forge, the hearthstone, and a Hollow at the edge"></canvas></div>
+  <p class="cap">Kilnback minds the forge; something waits past the lamplight.</p>
+</section>
+
+<section class="ch">
+  <p class="kicker">Chapter three</p>
+  <h2>Making a friend</h2>
+  <p>Creatures freed from the blight are wary. There is no fight and nothing to throw. You set the lantern down, crouch, hold out food and wait while the ring of trust closes. If it does, the creature follows you home.</p>
+  <div class="plate"><canvas id="p3" width="640" height="360" role="img" aria-label="The traveller offers a berry to a wary Twigjack in a meadow"></canvas>
+    <div class="hud"><span class="chip parch">Hold to offer a berry</span></div></div>
+  <p class="cap">Twigjack comes close, backs off, and comes close again.</p>
+</section>
+
+<style>
+.ledger{border-radius:13px 8px 12px 9px/8px 12px 9px 13px;padding:12px 14px}
+.ledger h3{font-family:var(--display);font-style:italic;font-weight:400;font-size:24px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px;border-bottom:1.5px solid var(--ink);padding-bottom:6px;margin-bottom:8px}
+.ledger h3 small{font:500 12px var(--body);letter-spacing:.06em;color:#5d4a52}
+.ledger ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ledger li{display:grid;grid-template-columns:14px minmax(0,.9fr) minmax(0,1.3fr) auto;gap:8px;align-items:center;font-size:14px}
+.ledger li i{width:14px;height:12px;background:var(--e);border:1.5px solid var(--ink);border-radius:9px 5px 10px 6px/6px 10px 5px 9px}
+.ledger li b{font-family:var(--display);font-weight:400;font-size:17px}
+.ledger li span{color:#5d4a52}
+.ledger li em{font-style:normal;font-weight:700;font-size:12px;border:1.5px solid var(--ink);border-radius:10px 6px 9px 7px/7px 9px 6px 10px;padding:0 8px 1px;background:rgba(255,255,255,.35)}
+</style>
+<section class="ch">
+  <p class="kicker">Chapter four</p>
+  <h2>The hearth at work</h2>
+  <p>At home each creature takes the work its element suits. Tumblemoss plants and Pailican waters. Grubble quarries, Kilnback smelts, Glimmoth charges the dynamo that lights the lamps, and Twigjack hauls it all to the store. None of them will ever fight for you.</p>
+  <div class="plate"><canvas id="p4" width="640" height="360" role="img" aria-label="Six creatures at work around the hearthstone at dusk"></canvas>
+    <div class="hud"><span class="chip parch">Hearth Lv 4</span></div></div>
+  <p class="cap">Six keepers, six kinds of work, one warm circle of light.</p>
+  <div class="ledger parch">
+    <h3>The hearth ledger <small>6 keepers · food 124 · comfort good</small></h3>
+    <ul>
+        <li><i style="--e:#7d9a4e"></i><b>Tumblemoss</b><span>Planting, garden bed</span><em>Content</em></li>
+        <li><i style="--e:#4f8fa3"></i><b>Pailican</b><span>Watering, garden bed</span><em>Working</em></li>
+        <li><i style="--e:#9a8f80"></i><b>Grubble</b><span>Quarrying, east face</span><em>Working</em></li>
+        <li><i style="--e:#d9623a"></i><b>Kilnback</b><span>Smelting, forge</span><em>Needs ore</em></li>
+        <li><i style="--e:#e8c14a"></i><b>Glimmoth</b><span>Charging the dynamo</span><em>Working</em></li>
+        <li><i style="--e:#a9c7b8"></i><b>Twigjack</b><span>Hauling to the store</span><em>Hungry</em></li>
+    </ul>
+  </div>
+</section>
+
+<style>
+.keeps{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.keep{background:var(--parch);color:var(--ink);border:1.5px solid var(--ink);border-radius:13px 9px 14px 8px/9px 14px 8px 13px;box-shadow:2px 3px 0 rgba(20,14,24,.55),inset 0 0 14px rgba(150,110,60,.28);padding:6px;display:flex;flex-direction:column;min-width:0}
+.kpl canvas{border:1.5px solid var(--ink);border-radius:9px 6px 9px 5px/6px 9px 5px 9px}
+.kb{padding:8px 4px 4px;display:flex;flex-direction:column;gap:5px}
+.kb h3{font-family:var(--display);font-style:italic;font-weight:400;font-size:23px;line-height:1.05;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.kb p{font-size:13.5px;line-height:1.35;color:#4a3b44}
+.kb .bl{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--ink)}
+.kb .bl i{flex:none;width:14px;height:14px;border-radius:50%;border:4px solid var(--e);box-shadow:0 0 0 1.2px var(--ink)}
+.kb .jb{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#6a5560}
+</style>
+<section class="ch">
+  <p class="kicker">Chapter five</p>
+  <h2>Six keepers</h2>
+  <p>Each keeper has an element, work it is good at, needs you have to meet, and one blessing it lends you for as long as it lives at your hearth.</p>
+  <div class="keeps">
+    <article class="keep"><div class="kpl"><canvas id="k1" width="300" height="220" role="img" aria-label="Tumblemoss"></canvas></div>
+      <div class="kb"><h3>Tumblemoss<span class="tag" style="--e:#7d9a4e">Leaf</span></h3><p>Naps in flowerbeds. The sprout on its head blooms when it is happy.</p><p class="bl"><i style="--e:#7d9a4e"></i><b>Root Snare</b> holds enemies in place</p><p class="jb">Planting, gathering</p></div></article>
+    <article class="keep"><div class="kpl"><canvas id="k2" width="300" height="220" role="img" aria-label="Pailican"></canvas></div>
+      <div class="kb"><h3>Pailican<span class="tag" style="--e:#4f8fa3">Water</span></h3><p>Scoops the river into its bill and empties it over whatever looks thirsty.</p><p class="bl"><i style="--e:#4f8fa3"></i><b>Tide Wall</b> knocks back and soaks</p><p class="jb">Watering, cooling</p></div></article>
+    <article class="keep"><div class="kpl"><canvas id="k3" width="300" height="220" role="img" aria-label="Grubble"></canvas></div>
+      <div class="kb"><h3>Grubble<span class="tag" style="--e:#9a8f80">Stone</span></h3><p>Digs with shovel claws and hoards shiny pebbles under its bed.</p><p class="bl"><i style="--e:#9a8f80"></i><b>Stone Skin</b> absorbs the next hit</p><p class="jb">Quarrying, building</p></div></article>
+    <article class="keep"><div class="kpl"><canvas id="k4" width="300" height="220" role="img" aria-label="Kilnback"></canvas></div>
+      <div class="kb"><h3>Kilnback<span class="tag" style="--e:#d9623a">Fire</span></h3><p>Slow and stubborn, with a working kiln for a shell. Keeps the hearth warm in winter.</p><p class="bl"><i style="--e:#d9623a"></i><b>Kiln Breath</b> a sweep of flame</p><p class="jb">Smelting, kindling</p></div></article>
+    <article class="keep"><div class="kpl"><canvas id="k5" width="300" height="220" role="img" aria-label="Glimmoth"></canvas></div>
+      <div class="kb"><h3>Glimmoth<span class="tag" style="--e:#e8c14a">Spark</span></h3><p>Drawn to anything metal. Its lantern tail charges the dynamo and the lamps.</p><p class="bl"><i style="--e:#e8c14a"></i><b>Chain Spark</b> jumps between enemies</p><p class="jb">Generating, night watch</p></div></article>
+    <article class="keep"><div class="kpl"><canvas id="k6" width="300" height="220" role="img" aria-label="Twigjack"></canvas></div>
+      <div class="kb"><h3>Twigjack<span class="tag" style="--e:#a9c7b8">Wind</span></h3><p>Skittish and quick. Carries timber on its back and never takes the same path twice.</p><p class="bl"><i style="--e:#a9c7b8"></i><b>Gale Step</b> a fast dash</p><p class="jb">Hauling, lumber</p></div></article>
+  </div>
+</section>
+
+<style>
+.chains{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.chains li{border-radius:13px 8px 12px 9px/8px 12px 9px 13px;padding:9px 13px 10px;font-size:14px;color:#4a3b44}
+.chains b{display:block;font-family:var(--display);font-style:italic;font-weight:400;font-size:19px;color:var(--ink)}
+.chains em{font-style:normal;font-weight:700;color:var(--ink)}
+.home{border-radius:13px 8px 12px 9px/8px 12px 9px 13px;padding:12px 14px}
+.home h3{font-family:var(--display);font-style:italic;font-weight:400;font-size:24px;border-bottom:1.5px solid var(--ink);padding-bottom:6px;margin-bottom:8px}
+.home ul{list-style:none;margin:0;padding:0;display:grid;gap:5px;font-size:14.5px}
+.home li{display:grid;grid-template-columns:14px 1fr;gap:8px;align-items:baseline}
+.home li i{width:12px;height:12px;border-radius:50%;border:3.5px solid var(--e,#f2b54a);box-shadow:0 0 0 1.2px var(--ink);transform:translateY(2px)}
+.hud .cnt{padding-left:2.4cqw}.hud .cnt::before{display:none}
+</style>
+<section class="ch">
+  <p class="kicker">Chapter six</p>
+  <h2>While you are away</h2>
+  <p>The hearth does not wait for you. Once a keeper has a job it does it every day: the garden is planted, watered, picked and carried to the store without a word from you. At dusk they eat, Glimmoth lights the lamps, and most of them sleep while Kilnback keeps the forge going through the night.</p>
+  <div class="plate"><canvas id="p5" width="640" height="360" role="img" aria-label="A day and a night at the hearth with no traveller: work, supper, lamps, sleep, and a Hollow turned back by the lamplight"></canvas>
+    <div class="hud"><span class="chip parch" id="aw3">Day</span><span class="chip parch cnt">Berries <span id="aw1">124</span></span><span class="chip parch cnt">Ingots <span id="aw2">12</span></span></div></div>
+  <p class="cap">A day and a night in eight seconds. Watch the left edge after dark.</p>
+  <p>The lamps matter. Their warm circle is what keeps Hollows out, so a hearth with a fed Glimmoth and a full dynamo is safe to leave, and a neglected one is not.</p>
+  <ul class="chains">
+    <li class="parch"><b>Garden to pack</b>Tumblemoss plants, Pailican waters, Twigjack carries the harvest to the store. <em>You leave with food and tonics.</em></li>
+    <li class="parch"><b>Quarry to staff</b>Grubble cuts stone and ore, Kilnback smelts it overnight. <em>Your lantern staff is tempered and your buildings go up.</em></li>
+    <li class="parch"><b>Dynamo to lamplight</b>Glimmoth charges the dynamo and lights the lamps at dusk. <em>The hearth holds while you are gone, and keepers can work a night shift.</em></li>
+    <li class="parch"><b>Care to blessing</b>A keeper that is fed, rested and good at its work lends a stronger blessing. <em>Running the hearth well is how you level up.</em></li>
+  </ul>
+  <div class="home parch">
+    <h3>When you come home</h3>
+    <ul>
+      <li><i></i><span>Two days away. The store gained 38 berries, 21 stone and 6 ingots.</span></li>
+      <li><i></i><span>Kilnback finished tempering your staff.</span></li>
+      <li><i style="--e:#d9623a"></i><span>Kiln Breath rose to Tier II. Kilnback has mastered the forge.</span></li>
+      <li><i style="--e:#a9c7b8"></i><span>Twigjack went hungry for a night. Gale Step is a little dimmer until it has eaten.</span></li>
+      <li><i style="--e:#bfeee6"></i><span>A Hollow tested the lamps after dark and turned back.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="ch">
+  <p class="kicker">Chapter seven</p>
+  <h2>Growing the hearth</h2>
+  <p>Stockpiles become buildings. You set a plan down wherever it fits and whoever is free comes to raise it. A new building means better gear, new work, and room for one more creature.</p>
+  <div class="plate"><canvas id="p6" width="640" height="360" role="img" aria-label="Creatures raise a sawmill beside the hearthstone"></canvas>
+    <div class="hud"><span class="chip parch">Sawmill · 12 wood, 6 stone</span></div></div>
+  <p class="cap">A sawmill goes up before the lamps are lit.</p>
+</section>
+
+<style>
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.slot{display:flex;align-items:center;gap:10px;padding:7px 12px 7px 8px;border-radius:13px 8px 12px 9px/8px 12px 9px 13px;min-width:0}
+.slot.empty{opacity:.55;border-style:dashed;box-shadow:none}
+.ring{flex:none;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle,#3b3350 0 42%,transparent 44%),var(--e,#8a8492);border:1.5px solid var(--ink);box-shadow:0 0 0 3px var(--glow),0 0 0 4.5px var(--ink),0 0 12px 4px rgba(242,181,74,.55)}
+.slot.empty .ring{box-shadow:0 0 0 1.5px var(--ink)}
+.slot b{display:block;font-family:var(--display);font-weight:400;font-size:18px;line-height:1.1}
+.slot small{display:block;font-size:12px;letter-spacing:.04em;color:#5d4a52;font-weight:500}
+.gear{font-size:14px;color:var(--soft)}.gear b{color:var(--glow);font-weight:700}
+</style>
+<section class="ch">
+  <p class="kicker">Chapter eight</p>
+  <h2>Blessings</h2>
+  <p>Every keeper at your hearth lends you one blessing. You choose which to carry at the hearthstone, and only there. A blessing grows as its keeper is fed, rested and good at its work, so a well-run hearth is how you get stronger.</p>
+  <div class="slots">
+        <div class="slot parch"><span class="ring" style="--e:#a9c7b8"></span><span><b>Gale Step</b><small>Twigjack · Tier II</small></span></div>
+        <div class="slot parch"><span class="ring" style="--e:#9fd0dc"></span><span><b>Tide Wall</b><small>Pailican · Tier III</small></span></div>
+        <div class="slot parch"><span class="ring" style="--e:#e8c14a"></span><span><b>Chain Spark</b><small>Glimmoth · Tier II</small></span></div>
+        <div class="slot parch"><span class="ring" style="--e:#d9623a"></span><span><b>Kiln Breath</b><small>Kilnback · Tier I</small></span></div>
+        <div class="slot parch empty"><span class="ring"></span><span><b>Unopened</b><small>Rank 4</small></span></div>
+        <div class="slot parch empty"><span class="ring"></span><span><b>Unopened</b><small>Rank 6</small></span></div>
+  </div>
+  <p class="gear">On the bench: <b>Root Snare</b> (Tumblemoss) and <b>Stone Skin</b> (Grubble). Gear from the hearth: <b>forge-lit lantern staff</b> and <b>mosswoven cloak</b>.</p>
+</section>
+
+<section class="ch">
+  <p class="kicker">Chapter nine</p>
+  <h2>Into the blight</h2>
+  <p>Then you go out alone. Your blessings burst out from under your feet and settle on the ground around you. When you call on one, an echo of the keeper that lent it rises behind you: Twigjack for the dash, Pailican for the wave, Kilnback for the breath of flame. Each Hollow you break gives back the light that was taken.</p>
+  <div class="plate"><canvas id="p8" width="640" height="360" role="img" aria-label="The traveller fights three Hollows with blessings and creature echoes"></canvas>
+    <div class="hud"><span class="chip parch"><i style="--e:#a9c7b8"></i><i style="--e:#9fd0dc"></i><i style="--e:#e8c14a"></i><i style="--e:#d9623a"></i>Four blessings carried</span></div></div>
+  <p class="cap">The keepers stay home. Only their warmth comes with you.</p>
+</section>
+
+<style>
+.loop{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px;counter-reset:s}
+.loop li{border-radius:13px 8px 12px 9px/8px 12px 9px 13px;padding:9px 12px 10px;font-size:14px;counter-increment:s;color:#4a3b44}
+.loop b{display:block;font-family:var(--display);font-style:italic;font-weight:400;font-size:20px;color:var(--ink)}
+.loop b::before{content:counter(s) ". "}
+.pal{display:flex;gap:5px;margin-top:4px}
+.pal i{flex:1;min-width:0;font-style:normal;font-size:10.5px;line-height:1.15;color:var(--soft);text-align:center}
+.pal i::before{content:"";display:block;height:26px;margin-bottom:3px;background:var(--c);border:1.5px solid var(--ink);border-radius:9px 5px 10px 6px/6px 10px 5px 9px}
+</style>
+<style>
+.road{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.road li{border-radius:13px 8px 12px 9px/8px 12px 9px 13px;padding:9px 13px 10px;font-size:14px;line-height:1.4;color:#4a3b44}
+.road li.act{background:none;border:0;box-shadow:none;padding:6px 2px 0;color:var(--soft);font:500 12px var(--body);letter-spacing:.14em;text-transform:uppercase}
+.road b{font-family:var(--display);font-style:italic;font-weight:400;font-size:20px;color:var(--ink);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.road em{font-style:normal;font-weight:700;color:var(--ink)}
+</style>
+<section class="ch">
+  <p class="kicker">Chapter ten</p>
+  <h2>The road to the Ringwright</h2>
+  <p>Six regions lie between your hearth and the Ringworks. Each is held by a Warden wearing one stolen ring. Break the Warden, and the region's creatures wake, one of them comes home with you, and the hearth learns to do something it could not do before.</p>
+  <div class="plate"><canvas id="p9" width="640" height="360" role="img" aria-label="A parchment map: a dashed road from the hearth through six regions to the Ringworks, with a lantern travelling along it"></canvas></div>
+  <p class="cap">Each ring you pass turns from cold to warm.</p>
+  <ol class="road">
+    <li class="act">Part one · learning to keep a hearth</li>
+    <li class="parch"><b>1. The High Draught <span class="tag" style="--e:#a9c7b8">Wind</span></b>Warden Gale. Twigjack comes home. <em>The hearth gains haulage:</em> goods move without you. You gain Gale Step.</li>
+    <li class="parch"><b>2. The Greenwake <span class="tag" style="--e:#7d9a4e">Leaf</span></b>Warden Briar. Tumblemoss comes home. <em>The hearth gains a garden</em> and its first food chain. You gain Root Snare.</li>
+    <li class="act">Part two · what a ring costs</li>
+    <li class="parch"><b>3. The Low Fens <span class="tag" style="--e:#4f8fa3">Water</span></b>Warden Sluice. Pailican comes home. <em>Crops grow twice as fast</em> and tonics can be brewed. You learn that Hollows were once keepers' companions.</li>
+    <li class="parch"><b>4. Shalefall <span class="tag" style="--e:#9a8f80">Stone</span></b>Warden Cairn. Grubble comes home. <em>The hearth gains a quarry</em>, stone buildings and a third blessing slot. The Warden's own Hollow hesitates before it strikes.</li>
+    <li class="act">Part three · mending</li>
+    <li class="parch"><b>5. The Cinder Steps <span class="tag" style="--e:#d9623a">Fire</span></b>Warden Ashmother. Kilnback comes home. <em>The hearth gains a forge</em> and night smelting. A broken ring, returned to its Hollow, wakes it.</li>
+    <li class="parch"><b>6. Stormfield <span class="tag" style="--e:#e8c14a">Spark</span></b>Warden Glass. Glimmoth comes home. <em>The hearth gains power, lamps and a mending bench:</em> bring a Hollow home with its ember and it becomes a keeper again.</li>
+    <li class="act">The last page</li>
+    <li class="parch"><b>The Ringworks</b>The Ringwright, six blessings against six stolen rings. By now your hearth can mend what he made, including the Hollow that used to be his oldest companion. What you do with it is the ending.</li>
+  </ol>
+</section>
+
+<section class="ch">
+  <p class="kicker">Chapter eleven</p>
+  <h2>And home again</h2>
+  <p>That is the whole book, read in a circle. Each time round the circle is a little wider: one more region, one more keeper, one more thing the hearth does on its own.</p>
+  <ol class="loop">
+    <li class="parch"><b>Break the blight</b>Fight alone and free a region's creatures.</li>
+    <li class="parch"><b>Befriend</b>Coax the ones you freed into coming home.</li>
+    <li class="parch"><b>Tend the hearth</b>Their work becomes gear, buildings and stronger blessings.</li>
+    <li class="parch"><b>Choose your blessings</b>Set what you carry, then go a little further.</li>
+  </ol>
+  <p class="cap">Painted in dusk plum, meadow sage, path ochre and parchment, with lantern gold for everything that is yours.</p>
+  <div class="pal"><i style="--c:#3b3350">Dusk</i><i style="--c:#6f8256">Sage</i><i style="--c:#b99766">Ochre</i><i style="--c:#e6d5ae">Parchment</i><i style="--c:#f2b54a">Lantern</i><i style="--c:#bfeee6">Frost</i></div>
+</section>
+
+</main>
+<script>
+(function(){
+var c=null,INK='#2a2130',TAU=6.2832,LEN=8;
+var EL={leaf:'#7d9a4e',water:'#4f8fa3',stone:'#9a8f80',fire:'#d9623a',spark:'#e8c14a',wind:'#a9c7b8'};
+var ELR={leaf:'170,214,120',water:'120,190,215',stone:'200,190,170',fire:'255,150,90',spark:'255,226,130',wind:'185,228,208'};
+function mk(w,h){var k=document.createElement('canvas');k.width=w;k.height=h;return k;}
+var seed=7;function R(){seed=(seed*16807)%2147483647;return seed/2147483647;}
+function j(v,a){return v+(R()-.5)*2*(a==null?.9:a);}
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function ease(u){return u*u*(3-2*u);}
+function lerp(a,b,u){return a+(b-a)*u;}
+function tri(u){u=u-Math.floor(u);return 1-Math.abs(u*2-1);}
+function kf(t,K,k){k=k||1;if(t<=K[0][0])return K[0][k];for(var i=1;i<K.length;i++)if(t<=K[i][0]){var a=K[i-1],b=K[i];return a[k]+(b[k]-a[k])*ease((t-a[0])/(b[0]-a[0]));}return K[K.length-1][k];}
+function path(p,sm,cl,a){var n=p.length>>1,q=[],i,A,B;
+  for(i=0;i<n;i++)q.push(j(p[2*i],a),j(p[2*i+1],a));
+  c.beginPath();
+  if(!sm){c.moveTo(q[0],q[1]);for(i=1;i<n;i++)c.lineTo(q[2*i],q[2*i+1]);if(cl)c.closePath();return;}
+  if(cl){c.moveTo((q[2*n-2]+q[0])/2,(q[2*n-1]+q[1])/2);
+    for(i=0;i<n;i++){A=i*2;B=((i+1)%n)*2;c.quadraticCurveTo(q[A],q[A+1],(q[A]+q[B])/2,(q[A+1]+q[B+1])/2);}c.closePath();}
+  else{c.moveTo(q[0],q[1]);for(i=1;i<n-1;i++){A=i*2;c.quadraticCurveTo(q[A],q[A+1],(q[A]+q[A+2])/2,(q[A+1]+q[A+3])/2);}c.lineTo(q[2*n-2],q[2*n-1]);}
+}
+function fs(p,f,lw,sm,a,sc){c.lineJoin='round';c.lineCap='round';
+  if(f){path(p,sm,1,a);c.fillStyle=f;c.fill();}
+  if(lw!==0){path(p,sm,1,a);c.lineWidth=lw||1.7;c.strokeStyle=sc||INK;c.stroke();}}
+function blob(p,f,lw,a,sc){fs(p,f,lw,1,a,sc);}
+function poly(p,f,lw,a,sc){fs(p,f,lw,0,a,sc);}
+function line(p,col,lw,sm,a){c.lineCap='round';c.lineJoin='round';path(p,sm!==0,0,a);c.strokeStyle=col||INK;c.lineWidth=lw||1.4;c.stroke();}
+function el(x,y,rx,ry,n){var p=[],i;n=n||10;for(i=0;i<n;i++)p.push(x+Math.cos(i/n*TAU)*rx,y+Math.sin(i/n*TAU)*ry);return p;}
+function dab(x,y,rx,ry,col,al,rot){c.save();c.globalAlpha=c.globalAlpha*(al==null?1:al);c.fillStyle=col;c.beginPath();c.ellipse(x,y,Math.max(0,rx),Math.max(0,ry),rot||0,0,TAU);c.fill();c.restore();}
+function light(g,x,y,r,rgb,a,sy){g.save();g.translate(x,y);g.scale(1,sy||1);var gr=g.createRadialGradient(0,0,0,0,0,r);
+  gr.addColorStop(0,'rgba('+rgb+','+a+')');gr.addColorStop(.45,'rgba('+rgb+','+a*.45+')');gr.addColorStop(1,'rgba('+rgb+',0)');
+  g.fillStyle=gr;g.fillRect(-r,-r,2*r,2*r);g.restore();}
+function put(fn,x,y,s,dir,t,o){o=o||{};c.save();c.translate(x,y-(o.hop||0));c.scale(s*dir,s*(o.sy||1));if(o.a!=null)c.globalAlpha=o.a;fn(t,o);c.restore();}
+function hp(t,f,ph,amp){return Math.abs(Math.sin(t*f*TAU+ph))*amp;}
+
+/* ---------- painted grounds ---------- */
+var DUSK={sky:['#4a4470','#8d6f92','#e9ab82'],stars:1,moon:1,hill:'#77698c',wood:'#5c6a58',g:['#93a070','#7b8b5c'],dabs:['#a3ad78','#6c7d54','#87955f','#7f9468'],pc:['#96774f','#b99766'],tuft:'#4c5a40'};
+var GOLD={sky:['#6f7fb2','#e3a588','#f7d79c'],sun:500,hill:'#8a7a9a',wood:'#66754f',g:['#a7b377','#8a9960'],dabs:['#b9c088','#74875a','#98a66a','#8aa070'],pc:['#96774f','#b99766'],tuft:'#55653f',flowers:1,n:110};
+var BLIGHT={sky:['#1f1d38','#3a3560','#6a5a86'],stars:1,hill:'#3f3a58',wood:'#2f2d42',g:['#6c6e80','#55576a'],dabs:['#7a7d90','#4f5164','#64667c','#5d5574'],pc:['#55576a','#62647a'],tuft:'#3a3c4c'};
+function ground(W,H,o,pp,cl){var i,k,g=c.createLinearGradient(0,0,0,100);g.addColorStop(0,o.sky[0]);g.addColorStop(.55,o.sky[1]);g.addColorStop(1,o.sky[2]);c.fillStyle=g;c.fillRect(0,0,W,100);
+  seed=11;pp=pp||[];cl=cl||[];
+  if(o.stars)for(i=0;i<16;i++)dab(R()*W,R()*40,.9+R()*.6,.9+R()*.6,'#f6e9c8',.5+R()*.4);
+  if(o.moon){dab(566,30,11,11,'#f6e6bd',1);dab(561,27,10,10,o.sky[1],.55);}
+  if(o.sun){dab(o.sun,92,46,46,'#ffd983',.25);dab(o.sun,92,24,24,'#ffe9b0',.95);}
+  blob([-20,110,-20,72,70,56,160,74,250,58,350,76,450,56,545,72,660,58,660,110],o.hill,0);
+  var tl=[-10,104];for(i=0;i<=26;i++)tl.push(i*25,i%2?74+R()*6:84+R()*5);tl.push(650,104);blob(tl,o.wood,0,1.5);
+  g=c.createLinearGradient(0,86,0,H);g.addColorStop(0,o.g[0]);g.addColorStop(1,o.g[1]);
+  blob([-300,700,-300,92,-60,90,80,86,200,91,330,87,460,92,560,88,700,91,940,92,940,700],g,0,1);
+  for(i=0;i<170;i++)dab(R()*W,92+R()*268,6+R()*20,2+R()*5,o.dabs[i%4],.22,(R()-.5)*.5);
+  c.lineCap='round';c.lineJoin='round';
+  for(k=0;k<pp.length;k++){seed=20+k;path(pp[k],1,0,0);c.strokeStyle=o.pc[0];c.lineWidth=40;c.stroke();}
+  for(k=0;k<cl.length;k++){seed=30+k;path(el(cl[k][0],cl[k][1],cl[k][2]+5,cl[k][3]+4,12),1,1,3);c.fillStyle=o.pc[0];c.fill();}
+  for(k=0;k<pp.length;k++){seed=20+k;path(pp[k],1,0,0);c.strokeStyle=o.pc[1];c.lineWidth=33;c.stroke();}
+  for(k=0;k<cl.length;k++){seed=30+k;path(el(cl[k][0],cl[k][1],cl[k][2],cl[k][3],12),1,1,3);c.fillStyle=o.pc[1];c.fill();}
+  seed=41;var hasP=pp.length||cl.length;
+  for(i=0;i<(o.n||70);i++){var px=R()*W,py=100+R()*260,onP=hasP&&c.getImageData(px|0,py|0,1,1).data[0]>170;
+    if(onP)dab(px,py,2+R()*5,1+R()*2,i%2?'#cdb083':'#9c7f58',.6);
+    else if(o.flowers&&i%3===0){dab(px,py,2.6,2.2,i%2?'#f6ead0':'#f0b7a8',.95);dab(px,py,.9,.9,'#f2b54a');}
+    else line([px-3,py-5,px,py,px+3,py-6],o.tuft,1.1,0,.6);}
+}
+var grain=mk(320,180);(function(){var g=grain.getContext('2d'),d=g.createImageData(320,180),i,v,s=99;
+  for(i=0;i<d.data.length;i+=4){s=(s*16807)%2147483647;v=128+((s/2147483647)-.5)*110;d.data[i]=v;d.data[i+1]=v;d.data[i+2]=v*.96;d.data[i+3]=255;}g.putImageData(d,0,0);})();
+
+/* ---------- props ---------- */
+function tree(x,y,s,c1,c2){var p=[],i,r;dab(x,y+2,24*s,6*s,INK,.28);
+  poly([x-5*s,y,x-3.5*s,y-36*s,x+4*s,y-36*s,x+6*s,y],'#6e5346',1.6);
+  for(i=0;i<11;i++){r=29*s*(1+.13*Math.sin(i*2.4+x));p.push(x+Math.cos(i/11*TAU)*r,y-60*s+Math.sin(i/11*TAU)*r*.92);}
+  blob(p,c1,1.8,1.3);dab(x-7*s,y-68*s,15*s,10*s,c2,.75,-.4);
+  var lf=[-17,-48,4,-42,13,-62,-4,-76];for(i=0;i<8;i+=2)line([x+(lf[i]-5)*s,y+(lf[i+1]-3)*s,x+lf[i]*s,y+(lf[i+1]+2)*s,x+(lf[i]+6)*s,y+(lf[i+1]-2)*s],INK,1.1,1,.5);}
+function deadTree(x,y,s){dab(x+4,y+2,18*s,5*s,INK,.3);poly([x-5*s,y,x-3*s,y-44*s,x+3*s,y-44*s,x+5*s,y],'#3d3848',1.5,.6,'#737a98');
+  line([x,y-30*s,x-16*s,y-52*s,x-22*s,y-50*s],'#3d3848',3*s,0,.6);line([x,y-38*s,x+15*s,y-60*s,x+22*s,y-58*s],'#3d3848',3*s,0,.6);line([x,y-44*s,x-3*s,y-70*s],'#3d3848',2.6*s,0,.6);line([x-16*s,y-52*s,x-18*s,y-62*s],'#3d3848',1.6*s,0,.5);}
+function hut(){poly([398,112,400,90,440,90,442,112],'#cdb98f',1.5);blob([390,93,400,74,420,64,440,74,450,93,420,96],'#8a5648',1.6,.7);
+  poly([405,112,405,99,413,99,413,112],'#5b4038',1.2,.4);poly([424,96,424,103,433,103,433,96],'#ffd983',1.2,.4);}
+function hearth(t){var p=[],k,a,r;dab(331,154,32,8,INK,.3);
+  blob([309,154,307,112,316,86,331,75,346,86,354,114,352,154,331,158],'#958f9e',1.9,.7);dab(344,120,6,28,'#6f6a7e',.55);dab(319,148,10,5,'#6d8a55',.9);
+  blob(el(300,157,6,4,6),'#8a8492',1.3,.4);blob(el(363,158,7,4.5,6),'#8a8492',1.3,.4);
+  for(k=0;k<15;k++){a=k*.72+1;r=1.2+k*.82;p.push(331+Math.cos(a)*r,110+Math.sin(a)*r);}
+  c.save();c.globalAlpha=.8+.2*Math.sin(t*1.7);line(p,'#ffe3a0',2.4,1,.2);line([325,130,331,136,337,130],'#ffe3a0',2,0,.2);line([331,136,331,143],'#ffe3a0',2,0,.2);c.restore();}
+function flame(x,y,w,h,col,lw){blob([x-w,y,x-w*.8,y-h*.45,x+w*.1,y-h,x+w*.75,y-h*.4,x+w,y],col,lw,.7,'#8a3a2a');}
+function forge(t){var f=function(k){return 1+.2*Math.sin(t*9+k)+.1*Math.sin(t*17+k*2);};
+  dab(558,226,54,10,INK,.3);poly([547,153,549,126,571,126,573,153],'#7f7a88',1.7);poly([544,127,544,120,576,120,576,127],'#6a6574',1.5,.5);
+  poly([513,224,511,176,527,152,589,152,605,176,603,224],'#8e8894',1.9);
+  line([512,199,534,197],0,1.1);line([582,198,604,200],0,1.1);line([522,176,548,174,568,175,594,176],0,1.1,0);line([540,153,541,174],0,1.1);line([574,153,574,175],0,1.1);
+  blob([535,226,534,194,545,177,558,172,571,177,582,194,581,226,558,228],'#2e2228',1.8,.5);dab(558,219,19,5,'#e8743a',1);
+  flame(547,221,6,20*f(1),'#e8743a',1.1);flame(569,221,6,18*f(2),'#e8743a',1.1);flame(558,222,9,32*f(3),'#f09a44',1.1);flame(558,222,5,18*f(4),'#ffe2a0',0);
+  dab(510,276,20,5,INK,.3);poly([494,258,526,258,521,264,515,265,517,275,502,275,504,265,498,264],'#5c5866',1.6,.6);poly([503,254,518,254,517,258,504,258],'#f6b04a',1.2,.4);}
+function garden(x,y){blob([x-40,y-13,x+38,y-15,x+43,y+13,x-42,y+14],'#7a5a44',1.7,.9);
+  for(var r=0;r<3;r++){line([x-34,y-7+r*9,x+36,y-8+r*9],'#5c4334',1.2,0,.5);for(var i=0;i<6;i++){var sx=x-30+i*12+r*2,sy=y-10+r*9;line([sx,sy,sx,sy-6],'#3f5a3a',1.5,0,.3);dab(sx-2.5,sy-6,3,1.8,'#8fae5c',1,-.5);dab(sx+2.5,sy-7,3,1.8,'#7d9a4e',1,.5);if((i+r)%2)dab(sx+1,sy-3,1.6,1.6,'#d9623a');}}}
+function quarry(x,y){dab(x+4,y+3,44,8,INK,.3);poly([x-30,y,x-24,y-26,x-4,y-36,x+12,y-22,x+18,y],'#8e8894',1.8,.7);line([x-24,y-26,x-8,y-14,x+12,y-22],INK,1.1,0,.4);line([x-8,y-14,x-10,y],INK,1.1,0,.4);dab(x-14,y-26,7,4,'#b0aab8',.6,-.5);
+  poly([x+10,y+4,x+17,y-12,x+32,y-10,x+38,y+4],'#7f7a88',1.6,.6);line([x+17,y-12,x+25,y-3,x+32,y-10],INK,1,0,.3);blob(el(x-36,y+3,6,4,6),'#8a8492',1.3,.4);}
+function dynamo(x,y,t){dab(x+3,y+2,24,6,INK,.3);poly([x-18,y,x-16,y-13,x+16,y-13,x+18,y],'#8a6a50',1.6,.5);line([x-10,y-13,x-10,y],INK,1,0,.3);line([x+8,y-13,x+8,y],INK,1,0,.3);
+  poly([x-3,y-13,x-2.5,y-58,x+2.5,y-58,x+3,y-13],'#6a6574',1.5,.4);for(var i=0;i<4;i++){c.save();c.translate(x,y-22-i*9);ring(8,3,'#c98a4a',2,[],0);c.restore();}
+  blob(el(x,y-63,7.5,7.5,8),'#d9d2c2',1.6,.4);dab(x-2,y-65,2.4,2.4,'#fff6da',.9);
+  if(Math.floor(t*9)%3){line([x+7,y-66,x+13,y-72,x+11,y-66,x+18,y-70],'#ffe9a0',1.6,0,1.2);line([x-7,y-60,x-13,y-55,x-10,y-62,x-17,y-60],'#ffe9a0',1.4,0,1.2);}}
+function lamp(x,y){dab(x+2,y+1,7,2.4,INK,.3);line([x,y,x,y-30],INK,3.4,0,.3);line([x,y,x,y-30],'#6e5346',1.6,0,.3);poly([x-5,y-41,x+5,y-41,x+5.5,y-30,x-5.5,y-30],'#ffd983',1.4,.4);poly([x-6.5,y-44,x+6.5,y-44,x+5,y-41,x-5,y-41],'#4a3836',1.1,.3);line([x,y-41,x,y-30],INK,.9,0,.1);}
+function mill(x,y,spin,t){dab(x+5,y+3,58,10,INK,.3);poly([x-46,y,x-44,y-40,x+44,y-40,x+46,y],'#a57d58',1.9,.7);for(var i=0;i<3;i++)line([x-44,y-30+i*10,x+44,y-31+i*10],'#7e5c40',1.1,0,.5);
+  poly([x-36,y,x-36,y-24,x-22,y-24,x-22,y],'#5b4038',1.5,.4);blob([x-4,y-2,x-4,y-30,x+38,y-30,x+38,y-2],'#3b2b2e',1.6,.4);
+  c.save();c.translate(x+17,y-16);c.rotate(spin?t*5:.3);blob(el(0,0,12,12,10),'#b7b2bf',1.6,.5);for(i=0;i<6;i++){c.rotate(TAU/6);line([10,0,15,0],INK,2.2,0,.2);}dab(0,0,3,3,'#6a6574');c.restore();
+  blob([x-54,y-37,x-40,y-62,x,y-70,x+40,y-62,x+54,y-37,x,y-42],'#8a5648',1.9,.8);dab(x-14,y-58,22,6,'#a86a58',.6,-.1);}
+function ring(rx,ry,col,lw,dash,off){c.beginPath();c.ellipse(0,0,Math.max(1,rx),Math.max(.4,ry),0,0,TAU);c.setLineDash(dash);c.lineDashOffset=off;c.lineCap='round';var A=c.globalAlpha;
+  c.strokeStyle=INK;c.lineWidth=lw+2.6;c.globalAlpha=A*.6;c.stroke();c.globalAlpha=A;c.strokeStyle=col;c.lineWidth=lw;c.stroke();c.setLineDash([]);}
+var BAND=[[27,9.5,'#b9d67e',3.6,[24,9],8],[38,14,'#ffe09a',2.2,[2,7],-9],[50,19,'#f08a4c',4.5,[15,10],12],[62,23.5,'#9fd0dc',3,[9,7],-7]];
+function bands(x,y,t,k){c.save();c.translate(x,y+1);var m=Math.max(k[0],k[1],k[2],k[3]||0);if(m>0)dab(0,0,50*m,19*m,'#ffd983',.16);
+  for(var i=3;i>=0;i--)if(k[i]>0){var b=BAND[i];ring(b[0]*k[i],b[1]*k[i],b[2],b[3],b[4],t*b[5]);}c.restore();}
+function heart(x,y,s,a){c.save();c.globalAlpha=a;blob([x,y+s*1.3,x-s*1.2,y,x-s*.9,y-s*.9,x,y-s*.3,x+s*.9,y-s*.9,x+s*1.2,y],'#d9623a',1.1,.3);c.restore();}
+function spark4(x,y,s,col){line([x-s,y,x+s,y],col||'#fff0bf',1.6,0,.3);line([x,y-s,x,y+s],col||'#fff0bf',1.6,0,.3);}
+
+/* ---------- characters (origin at the feet) ---------- */
+function eye(x,y,r,bl,hpy){if(hpy)line([x-r,y+.6,x,y-r*.8,x+r,y+.6],INK,1.2,1,.1);else{dab(x,y,r*.8,bl?.4:r,INK);if(!bl)dab(x+r*.3,y-r*.35,r*.32,r*.32,'#f6ead0');}}
+function hero(t,o){var b=Math.sin(t*2)*.8,sw=Math.sin(t*1.5)*2,bl=(t%4.2)<.13;
+  dab(0,1,13,4,INK,.32);
+  blob(el(-5,0,4.5,3,6),'#4a3836',1.3,.3);blob(el(5,0,4.5,3,6),'#4a3836',1.3,.3);
+  if(!o.noLantern){line([16,2,16,-22,16.5,-47+b,20,-52+b,26,-51+b,27.5,-46+b],INK,3.2,1,.2);line([16,2,16,-22,16.5,-47+b,20,-52+b,26,-51+b,27.5,-46+b],'#8a6a50',1.4,1,.2);
+    c.save();c.translate(27.5,-46+b);c.rotate(sw*.04);poly([-3,1,3,1,4,3,-4,3],'#4a3836',1,.2);poly([-4,3,4,3,4.5,12,-4.5,12],'#ffd983',1.3,.3);line([0,3,0,12],INK,.9,0,.1);poly([-5,12,5,12,4,14,-4,14],'#4a3836',1,.2);c.restore();}
+  blob([-11,-1,-14,-13,-9,-25+b,0,-28+b,9,-25+b,14,-13,11,-1,0,1.5],'#3f6777',1.7,.5);dab(7,-12,4,10,'#2d4d5c',.55,.15);
+  line([-8,-24+b,2,-12,7,-6],'#c9a25a',1.8,0,.3);blob(el(8,-5,4.5,4,6),'#8a5a3c',1.3,.3);
+  blob(el(o.berry?17:14.5,-16+b,3.4,3,6),'#ecd0a8',1.2,.3);
+  if(o.berry){blob(el(22,-17+b,3.2,3.2,6),'#d9623a',1.1,.2);line([22,-20+b,24,-23+b],'#3f5a3a',1.3,0,.1);}
+  blob([-7,-25+b,-14,-22+b+sw*.4,-21,-17+b+sw,-18,-24+b+sw*.5],'#e0a83e',1.3,.4);blob([-8,-24+b,0,-20.5+b,8,-24+b,6,-27.5+b,-6,-27.5+b],'#e0a83e',1.3,.4);
+  blob(el(0,-32+b,8,7.5,9),'#ecd0a8',1.5,.35);dab(-5.3,-29.3+b,2,1.3,'#d9805e',.55);dab(5.3,-29.3+b,2,1.3,'#d9805e',.55);
+  dab(-3,-31.3+b,1.15,bl?.3:1.6,INK);dab(3.2,-31.3+b,1.15,bl?.3:1.6,INK);line([-1.8,-28+b,0,-27.2+b,1.8,-28+b],INK,.9,1,.1);
+  blob(el(0,-40+b,20,5.6,11),'#d2ac62',1.6,.5);blob([-9,-41+b,-7,-52+b,-1,-59+b,6,-62+b,9.5,-58+b,6,-54+b,9,-42+b,0,-38.5+b],'#c79d54',1.6,.5);
+  line([-8.6,-43.5+b,0,-41+b,8.6,-43.5+b],'#a8483c',2.4,1,.2);}
+function kiln(t,o){var b=Math.sin(t*1.3)*.7,nod=Math.sin(t*.9)*1.2,i,y,bl=((t+1.7)%5)<.14;
+  dab(4,3,50,9,INK,.32);
+  blob([40,-14,50,-12,54,-6,44,-6],'#98996a',1.4,.4);
+  blob(el(-28,-3,9,7,7),'#8a8c60',1.5,.4);blob(el(28,-2,9.5,7,7),'#8a8c60',1.5,.4);
+  poly([17,-56+b,18,-80+b,32,-80+b,33,-52+b],'#a2553f',1.6,.6);poly([14,-80+b,36,-80+b,35,-86+b,15,-86+b],'#6d4a40',1.5,.5);line([18,-68+b,32,-68+b],'#7a3d30',1,0,.4);
+  c.save();c.translate(0,nod);
+  blob([-22,-8,-40,-13,-58,-21,-63,-33,-54,-44,-39,-43,-30,-33,-20,-28],'#a3a271',1.7,.6);dab(-44,-20,12,4,'#c4bf8a',.6,.3);
+  dab(-49,-34,3.6,bl?.5:3.6,'#f6ead0');dab(-50,-33.6,1.7,bl?.4:2,INK);
+  c.beginPath();c.arc(-49,-34,5.8,0,TAU);c.lineWidth=1.2;c.strokeStyle=INK;c.stroke();line([-43.3,-35,-34,-37],INK,1.1,0,.2);
+  line([-55,-41.5,-49,-43,-43.5,-41],INK,1.6,1,.2);line([-62.5,-28,-56,-24.5,-47,-25.5],INK,1.3,1,.2);dab(-60,-33,.9,.9,INK);dab(-42,-27,3,1.8,'#d9805e',.55);
+  c.restore();
+  var sh=[-35,-8,-37,-30,-23,-52+b,2,-62+b,26,-56+b,43,-36,45,-9,5,-2];blob(sh,'#b5654a',2,.6);
+  c.save();var s0=seed;path(sh,1,1,0);c.clip();seed=s0;dab(-14,-44,22,12,'#c97a58',.7,-.5);dab(30,-20,14,22,'#8f4a3a',.4,.2);
+  for(i=0;i<6;i++){y=-56+i*9+b*(1-i/6);line([-40,y+2,0,y-1,46,y+2],'#7e4034',1,1,.3);
+    for(var x=-36+(i%2)*7;x<46;x+=14)line([x,y,x,y+9],'#7e4034',1,0,.3);}c.restore();
+  blob([-36,-9,5,-3,45,-10,45,-4,5,3,-36,-3],'#6d4a40',1.6,.5);
+  blob([-10,-6,-10,-29,-3,-39,5,-42,13,-39,20,-29,20,-6,5,-4],'#3b2b2e',1.7,.4);
+  blob([-6,-8,-6,-28,5,-37,16,-28,16,-8,5,-7],'#f09a44',0,.3);blob([-2,-9,-1,-24,5,-31,11,-24,12,-9],'#ffe2a0',0,.3);
+  line([-6,-19,16,-19],'#3b2b2e',1.6,0,.2);line([5,-37,5,-7],'#3b2b2e',1.6,0,.2);dab(22,-18,1.6,1.6,'#c9a25a');
+  blob(el(-12,2,9.5,6.5,7),'#98996a',1.5,.4);blob(el(14,3,9.5,6.5,7),'#98996a',1.5,.4);line([-17,5,-16,7],INK,1,0,.1);line([-12,6,-12,8],INK,1,0,.1);}
+function moss(t,o){var b=Math.sin(t*2.2+(o.ph||0))*.8,bl=((t+.6)%4.4)<.13||o.sleep;
+  dab(0,2,24,5,INK,.3);
+  line([-17,-11,-26,-17,-28,-30+b],'#3f5a3a',2,1,.3);blob(el(-23,-15,4.2,2.2,5),'#7d9a4e',1,.3);blob(el(-28,-22,4.2,2.2,5),'#8fae5c',1,.3);blob(el(-27,-31+b,3.6,2.2,5),'#7d9a4e',1,.3);
+  blob(el(-10,-1,5.2,3.6,6),'#6e5f52',1.3,.3);blob(el(10,-1,5.2,3.6,6),'#6e5f52',1.3,.3);
+  blob([-20,-4,-23,-18+b,-16,-32+b,-2,-38+b,13,-34+b,22,-20+b,20,-5,0,0],'#6f8e4c',1.9,.7);dab(-8,-28+b,10,6,'#8fae5c',.7,-.4);dab(8,-9,10,5,'#8aa860',.5);
+  line([-15,-31+b,-10,-36+b,-5,-33+b,0,-39+b,5,-35+b,10,-38+b,15,-32+b],'#3f5a3a',1.2,1,.4);
+  dab(-12,-16+b,2.3,2.3,'#f0b7a8');dab(-12,-16+b,.8,.8,'#f2b54a');dab(-5,-9,2,2,'#f6ead0');dab(-5,-9,.7,.7,'#f2b54a');
+  line([2,-38+b,3,-47+b],'#3f5a3a',1.6,0,.2);blob([3,-47+b,9,-53+b,12,-47+b,7,-45+b],'#8fae5c',1.2,.3);blob([3,-47+b,-3,-52+b,-5,-46+b,0,-45+b],'#7d9a4e',1.2,.3);
+  if(o.happy){dab(3,-51+b,3.4,3.4,'#f0b7a8');dab(3,-51+b,1.3,1.3,'#f2b54a');}
+  eye(6,-20+b,2.5,bl,o.happy);eye(15,-19+b,2.2,bl,o.happy);dab(1,-14+b,2.6,1.6,'#d9805e',.55);dab(18,-14+b,2,1.4,'#d9805e',.55);line([9,-14.5+b,11,-13.2+b,13,-14.5+b],INK,1,1,.1);}
+function grub(t,o){var b=Math.sin(t*2+1)*.6,bl=((t+2.1)%4.8)<.13||o.sleep,i;
+  dab(0,2,26,5,INK,.3);
+  blob(el(-23,-9,5,3,6),'#6b4a36',1.2,.3);blob(el(-12,-2,6.5,4,6),'#6b4a36',1.3,.3);
+  blob([-22,-6,-24,-18+b,-14,-27+b,2,-27+b,12,-20,12,-4,-4,0],'#8f6446',1.9,.6);dab(-4,-7,12,5,'#b98a66',.6);line([-18,-21+b,-8,-27+b,3,-24+b],'#f1e2c2',2.2,1,.3);
+  blob([6,-24,16,-27,25,-21,33,-13,24,-6,10,-5],'#9a6c4c',1.8,.5);
+  for(i=0;i<5;i++)dab(33+Math.cos(i*1.26)*4,-13+Math.sin(i*1.26)*4,1.3,1.3,'#f4c0b6');dab(33,-13,3.2,3.2,'#eba39a');
+  line([24,-9,29,-4],INK,.8,0,.2);line([22,-8,25,-2],INK,.8,0,.2);
+  eye(19,-17,2.1,bl,o.happy);dab(15,-11,2.2,1.4,'#d9805e',.5);
+  poly([5,-23,9,-33,18,-35,25,-28,22,-23],'#8e8894',1.6,.5);line([9,-33,15,-27,25,-28],INK,1,0,.3);poly([12,-34,15,-42,18,-35],'#9fd6cc',1.2,.3);
+  c.save();c.translate(8,-8);c.rotate(o.swing||0);blob(el(6,2,8,4.5,7),'#7a5238',1.4,.3);poly([11,-1,21,1,11,3],'#f1e2c2',1,.2);poly([12,3,22,6,11,6.5],'#f1e2c2',1,.2);c.restore();}
+function twig(t,o){var lg=o.walk?Math.sin(t*12)*4:0,bl=((t+3)%4.1)<.13||o.sleep,L=[[-10,-11-lg],[-5,-5+lg],[6,6-lg],[10,11+lg]],i;
+  dab(0,2,17,4,INK,.3);
+  for(i=0;i<4;i++){line([L[i][0],-15,L[i][1],-2],INK,4.6,0,.2);line([L[i][0],-15,L[i][1],-2],'#b98238',2.6,0,.2);dab(L[i][1],-1.5,2.6,2,INK);}
+  blob(el(-18,-26,5,5,7),'#f1e2c2',1.3,.4);
+  blob([-17,-18,-17,-28,-6,-33,8,-31,14,-22,10,-13,-8,-12],'#d9a55a',1.8,.6);dab(-4,-28,8,3,'#e8bd76',.7);dab(-9,-27,1.6,1.6,'#f1e2c2');dab(-3,-29,1.6,1.6,'#f1e2c2');dab(3,-27,1.6,1.6,'#f1e2c2');dab(9,-18,5,6,'#f1e2c2',.9);
+  blob([4,-27,10,-42,16,-48,25,-44,29,-38,22,-35,14,-20],'#d9a55a',1.8,.5);
+  blob([10,-45,5,-57,9,-60,14,-48],'#b98238',1.3,.4);blob([14,-47,12,-60,17,-62,19,-49],'#d9a55a',1.3,.4);
+  line([18,-47,21,-57,27,-61],'#6e5346',2.4,0,.3);line([21,-57,18,-64],'#6e5346',2,0,.3);line([24,-59,26,-66],'#6e5346',2,0,.3);blob(el(29,-62,3.6,1.9,5),'#8fae5c',1,.3);dab(26,-67.5,1.9,1.9,'#d9623a');
+  dab(25,-38,4.6,3.4,'#f1e2c2',.95);dab(29,-39,1.4,1.4,INK);eye(19,-42,2.3,bl,o.happy);dab(16,-37,2.2,1.4,'#d9805e',.55);
+  blob([4,-28,10,-24,13,-28,8,-31],'#6f8e4c',1.1,.3);blob([8,-25,14,-21,16,-25,12,-28],'#8fae5c',1.1,.3);
+  if(o.carry){blob([-20,-36,-19,-43,12,-42,13,-35],'#8a6a50',1.5,.4);dab(12,-38.5,3.2,3.2,'#d9bf92');line([-7,-42,-7,-27],INK,1.4,0,.2);line([2,-42,2,-27],INK,1.4,0,.2);}}
+function pail(t,o){var b=Math.sin(t*2.4)*.6,fp=o.work?Math.sin(t*10)*.3:0,bl=((t+1.2)%4.6)<.13||o.sleep;
+  dab(0,2,18,4.5,INK,.3);
+  poly([-9,0,-3,-5,2,0],'#e08a3a',1.2,.3);poly([2,0,8,-5,13,0],'#e08a3a',1.2,.3);
+  blob([-12,-10,-23,-16,-21,-8,-25,-5,-12,-5],'#8fb3cf',1.3,.4);
+  blob(el(0,-15+b,14.5,13.5,9),'#e6ebe6',1.9,.6);dab(-5,-20+b,6,4,'#fbfaf2',.7);
+  c.save();c.translate(-3,-15+b);c.rotate(.3+fp);blob(el(-2,0,9,5.5,7),'#8fb3cf',1.4,.3);c.restore();
+  blob([7,-15+b,10,-9+b,7,-7+b,4,-9+b],'#4f8fa3',1,.2);
+  line([2,-36+b,-3,-42+b],'#4f8fa3',2.6,0,.3);line([4,-37+b,2,-44+b],'#7fb6c8',2.6,0,.3);line([6,-37+b,8,-43+b],'#4f8fa3',2.6,0,.3);
+  blob(el(7,-29+b,8.4,8,8),'#e6ebe6',1.7,.4);eye(9.5,-31+b,2.3,bl,o.happy);dab(5.5,-26.5+b,2.2,1.4,'#d9805e',.55);
+  blob([12,-28+b,22,o.full?-8:-15,34,-28+b],'#f0b95a',1.5,.4);if(o.full)dab(22,-21+b,6.5,3.6,'#4f8fa3',.85);
+  poly([12,-32+b,35,-29+b,34,-26+b,12,-26+b],'#e08a3a',1.4,.3);}
+function moth(t,o){var f=Math.abs(Math.sin(t*14)),wy=.4+f*.6,bl=((t+2.5)%4.3)<.13,s;
+  for(s=-1;s<=1;s+=2){c.save();c.scale(s,1);c.translate(4,-22);c.scale(1,wy);blob([0,0,8,-18,24,-16,24,-4,10,4],'#e1d5ae',1.5,.5);blob([0,4,14,5,18,16,8,17],'#bfb289',1.3,.4);line([7,-4,13,-9,13,-4,19,-10],'#f2b54a',1.8,0,.2);dab(12,10,2.4,2.4,'#6b5a8a');c.restore();}
+  blob(el(0,-9,5.5,7.5,8),'#3b2b2e',1.4,.3);dab(0,-9,3.6,5.6,'#ffd983');line([-5,-9.5,5,-9.5],INK,1.2,0,.1);
+  blob(el(0,-19,6.5,7.5,8),'#5a4b7c',1.4,.3);dab(-5,-22,4.2,4.2,'#f1e2c2');dab(5,-22,4.2,4.2,'#f1e2c2');dab(0,-24,4.2,4.2,'#f1e2c2');line([-8,-21,0,-27,8,-21],INK,1,1,.3);
+  blob(el(0,-30,6.5,6,8),'#4a3f66',1.5,.3);dab(-3,-30.5,2.4,2.4,'#ffd983');dab(3,-30.5,2.4,2.4,'#ffd983');if(!bl){dab(-3,-30.5,1,1.1,INK);dab(3,-30.5,1,1.1,INK);}
+  line([-2,-36,-6,-40,-4,-43,-9,-48],'#f2b54a',1.5,0,.2);line([2,-36,6,-40,4,-43,9,-48],'#f2b54a',1.5,0,.2);}
+function hollow(t,o){var s=Math.sin(t*.8+(o.ph||0))*1.6,p=.75+.25*Math.sin(t*2.6),E='#737a98',D='#262030',A=c.globalAlpha;c.translate(-27,-262);dab(24,262,28,6,INK,.4);
+  poly([-6,262,-8,196,1+s,174,13+s,161,18+s,146,24+s,162,34+s,160,40+s,144,43+s,166,51+s,182,51,212,45,238,51,262,41,255,33,264,23,255,13,264,4,256],D,1.5,.6,E);
+  poly([45,192,58,207+s,65,226+s,70,236+s,64,233+s,66,243+s,60,235+s,57,244+s,54,230+s,49,214,43,208],D,1.4,.5,E);
+  line([8,196,14,205,10,214,15,224],'#4d5270',1,0,.4);line([44,222,38,230,41,240],'#4d5270',1,0,.4);
+  poly([15+s,177,23+s,181,16+s,182],'#c8f2ea',0,.2);poly([30+s,181,38+s,177,36+s,182],'#c8f2ea',0,.2);
+  c.globalAlpha=A*p;blob(el(27,212,11.5,11.5,10),'#bfeee6',0,.4);c.globalAlpha=A;blob(el(27,212,6,6,8),'#17131e',1.1,.3,E);
+  c.beginPath();c.arc(27,212,12.5,0,TAU);c.lineWidth=1.3;c.strokeStyle=E;c.stroke();}
+function wright(t,o){var b=Math.sin(t*1.1),E='#737a98',D='#221c2c',p=.7+.3*Math.sin(t*2.2);
+  dab(0,3,34,7,INK,.4);
+  line([30,2,27,-96+b],INK,4.4,0,.3);line([30,2,27,-96+b],'#5d5870',2,0,.3);
+  c.beginPath();c.arc(27,-109+b,12,0,TAU);c.lineWidth=5;c.strokeStyle=INK;c.stroke();c.lineWidth=2.6;c.strokeStyle='#bfeee6';c.stroke();
+  poly([-26,2,-18,-58+b,-12,-84+b,12,-84+b,18,-58+b,28,2,18,-3,9,3,0,-3,-9,3,-18,-3],D,1.6,.6,E);
+  line([-6,-78+b,-3,-30,-5,0],'#3d3650',1.2,0,.4);line([6,-78+b,4,-30,6,0],'#3d3650',1.2,0,.4);
+  blob([-24,-70+b,-12,-88+b,12,-88+b,24,-70+b,14,-64+b,0,-68+b,-14,-64+b],'#2e2740',1.5,.5,E);
+  poly([-13,-104+b,-10,-122+b,-5,-110+b,0,-128+b,5,-110+b,10,-122+b,13,-104+b],D,1.4,.4,E);
+  blob(el(0,-98+b,13,13,9),D,1.5,.4,E);blob(el(0,-96+b,7.5,10,8),'#d9d2c2',1.3,.3);
+  c.beginPath();c.arc(0,-98+b,3.8,0,TAU);c.lineWidth=1.8;c.strokeStyle='#17131e';c.stroke();dab(0,-98+b,1.7,1.7,'#bfeee6',p);
+  line([-3,-89.5+b,3,-89.5+b],'#17131e',1,0,.1);blob(el(27,-52+b,4.2,3.6,6),D,1.2,.3,E);}
+
+/* ---------- scene engine ---------- */
+var scenes=[];
+function scene(id,amb,paint,draw,fx,vig){var cv=document.getElementById(id);if(!cv||!cv.getContext)return;var S={cv:cv,x:cv.getContext('2d'),W:cv.width,H:cv.height,bg:mk(cv.width,cv.height),lm:mk(cv.width,cv.height),amb:amb,draw:draw,fx:fx,on:true,vig:vig==null?.55:vig};
+  c=S.bg.getContext('2d');paint(S.W,S.H);scenes.push(S);}
+function frame(S,t){var i,L=S.lm.getContext('2d'),W=S.W,H=S.H,LS=[],g;c=S.x;c.setTransform(1,0,0,1,0,0);c.globalAlpha=1;c.globalCompositeOperation='source-over';
+  seed=1000+(Math.floor(t/.32)%3)*131;c.drawImage(S.bg,0,0);S.draw(t,LS,W,H);
+  var AM=typeof S.amb==='function'?S.amb(t):S.amb;g=L.createLinearGradient(0,0,0,H);g.addColorStop(0,AM[0]);g.addColorStop(.28,AM[1]);g.addColorStop(1,AM[2]);
+  L.globalCompositeOperation='source-over';L.fillStyle=g;L.fillRect(0,0,W,H);L.globalCompositeOperation='lighter';
+  for(i=0;i<LS.length;i++)light(L,LS[i][0],LS[i][1],LS[i][2],LS[i][3],LS[i][4],LS[i][5]);
+  c.globalCompositeOperation='multiply';c.drawImage(S.lm,0,0);
+  c.globalCompositeOperation='lighter';for(i=0;i<LS.length;i++)if(LS[i][5]===1)light(c,LS[i][0],LS[i][1],LS[i][2]*.5,LS[i][3],LS[i][4]*.3,1);
+  c.globalCompositeOperation='source-over';if(S.fx)S.fx(t,W,H);
+  c.globalCompositeOperation='overlay';c.globalAlpha=.3;c.drawImage(grain,0,0,W,H);c.globalAlpha=1;c.globalCompositeOperation='source-over';
+  g=c.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,W*.62);g.addColorStop(0,'rgba(34,24,44,0)');g.addColorStop(1,'rgba(34,24,44,'+S.vig+')');c.fillStyle=g;c.fillRect(0,0,W,H);}
+function fireflies(t,n){for(var i=0;i<n;i++){var fx=60+i*67+Math.sin(t*.5+i*1.7)*14,fy=120+(i*53)%170+Math.cos(t*.4+i*2)*8,fa=.25+.75*Math.abs(Math.sin(t*1.1+i));dab(fx,fy,4.5,4.5,'#ffd983',fa*.18);dab(fx,fy,1.4,1.4,'#fff0bf',fa);}}
+function smoke(x,y,t,col){for(var i=0;i<4;i++){var ph=(t*.22+i/4)%1;dab(x+Math.sin(ph*5+i)*5-ph*16,y-ph*58,5+ph*10,4+ph*8,col||'#e2d6d2',(1-ph)*.42);}}
+function fade(t,W,H){var q=t%LEN,fa=q<.25?1-q/.25:q>LEN-.3?(q-(LEN-.3))/.3:0;if(fa>0){c.fillStyle='rgba(26,20,34,'+fa.toFixed(2)+')';c.fillRect(0,0,W,H);}}
+var AMB_DUSK=['#d6cde6','#958bb6','#70678f'],AMB_GOLD=['#f6ead6','#e6cdb0','#c4a98e'],AMB_NIGHT=['#a3a4cc','#6c6da0','#4b4c78'];
+var PATHS=[[296,372,304,312,326,262,334,206,331,160],[322,268,372,290,452,296,528,276]];
+
+/* I. the Ringwright */
+scene('p1',['#9c9dc8','#6a6b9e','#484974'],function(W,H){ground(W,H,BLIGHT);},function(t,LS){var i,a,x,y,cols=['leaf','water','stone','fire','spark','wind'];
+  deadTree(70,150,1);deadTree(590,160,1.1);deadTree(250,118,.7);
+  put(hollow,222,206,.6,1,t,{ph:1});put(hollow,452,210,.66,-1,t,{ph:2});
+  for(i=0;i<6;i++){a=Math.PI*(1.08+i*.168);x=320+Math.cos(a)*170;y=196+Math.sin(a)*110+Math.sin(t*1.3+i)*3;
+    c.save();c.setLineDash([3,5]);line([360,88,x,y],'#4d5270',1.2,0,.2);c.setLineDash([]);c.translate(x,y);c.globalAlpha=.8;ring(15,15,EL[cols[i]],3.6,[],0);c.restore();LS.push([x,y,34,ELR[cols[i]],.4,1]);}
+  put(wright,320,262,1.5,1,t);put(hollow,140,292,1.15,1,t,{});put(hollow,520,296,1.05,-1,t,{ph:3});
+  LS.push([360,98,70,'150,235,225',.8,1],[320,116,40,'150,235,225',.4,1],[140,235,44,'150,235,225',.6,1],[520,243,40,'150,235,225',.6,1],[222,176,24,'150,235,225',.5,1],[452,177,26,'150,235,225',.5,1]);
+},function(t,W,H){for(var i=0;i<16;i++){var ph=(t*.08+i*.37)%1;dab((i*97)%W+Math.sin(t*.3+i)*10,H-ph*H*.9,1.4,1.4,'#cfd6ee',(1-ph)*.6);}for(i=0;i<5;i++)dab((t*8+i*150)%(W+200)-100,300+i*8,90,10,'#b9b6d6',.07);},.7);
+
+/* II. the hearth at dusk */
+scene('p2',AMB_DUSK,function(W,H){ground(W,H,DUSK,PATHS,[[520,262,91,30]]);},function(t,LS){var fl=.9+.07*Math.sin(t*11)+.04*Math.sin(t*23.7),hpl=.5+.5*Math.sin(t*1.7),bp=.5+.5*Math.sin(t*2.2);
+  hut();tree(150,104,.95,'#5f7a4e','#7f9a60');tree(252,94,.75,'#b0763f','#cf9a55');tree(505,100,.85,'#5f7a4e','#7f9a60');tree(606,132,1.05,'#6a8052','#8aa063');
+  hearth(t);tree(76,176,1.12,'#56704a','#738f58');forge(t);put(hollow,27,262,1,1,t,{});bands(226,262,t,[1,1,1,0]);put(hero,226,262,1.12,1,t,{});put(kiln,430,262,1.15,-1,t,{});tree(628,352,1.35,'#4f6945','#6c8752');
+  LS.push([557,202,150,'255,200,130',.95*fl,1],[540,262,150,'255,186,110',.6*fl,.42],[425,234,50,'255,176,96',.75*fl,1],[510,256,24,'255,190,110',.6,1],
+    [257,218,74,'255,220,160',.9,1],[230,264,104,'255,210,145',.7+.12*bp,.44],[331,112,62,'255,224,165',.55+.25*hpl,1],[331,156,74,'255,214,150',.4,.4],[428,99,24,'255,214,150',.8,1],[27,212,40,'150,235,225',.6,1]);
+},function(t){var i,ph;smoke(402,158,t);for(i=0;i<7;i++){ph=(t*.45+i*.37)%1;dab(226+Math.cos(i*2.1)*(26+i*3),260+Math.sin(i*2.1)*9-ph*30,1.5,1.5,i%2?'#ffe09a':'#f6a25e',(1-ph)*.9);}
+  for(i=0;i<5;i++){ph=(t*.6+i*.23)%1;dab(558+Math.sin(i*3+ph*4)*8,186-ph*46,1.3,1.3,'#ffcf8a',(1-ph)*.9);}fireflies(t,9);});
+
+/* III. making a friend */
+scene('p3',AMB_GOLD,function(W,H){ground(W,H,GOLD);},function(t,LS){var q=t%LEN,x=kf(q,[[0,560],[1.6,470],[2.3,486],[3.8,400],[4.4,400],[5.6,326],[7.1,326],[8,560]]),y=268,moving=q<3.8||(q>4.4&&q<5.6)||q>7.1,joy=q>=5.6&&q<=7.1,p=clamp((q-.4)/5.2,0,1),fa=q>7.1?clamp(1-(q-7.1)*3,0,1):1;
+  tree(90,112,.9,'#6a8052','#8aa063');tree(206,96,.7,'#b0763f','#cf9a55');tree(430,98,.8,'#6a8052','#8aa063');tree(606,150,1.1,'#5f7a4e','#7f9a60');
+  put(moss,150,196,.8,1,t,{ph:1,hop:hp(t,.6,0,3)});put(pail,560,188,.7,-1,t,{});
+  c.save();c.translate(x,y+1);c.globalAlpha=fa*.5;ring(40,14,'#f6ead0',2.4,[3,6],0);c.globalAlpha=fa;c.beginPath();c.ellipse(0,0,40,14,0,-TAU/4,-TAU/4+p*TAU);c.lineCap='round';c.strokeStyle=INK;c.lineWidth=6.5;c.stroke();c.strokeStyle=p>=1?'#ffd983':'#f2b54a';c.lineWidth=4;c.stroke();c.restore();
+  put(hero,250,268,1.12,1,t,{noLantern:1,berry:1,sy:.88});
+  put(twig,x+(!moving&&!joy?Math.sin(q*18)*1:0),y,1.25,q<7.1?-1:1,t,{walk:moving,happy:joy,hop:moving?hp(q,2,0,5):joy?hp(q-5.6,1.5,0,12):0});
+  tree(34,346,1.3,'#56704a','#738f58');tree(628,352,1.35,'#4f6945','#6c8752');
+  LS.push([500,96,220,'255,214,150',.5,1],[262,250,90,'255,226,170',.5,.6]);if(joy)LS.push([x,y-30,90,'255,214,150',.5,1]);
+},function(t){var q=t%LEN,i,x=326;if(q>=5.6&&q<=7.1)for(i=0;i<3;i++){var s=((q-5.6)/1.5+i/3)%1;heart(x-34+i*16,186-s*30,5,1-s);}
+  for(i=0;i<18;i++)dab((i*71+t*14)%640,110+(i*47)%230+Math.sin(t+i)*6,1.3,1.3,'#fff3cf',.7);});
+
+/* IV. the hearth at work */
+scene('p4',AMB_DUSK,function(W,H){ground(W,H,DUSK,PATHS.concat([[20,330,160,326,300,334,460,328,620,334]]),[[520,262,91,30]]);},function(t,LS){var fl=.9+.07*Math.sin(t*11),q=t%LEN,u=q/LEN,east=u<.5,tx=lerp(70,570,tri(u)),sw=-1.1+Math.abs(Math.sin(t*TAU))*1.4,mh=38+Math.sin(t*3)*3;
+  hut();tree(170,100,.8,'#5f7a4e','#7f9a60');tree(505,100,.85,'#5f7a4e','#7f9a60');tree(606,132,1.05,'#6a8052','#8aa063');tree(30,150,1,'#56704a','#738f58');
+  quarry(86,186);put(grub,142,194,.95,-1,t,{swing:sw});hearth(t);dynamo(238,196,t);put(moth,270,196,.95,1,t,{hop:mh});
+  garden(128,262);put(pail,208,252,1,-1,t,{work:1,full:1});put(moss,168,300,1,-1,t,{happy:1,hop:hp(t,.75,0,4)});
+  lamp(384,236);forge(t);put(hero,300,262,1,1,t,{});put(kiln,430,262,1.15,-1,t,{});lamp(262,318);
+  put(twig,tx,334,1,east?1:-1,t,{walk:1,carry:east,hop:hp(t,2,0,2)});tree(628,356,1.3,'#4f6945','#6c8752');
+  LS.push([557,202,150,'255,200,130',.95*fl,1],[540,262,150,'255,186,110',.6*fl,.42],[425,234,50,'255,176,96',.75*fl,1],[327,222,64,'255,220,160',.8,1],[331,112,62,'255,224,165',.7,1],
+    [428,99,24,'255,214,150',.8,1],[384,202,60,'255,214,150',.8,1],[262,284,64,'255,214,150',.8,1],[238,133,46,'255,236,170',.7,1],[268,196-mh-8,34,'255,226,140',.7,1]);
+},function(t){var i,s;smoke(402,158,t);for(i=0;i<6;i++){s=(t*1.5+i/6)%1;dab(lerp(176,134,s),lerp(226,256,s)-Math.sin(s*Math.PI)*16,2.2,2.2,'#bfe3ee',.95);}
+  s=(t*2-.5)%1;if(s<.6&&s>0){dab(112-s*22,170-Math.sin(s*5)*16,2.4,2.4,'#b0aab8');dab(118-s*10,166-Math.sin(s*5)*22,1.8,1.8,'#d9d2c2');}
+  fireflies(t,7);});
+
+/* VI. growing the hearth */
+scene('p6',AMB_DUSK,function(W,H){ground(W,H,DUSK,[[296,372,304,312,326,262,334,206,331,160]],[[410,276,104,32]]);},function(t,LS){var q=t%LEN,T0=2,T1=6,bx=410,by=284,bp=clamp((q-T0)/(T1-T0),0,1),done=q>=T1,gx=kf(q,[[0,300],[1.5,410]]),gy=kf(q,[[0,236],[1.5,284]]),amp=done?9:4;
+  tree(150,104,.95,'#5f7a4e','#7f9a60');tree(252,94,.75,'#b0763f','#cf9a55');tree(520,102,.85,'#5f7a4e','#7f9a60');tree(606,150,1.05,'#6a8052','#8aa063');hearth(t);tree(76,186,1.12,'#56704a','#738f58');
+  put(moss,300,300-0,.86,1,t,{happy:done||q>T0,hop:hp(t,1.2,2,q>T0?amp:2)});
+  if(q<T0){c.save();c.globalAlpha=.5+.2*Math.sin(t*8);c.setLineDash([7,6]);c.lineDashOffset=-t*20;poly([gx-46,gy,gx-44,gy-40,gx-54,gy-37,gx-40,gy-62,gx,gy-70,gx+40,gy-62,gx+54,gy-37,gx+44,gy-40,gx+46,gy],'rgba(255,217,131,.18)',2.4,.3,'#ffd983');c.setLineDash([]);c.restore();}
+  else{c.save();c.beginPath();c.rect(bx-70,by-74+78*(1-bp),140,78*bp+8);c.clip();mill(bx,by,done,t);c.restore();}
+  put(grub,506,300,.86,-1,t,{swing:q>T0&&!done?-1.1+Math.abs(Math.sin(t*TAU*1.4))*1.4:0,happy:done,hop:done?hp(t,1.3,0,amp):0});
+  put(twig,kf(q,[[0,590],[T0,590],[3.2,470]]),322,1,-1,t,{walk:q>T0&&q<3.2,carry:q<3.2,happy:done,hop:q>3.2?hp(t,1.4,1,amp):0});
+  put(hero,214,300,1.12,1,t,{});lamp(560,300);tree(628,356,1.3,'#4f6945','#6c8752');
+  LS.push([245,256,74,'255,220,160',.9,1],[331,112,62,'255,224,165',.7,1],[560,266,64,'255,214,150',.8,1]);if(q>=T0)LS.push([bx,by-30,150,'255,214,150',done?.7:.35+.2*Math.sin(t*20),1]);
+},function(t,W,H){var q=t%LEN,i,s;if(q>=2&&q<6)for(i=0;i<6;i++){s=(t*1.3+i/6)%1;dab(364+i*18,284-s*18,3+s*4,2.4+s*3,'#e2d6c2',(1-s)*.6);}
+  if(q>=6)for(i=0;i<6;i++){s=Math.sin(t*9+i*1.9);if(s>0)spark4(350+(i*53)%130,206+(i*37)%70,2+s*4);}
+  if(q>=2&&q<2.4){c.save();c.translate(410,286);c.globalAlpha=1-(q-2)/.4;ring(40+(q-2)*220,(40+(q-2)*220)*.3,'#ffd983',3,[],0);c.restore();}fireflies(t,6);fade(t,W,H);});
+
+/* VIII. into the blight */
+var HK=[[0,210,280],[1.9,210,280],[2.25,392,276],[8,392,276]],
+ HA=[[0,470,276],[1.9,318,278]],HB=[[0,650,250],[2.8,520,254],[3.5,590,246],[8,590,246]],HC=[[0,300,140],[2.8,330,206],[3.5,296,170],[8,296,170]],DTH=[2.2,5.5,5.0];
+scene('p8',AMB_NIGHT,function(W,H){ground(W,H,BLIGHT);},function(t,LS){var q=t%LEN,hx=kf(q,HK,1),hy=kf(q,HK,2),i,k=[0,0,0,0],u,E,pulse=q>6.2&&q<7.4?Math.sin((q-6.2)/1.2*Math.PI):0;
+  for(i=0;i<4;i++){u=clamp((q-.3-i*.32)/.45,0,1);k[i]=u<=0?0:ease(u)*(1+.45*Math.sin(u*Math.PI))+pulse*.25;}
+  deadTree(60,160,1);deadTree(596,170,1.1);deadTree(214,120,.7);deadTree(470,116,.6);
+  c.save();c.globalAlpha=.7;line([90,300,130,312,150,340],'#bfeee6',1.4,0,.5);line([470,330,520,318,560,336],'#bfeee6',1.4,0,.5);line([360,160,392,150,410,168],'#bfeee6',1.2,0,.5);c.restore();
+  E=[[kf(q,HC,1),kf(q,HC,2),.8,2],[kf(q,HA,1),kf(q,HA,2),1,0],[kf(q,HB,1),kf(q,HB,2),.95,1]];
+  for(i=0;i<3;i++){var e=E[i],a=q>=DTH[e[3]]?clamp(1-(q-DTH[e[3]])/.5,0,1):1;if(a>0){put(hollow,e[0],e[1],e[2],e[0]>hx?-1:1,t,{a:a,ph:i*2});LS.push([e[0],e[1]-50*e[2],40,'150,235,225',.6*a,1]);}
+    u=(q-DTH[e[3]])/2;if(u>0&&u<1)LS.push([e[0],e[1]-40-u*70,50,'255,220,150',.5*(1-u),1]);}
+  bands(hx,hy,t,k);
+  var cast=q>=1.9&&q<2.7?[twig,1.7,EL.wind]:q>=2.8&&q<3.9?[pail,2,EL.water]:q>=4.3&&q<5.9?[kiln,1.5,EL.fire]:null;
+  if(cast){var c0=cast[0]===twig?1.9:cast[0]===pail?2.8:4.3,c1=cast[0]===twig?2.7:cast[0]===pail?3.9:5.9,al=Math.sin(clamp((q-c0)/(c1-c0),0,1)*Math.PI);
+    dab(hx-6,hy-56,70,56,cast[2],.22*al);put(cast[0],hx-(cast[0]===kiln?4:10),hy-34,cast[1],cast[0]===kiln?-1:1,t,{a:.36*al,happy:1});}
+  if(q>1.9&&q<2.5){c.save();c.globalAlpha=clamp(1-(q-2.25)/.25,0,1);for(i=0;i<4;i++)line([214-i*6,262+i*7,hx-14,hy-18+i*7],i%2?'#f6ead0':EL.wind,2.2,0,1);c.restore();}
+  if(q>2.8&&q<3.6){u=(q-2.8)/.8;c.save();c.translate(hx,hy);c.globalAlpha=1-u;ring(30+u*200,(30+u*200)*.34,'#9fd0dc',7*(1-u)+2,[],0);ring(20+u*170,(20+u*170)*.34,'#f6ead0',2,[4,8],t*30);c.restore();LS.push([hx,hy,260,ELR.water,.5*(1-u),.5]);}
+  if(q>4.3&&q<5.8){u=(q-4.3)/1.5;var an=lerp(-2.5,.25,u);for(i=0;i<9;i++){var d=30+i*17+Math.sin(t*20+i)*4,aa=an-i*.045;flame(hx+Math.cos(aa)*d,hy-14+Math.sin(aa)*d*.7+10,7+i*1.1,(20+i*3)*(1+.2*Math.sin(t*17+i)),i%3?'#f09a44':'#e8743a',1.1);}
+    for(i=0;i<5;i++){d=40+i*26;flame(hx+Math.cos(an)*d,hy-14+Math.sin(an)*d*.7+8,4,14,'#ffe2a0',0);}LS.push([hx+Math.cos(an)*90,hy-14+Math.sin(an)*64,190,'255,170,90',.95,1]);}
+  put(hero,hx,hy,1.12,1,t,{});
+  LS.push([hx+31,hy-44,80,'255,220,160',.95,1],[hx+4,hy+2,70+90*Math.max(k[0],k[2]),'255,210,145',.35+.4*Math.max(k[0],k[3]),.44]);
+  for(i=0;i<4;i++){u=(q-.3-i*.32)/.5;if(u>0&&u<1)LS.push([hx,hy-10,210,'255,214,150',.5*(1-u),1]);}
+},function(t,W,H){var q=t%LEN,i,u,E=[[318,278,0],[590,246,1],[296,170,2]];
+  for(i=0;i<3;i++){u=(q-DTH[E[i][2]])/2;if(u>0&&u<1){var wx=E[i][0]+Math.sin(u*9)*7,wy=E[i][1]-40-u*70;dab(wx,wy,7,7,'#ffd983',.25*(1-u));dab(wx,wy,2.6,2.6,'#fff0bf',1-u*.6);}
+    u=(q-DTH[E[i][2]])/.22;if(u>0&&u<1)for(var k=0;k<6;k++){var a=k*TAU/6;line([E[i][0]+Math.cos(a)*(8+u*10),E[i][1]-48+Math.sin(a)*(8+u*10),E[i][0]+Math.cos(a)*(16+u*20),E[i][1]-48+Math.sin(a)*(16+u*20)],'#fff0bf',2,0,.5);}}
+  var hx=kf(q,HK,1),hy=kf(q,HK,2);for(i=0;i<8;i++){u=(t*.5+i*.37)%1;dab(hx+Math.cos(i*2.1)*(26+i*4),hy-2+Math.sin(i*2.1)*10-u*36,1.6,1.6,i%2?'#ffe09a':'#f6a25e',(1-u)*.9);}
+  for(i=0;i<12;i++){u=(t*.08+i*.37)%1;dab((i*97)%W,H-u*H*.9,1.3,1.3,'#cfd6ee',(1-u)*.5);}fade(t,W,H);},.7);
+
+/* V. the six keepers */
+function keeper(id,fn,s,dir,opt){scene(id,AMB_DUSK,function(W,H){var g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#4a4470');g.addColorStop(.5,'#8d6f92');g.addColorStop(.62,'#b98d86');c.fillStyle=g;c.fillRect(0,0,W,H);
+    seed=id.length*7+3;blob([-20,H+20,-20,H*.6,W*.3,H*.56,W*.7,H*.6,W+20,H*.57,W+20,H+20],'#869764',0,1);for(var i=0;i<40;i++)dab(R()*W,H*.62+R()*H*.4,6+R()*18,2+R()*5,['#a3ad78','#6c7d54','#87955f','#7f9468'][i%4],.25,(R()-.5)*.5);
+    for(i=0;i<14;i++){var px=R()*W,py=H*.66+R()*H*.32;line([px-3,py-5,px,py,px+3,py-6],'#4c5a40',1.1,0,.6);}
+  },function(t,LS,W,H){var o=opt(t%LEN,t);put(fn,W/2+(o.dx||0),H*.86,s,dir,t,o);LS.push([W/2,H*.5,W*.55,'255,216,150',.85,1],[W/2,H*.86,W*.4,'255,210,145',.5,.4]);if(o.L)LS.push(o.L);},function(t,W,H){var o=opt(t%LEN,t);if(o.fx)o.fx(W,H);},.45);}
+keeper('k1',moss,2.5,1,function(q,t){var h=q>4&&q<6.5;return {happy:h,hop:h?hp(q-4,1.2,0,14):0,dx:6};});
+keeper('k2',pail,2.4,1,function(q,t){var w=q>2&&q<5;return {work:w,full:q<5,dx:-22,fx:w?function(W,H){for(var i=0;i<7;i++){var u=(t*1.6+i/7)%1;dab(W/2+60+u*40,H*.86-66+u*u*70,3.4-u*1.2,3.4-u*1.2,'#bfe3ee',.95);}}:null};});
+keeper('k3',grub,2.4,1,function(q,t){var w=q>1&&q<4;return {swing:w?-1.1+Math.abs(Math.sin(t*TAU))*1.4:Math.sin(t*1.5)*.1,dx:-12,fx:w?function(W,H){var u=(t*2-.5)%1;if(u>0&&u<.6){dab(W/2+70+u*36,H*.86-20-Math.sin(u*5)*26,3.4,3.4,'#b0aab8');dab(W/2+64+u*20,H*.86-26-Math.sin(u*5)*38,2.6,2.6,'#d9d2c2');}}:null};});
+keeper('k4',kiln,1.75,-1,function(q,t){return {dx:-6,L:[150-6+10,220*.86-36,60,'255,176,96',.8,1],fx:function(W,H){smoke(W/2+34,H*.86-150,t);}};});
+keeper('k5',moth,2.4,1,function(q,t){var h=46+Math.sin(t*3)*6;return {hop:h,L:[150,220*.86-h-22,60,'255,226,140',.8,1],fx:Math.floor(t*9)%4<2?function(W,H){line([W/2+20,H*.86-h-112,W/2+34,H*.86-h-124,W/2+30,H*.86-h-110,W/2+46,H*.86-h-120],'#ffe9a0',2,0,1.5);line([W/2-20,H*.86-h-112,W/2-34,H*.86-h-124,W/2-30,H*.86-h-110,W/2-46,H*.86-h-120],'#ffe9a0',2,0,1.5);}:null};});
+keeper('k6',twig,2,1,function(q,t){var j2=q>2&&q<3.6;return {hop:j2?hp(q-2,1.25,0,14):0,happy:q>5&&q<6.6,dx:-10};});
+
+/* ---------- extra props and helpers ---------- */
+function mixc(a,b,u){var r='#',i,x,y;for(i=1;i<7;i+=2){x=parseInt(a.substr(i,2),16);y=parseInt(b.substr(i,2),16);r+=('0'+Math.round(x+(y-x)*u).toString(16)).slice(-2);}return r;}
+function amb3(A,B,u){return [mixc(A[0],B[0],u),mixc(A[1],B[1],u),mixc(A[2],B[2],u)];}
+var AMB_DAY=['#fff6e6','#f4e6cf','#dccab0'];
+function chestP(x,y){dab(x+3,y+2,22,5,INK,.3);poly([x-18,y,x-18,y-16,x+18,y-16,x+18,y],'#8a6a50',1.6,.5);blob([x-19,y-15,x-17,y-25,x,y-28,x+17,y-25,x+19,y-15],'#a57d58',1.6,.5);line([x-18,y-15,x+18,y-15],INK,1.4,0,.3);poly([x-3,y-18,x+3,y-18,x+3,y-11,x-3,y-11],'#f2b54a',1.1,.3);}
+function nest(x,y){blob(el(x,y,25,9,10),'#a8843e',1.5,.8);blob(el(x,y-1,18,5.5,9),'#c9a85c',1.1,.6);line([x-20,y+2,x-10,y+6,x,y+5,x+12,y+7,x+21,y+2],'#7a5e2a',1,1,.5);}
+function trough(x,y){dab(x+3,y+2,27,5,INK,.3);poly([x-24,y,x-22,y-11,x+22,y-11,x+24,y],'#8a6a50',1.6,.5);for(var i=0;i<6;i++)dab(x-16+i*6.5,y-11-(i%2)*1.5,3.6,3.2,i%3?'#d9623a':'#e08a3a');line([x-22,y-11,x+22,y-11],INK,1.2,0,.3);}
+function zz(x,y,t,ph){for(var i=0;i<2;i++){var s=(t*.5+i/2+ph)%1;c.save();c.globalAlpha=1-s;c.fillStyle='#f6ead0';c.font='italic '+(12+s*7).toFixed(1)+'px "IM Fell English",Georgia,serif';c.fillText('z',x+s*10,y-s*22);c.restore();}}
+
+/* VI. while you are away: a day and a night at the hearth */
+var aw1=document.getElementById('aw1'),aw2=document.getElementById('aw2'),aw3=document.getElementById('aw3');
+scene('p5',function(t){var q=t%LEN;return q<2.6?AMB_DAY:q<4.4?amb3(AMB_DAY,AMB_DUSK,(q-2.6)/1.8):q<5.6?amb3(AMB_DUSK,AMB_NIGHT,(q-4.4)/1.2):AMB_NIGHT;},
+function(W,H){ground(W,H,DUSK,PATHS.concat([[20,330,160,326,300,334,460,328,620,334]]),[[520,262,91,30]]);},
+function(t,LS){var q=t%LEN,day=q<3,night=q>=5.7,fl=.9+.07*Math.sin(t*11),lit=clamp((q-3.3)/1.3,0,1),sw=-1.1+Math.abs(Math.sin(t*TAU))*1.4,mh=38+Math.sin(t*3)*3,
+    hxp=kf(q,[[0,-70],[5.9,-70],[6.6,36],[6.9,32],[7.4,-70]]),ward=hxp>-40?1+.6*Math.abs(Math.sin(t*14)):1,
+    gx=kf(q,[[0,142],[4.4,142],[5.2,98]]),gy=kf(q,[[0,194],[4.4,194],[5.2,338]]),
+    ox=kf(q,[[0,270],[3.3,270],[3.9,384],[4.5,262],[5.1,104],[5.9,262],[6.6,104],[7.5,270]]),oy=kf(q,[[0,196],[3.3,196],[3.9,246],[4.5,326],[5.1,306],[5.9,326],[6.6,306],[7.5,196]]),
+    px=kf(q,[[0,208],[3,208],[3.8,354],[5,354],[5.7,208]]),py=kf(q,[[0,252],[3,252],[3.8,300],[5,300],[5.7,252]]),
+    mx=kf(q,[[0,168],[3,168],[3.6,286],[5,286],[5.7,44]]),my=kf(q,[[0,300],[3,300],[3.6,300],[5,300],[5.7,326]]),
+    TK=[[0,196],[2,446],[3,300],[3.8,322],[5,322],[5.7,168]],tx=kf(q,TK,1),ty=kf(q,[[0,326],[2,330],[3,330],[3.8,328],[5,328],[5.7,342]]),tdir=kf(q+.05,TK,1)>=tx?1:-1,eat=q>3.8&&q<5;
+  hut();tree(170,100,.8,'#5f7a4e','#7f9a60');tree(505,100,.85,'#5f7a4e','#7f9a60');tree(606,132,1.05,'#6a8052','#8aa063');tree(30,150,1,'#56704a','#738f58');
+  quarry(86,186);if(q<5.2)put(grub,gx,gy,.95,-1,t,{swing:q<4.4?sw:0,hop:q>=4.4?hp(t,2,0,2):0});
+  hearth(t);dynamo(238,196,t);garden(128,262);nest(44,332);nest(98,342);lamp(384,236);
+  if(hxp>-60)put(hollow,hxp,264,1,1,t,{});
+  put(pail,px,py,1,q>3&&q<3.8?1:-1,t,{work:day,full:day,sleep:night,hop:eat?hp(t,1.5,1,3):0});
+  trough(320,306);forge(t);put(kiln,430,262,1.15,-1,t,{});
+  put(moss,mx,my,1,q>5?-1:q>3?1:-1,t,{happy:day||eat,sleep:night,hop:night?0:hp(t,day?.75:1.5,0,day?4:3)});
+  lamp(262,318);lamp(104,300);chestP(486,322);
+  if(q>=5.2)put(grub,98,338,.95,-1,t,{sleep:1});
+  put(twig,tx,ty,1,tdir,t,{walk:!eat&&!night,carry:q<2,sleep:night,hop:eat?hp(t,1.5,0,3):0});
+  put(moth,ox,oy,.95,1,t,{hop:mh});
+  LS.push([557,202,150,'255,200,130',.95*fl,1],[540,262,150,'255,186,110',.6*fl,.42],[425,234,50,'255,176,96',.75*fl,1],[331,112,62,'255,224,165',.7,1],[428,99,24,'255,214,150',.8*lit,1],[ox,oy-mh-8,36,'255,226,140',.75,1]);
+  if(lit>0)LS.push([384,202,70,'255,214,150',.85*lit*ward,1],[262,284,70,'255,214,150',.85*lit*ward,1],[104,266,78,'255,214,150',.9*lit*ward,1],[320,300,230,'255,206,140',.22*lit*ward,.5]);
+  if(hxp>-60)LS.push([hxp,214,40,'150,235,225',.6,1]);
+},function(t,W,H){var q=t%LEN,i,s;smoke(402,158,t);
+  if(q<3){for(i=0;i<6;i++){s=(t*1.5+i/6)%1;dab(lerp(178,134,s),lerp(226,256,s)-Math.sin(s*Math.PI)*16,2.2,2.2,'#bfe3ee',.95);}
+    s=(t*2-.5)%1;if(s<.6&&s>0){dab(112-s*22,170-Math.sin(s*5)*16,2.4,2.4,'#b0aab8');dab(118-s*10,166-Math.sin(s*5)*22,1.8,1.8,'#d9d2c2');}}
+  if(q>=5.7){zz(58,296,t,0);zz(112,308,t,.3);zz(222,214,t,.6);zz(186,286,t,.15);for(i=0;i<Math.min(3,Math.floor((q-5.7)/.6)+1);i++)dab(500+i*8,253-(i%2)*3,4.5,2.4,'#f6b04a');}
+  if(q>3.6)fireflies(t,7);
+  var b=124+Math.floor(Math.min(q,3)*4),g=12+(q>5.7?Math.min(3,Math.floor((q-5.7)/.6)+1):0),w=q<2.6?'Day':q<5?'Dusk':'Night';
+  if(aw1&&aw1.textContent!=b)aw1.textContent=b;if(aw2&&aw2.textContent!=g)aw2.textContent=g;if(aw3&&aw3.textContent!=w)aw3.textContent=w;fade(t,W,H);});
+
+/* X. the road to the Ringwright */
+var MP=[[64,304],[150,236],[246,292],[336,214],[430,276],[508,182],[566,112],[606,62]],MC=['wind','leaf','water','stone','fire','spark'];
+function mapPos(u){var n=MP.length-1,f=clamp(u,0,.9999)*n,i=Math.floor(f),k=f-i;return [lerp(MP[i][0],MP[i+1][0],k),lerp(MP[i][1],MP[i+1][1],k)];}
+scene('p9',['#fff8ea','#f4e8d0','#dccdb0'],function(W,H){var i,x,y,p=[];c.fillStyle='#e6d5ae';c.fillRect(0,0,W,H);seed=5;
+  for(i=0;i<70;i++)dab(R()*W,R()*H,10+R()*34,6+R()*16,i%2?'#d8c394':'#efe2c0',.35,R());
+  for(i=0;i<8;i++){x=R()*W;y=40+R()*280;line([x-60,y+R()*14,x-20,y-8,x+24,y+6,x+64,y-4],'#b7a070',1,1,2);}
+  blob([-20,380,-20,330,90,344,210,330,330,350,470,336,660,350,660,380],'#b9d0cc',1.3,2);line([40,350,70,346,100,352],'#7fa5a0',1,1,1);line([300,356,330,351,362,357],'#7fa5a0',1,1,1);
+  MP.forEach(function(q){p.push(q[0],q[1]);});c.setLineDash([6,7]);line(p,INK,2,1,.5);c.setLineDash([]);
+  x=MP[0][0];y=MP[0][1];blob([x-9,y+8,x-10,y-10,x-4,y-22,x+4,y-22,x+10,y-10,x+9,y+8],'#958f9e',1.6,.5);poly([x+14,y+8,x+15,y-4,x+31,y-4,x+32,y+8],'#cdb98f',1.3,.4);blob([x+11,y-3,x+23,y-14,x+35,y-3],'#8a5648',1.3,.4);
+  x=MP[1][0];y=MP[1][1];for(i=0;i<3;i++)line([x-26,y-6+i*8,x-6,y-12+i*8,x+10,y-4+i*8,x+26,y-10+i*8],'#7fa89a',2,1,.6);poly([x+18,y+14,x+19,y-2,x+23,y-2,x+24,y+14],'#6e5346',1.1,.3);blob([x+12,y-2,x+24,y-16,x+34,y-6,x+24,y+1],'#a9c7b8',1.3,.6);
+  x=MP[2][0];y=MP[2][1];for(i=0;i<3;i++){var tx2=x-20+i*20,ty2=y+8-(i%2)*8;poly([tx2-2,ty2+10,tx2-1.5,ty2,tx2+1.5,ty2,tx2+2,ty2+10],'#6e5346',1,.3);blob(el(tx2,ty2-8,10,10,8),i%2?'#8fae5c':'#7d9a4e',1.4,.8);}
+  x=MP[3][0];y=MP[3][1];blob(el(x,y+4,30,12,10),'#8fc0cf',1.5,1);line([x-16,y+2,x-8,y-1,x,y+2],'#4f8fa3',1.2,1,.4);line([x+2,y+8,x+10,y+5,x+18,y+8],'#4f8fa3',1.2,1,.4);line([x-24,y-6,x-24,y-18],'#55653f',1.4,0,.4);line([x+26,y-4,x+27,y-17],'#55653f',1.4,0,.4);
+  x=MP[4][0];y=MP[4][1];poly([x-34,y+12,x-16,y-18,x-4,y+12],'#9a8f80',1.6,.6);poly([x-12,y+12,x+8,y-28,x+30,y+12],'#aaa092',1.6,.6);line([x+8,y-28,x+4,y-12,x+12,y-4],INK,1,0,.4);
+  x=MP[5][0];y=MP[5][1];poly([x-30,y+12,x-10,y-18,x+10,y-18,x+30,y+12],'#8f5a48',1.6,.6);dab(x,y-18,10,3.5,'#f09a44');line([x-2,y-24,x-6,y-32,x-1,y-40],'#8a8492',1.4,1,.6);line([x+5,y-24,x+9,y-32,x+5,y-38],'#8a8492',1.2,1,.6);
+  x=MP[6][0];y=MP[6][1];blob([x-28,y-2,x-22,y-16,x-6,y-22,x+10,y-18,x+26,y-12,x+24,y,x-10,y+2],'#9c98ac',1.5,.8);line([x-2,y+2,x-8,y+14,x,y+12,x-6,y+26],'#e8c14a',2.4,0,.4);
+  x=MP[7][0];y=MP[7][1];poly([x-14,y+18,x-9,y-12,x-4,y-4,x,y-30,x+4,y-4,x+9,y-12,x+14,y+18],'#262030',1.6,.5,'#737a98');
+  c.fillStyle=INK;c.font='italic 17px "IM Fell English",Georgia,serif';for(i=1;i<7;i++)c.fillText(String(i),MP[i][0]-44,MP[i][1]+(i%2?-18:30));
+},function(t,LS){var u=(t%16)/16,v=Math.min(1,u*1.1),m=mapPos(v),i,got,x,y,b=Math.sin(t*3)*1.5;
+  for(i=1;i<7;i++){got=v*7>i+.05;x=MP[i][0]+(i%2?26:-30);y=MP[i][1]-30;c.save();c.translate(x,y+Math.sin(t*1.4+i)*1.5);if(!got)c.globalAlpha=.55;ring(9,9,got?EL[MC[i-1]]:'#9aa3b4',3.2,[],0);c.restore();if(got)LS.push([x,y,26,ELR[MC[i-1]],.5,1]);}
+  x=MP[7][0];y=MP[7][1];c.save();c.translate(x,y-40);ring(8,8,v>=1?'#ffd983':'#bfeee6',2.6,[],0);c.restore();LS.push([x,y-40,34,v>=1?'255,214,150':'150,235,225',.6+.2*Math.sin(t*2.4),1]);
+  dab(m[0],m[1]+7,9,3,INK,.3);line([m[0],m[1]+6,m[0],m[1]-10+b],INK,2.6,0,.2);poly([m[0]-5,m[1]-22+b,m[0]+5,m[1]-22+b,m[0]+5.5,m[1]-10+b,m[0]-5.5,m[1]-10+b],'#ffd983',1.4,.3);poly([m[0]-6.5,m[1]-25+b,m[0]+6.5,m[1]-25+b,m[0]+5,m[1]-22+b,m[0]-5,m[1]-22+b],'#4a3836',1.1,.3);
+  LS.push([m[0],m[1]-14,60,'255,214,150',.75,1],[MP[0][0]+6,MP[0][1]-6,44,'255,214,150',.55,1]);
+},null,.38);
+
+/* ---------- loop ---------- */
+var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches,ST={p5:1.2,p9:9,p1:1,p2:1,p3:6.2,p4:1.2,p6:6.6,p8:5,k1:5,k2:3,k3:2.3,k4:1,k5:1.1,k6:5.5};
+scenes.forEach(function(S){frame(S,ST[S.cv.id]||1);});
+window.__hw=function(id,t){scenes.forEach(function(S){if(S.cv.id===id)frame(S,t);});};
+if(!still&&window.requestAnimationFrame){
+  if('IntersectionObserver' in window){scenes.forEach(function(S){S.on=false;});var io=new IntersectionObserver(function(es){es.forEach(function(e){scenes.forEach(function(S){if(S.cv===e.target)S.on=e.isIntersecting;});});},{rootMargin:'120px'});scenes.forEach(function(S){io.observe(S.cv);});}
+  (function loop(ms){var t=(ms||0)/1000;for(var i=0;i<scenes.length;i++)if(scenes[i].on)frame(scenes[i],t);requestAnimationFrame(loop);})(0);}
+})();
+</script>
+</body>
+</html>

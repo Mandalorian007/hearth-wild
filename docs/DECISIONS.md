@@ -1,0 +1,16 @@
+# Decisions
+
+ADR-lite. Newest at the bottom. A decision that contradicts the pitch must say why.
+
+| ID | Date | Decision | Why |
+|---|---|---|---|
+| D-001 | 2026-12-12 | The pitch artifact is canonical. It is stored verbatim (`design/pitch-demo.html`) and transcribed (`design/pitch.md`). | User: it "communicates the core primitives and design… the framing, style, lore, design and core tactics". |
+| D-002 | 2026-12-12 | Stack and repo shape mirror last-rune: one package, `games/hearthwild/{rules,content,game,art,scenes,ui,audio}`, ThunderClap engine from npm (`^2.2.1`), pnpm, TS strict, Vite, Vitest, Playwright, Biome, boundary check. | User direction: take architecture guidance from last-rune and use the ThunderClap engine. npm (not a local link) so CI and Pages build anywhere. |
+| D-003 | 2026-12-12 | Rendering: the artifact's Canvas2D painters are ported and **baked at boot into sprite atlases** (3 "boil" variants each), drawn as engine sprites y-sorted on a painted backdrop, then a **light-map pass** (ambient gradient + warm/cold radial lights, multiplied over the scene) with emissive glows through the engine's bloom, grain and vignette. | Keeps the exact picture-book look and the warm/cold light rule while running on the engine's batched WebGPU path at 60 fps. |
+| D-004 | 2026-12-12 | All art and audio procedural; no asset files. Fonts: bundled OFL files or fallback stacks, never fetched from a third party at runtime. | The artifact is already procedural; public static site with no external calls. |
+| D-005 | 2026-12-12 | v1 targets desktop: keyboard + mouse and gamepad. Touch/phone layout is parked. | Action combat needs real controls; scope for a polished first build. |
+| D-006 | 2026-12-12 | No live base-defence combat in v1. Night Hollows "test the light" as a visible/reportable sim outcome with small stakes. | Pitch: keepers never fight; "a Hollow tested the lamps and turned back". Keeps home calm (pillar 3). |
+| D-007 | 2026-12-12 | Nobody dies. Wardens' rings break and they kneel; Hollows are "broken" and release light; the traveller's lantern gutters and they wake at the hearth. | Picture-book tone; the pitch's theme is mending. |
+| D-008 | 2026-12-12 | Two endings chosen in play: mend the Ringwright's companion (warm) or keep the ember as a seventh ring (cold), with the option to turn back the page. | Pitch: "What you do with it is the ending." |
+| D-009 | 2026-12-12 | Blessing slots: 1 with the first keeper, then Hearth rank 2 / 4 / 6. | Pitch ch. 8 shows slots unopened at Rank 4 and Rank 6; ch. 10 ties the third slot to Shalefall. |
+| D-010 | 2026-12-12 | Delivery: GitHub Pages from `main` via Actions (`pages.yml`), public repo `hearth-wild`. Commits use the GitHub noreply identity. | User: "Github pages will be for delivery". No personal email in a public history. |
