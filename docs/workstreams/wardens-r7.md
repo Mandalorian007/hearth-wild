@@ -264,3 +264,12 @@ Seen and left:
 - `pnpm build`: pass (check-dist ok: 16 files, no dev routes).
 - `E2E_SKIP_BUILD=1 pnpm exec playwright test tests/e2e/expedition.spec.ts --repeat-each=2`:
   68 passed of 68 (34 tests twice), 7.7 min.
+- `tests/e2e/full-run.spec.ts`, run once: **failed**, 1 of 1, at the 35 min timeout. It played
+  the High Draught and the Greenwake through the real scenes (both Wardens beaten, both meadows,
+  both homecomings, save checks passing), then hung in the test helper `readOpenChapter` on the
+  chapter `turn.greenwake`. Cause, read from the code and not from a second run: on this
+  branch's base the helper knows a chapter's last page only by a button that says "Begin", and a
+  chapter that leads home ends on a different word, so the helper clicks the chapter shut and
+  waits for a button that is gone. `main` already has the fix in `tests/e2e/play-steps.ts` (it
+  reads `data-last`). That file is not this lane's and was not touched. So the whole story past
+  the Greenwake is **not verified** on this branch; it needs one full run after the merge.
