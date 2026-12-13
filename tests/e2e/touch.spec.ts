@@ -1556,14 +1556,15 @@ test.describe('touch, round 5', () => {
     await pause.getByRole('tab', { name: 'Settings' }).tap();
     const settings = panel(page, 'hw-settings-panel');
     await expect(settings).toBeVisible();
-    const scroller = settings.locator('.tc-panel-body, .hw-panel-body').first();
-    const target = (await scroller.count()) > 0 ? scroller : settings;
+    // The book's page is what scrolls; its tabs and its foot stay (menus-r8).
+    const target = settings.locator('.hw-panel-body').first();
+    await expect(target).toBeVisible();
     const before = await target.evaluate((el) => {
       let e: HTMLElement | null = el as HTMLElement;
       while (e && e.scrollHeight <= e.clientHeight + 1) e = e.parentElement;
       return e ? e.scrollTop : -1;
     });
-    const box = await settings.boundingBox();
+    const box = await target.boundingBox();
     if (!box) throw new Error('no settings');
     const x0 = await data(root, 'tx');
     const fingers = await Fingers.on(page);
