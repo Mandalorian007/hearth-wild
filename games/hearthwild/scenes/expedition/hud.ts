@@ -12,12 +12,14 @@ import type { GameCtx } from '../../game/ctx';
 import {
   type CombatState,
   type Hollow,
+  hollowBesideWarden,
   hollowsLeft,
   type WardenGuard,
   wardenGuard,
   wardenPhase,
   wardenPhases,
   wardenRoundLeft,
+  wardenTired,
 } from '../../rules/combat';
 import { MAX_SLOTS, type ResourceId } from '../../rules/types';
 import {
@@ -42,14 +44,6 @@ const STATUSES = ['rooted', 'soaked', 'burning', 'slowed', 'bramble', 'shield'] 
 export function keyText(ctx: GameCtx, action: Action): string {
   const pad = ctx.input.lastDevice === 'gamepad' ? padLabel(ctx, action) : null;
   return pad ?? keyLabel(ctx, action) ?? padLabel(ctx, action) ?? '';
-}
-
-/** A Warden's companion is still on its feet (it never shields the Warden: D-032). */
-function companionStands(s: CombatState): boolean {
-  for (const h of s.hollows) {
-    if (h.companion && !h.broken && h.state !== 'still' && h.state !== 'warmed') return true;
-  }
-  return false;
 }
 
 /** A px length the touch layer set on the overlay root, or 0. */
@@ -95,7 +89,7 @@ export class Hud {
   private readonly downEl = h(
     'div',
     { class: 'hwx-down', 'data-hide': '', 'aria-hidden': 'true' },
-    h('span', null, line('expedition.companion.down')),
+    h('span', null, ''),
   );
   private readonly light = h('span', null, '0');
   private readonly loot = h('span', null, '');
@@ -150,6 +144,8 @@ export class Hud {
   private noteShown = '';
   private blockT = 0;
   private packNoteT = 0;
+  private busyShown = false;
+  private nextTitled = '';
   private packNoteShown = '';
   private gainT = 0;
   private gainShown = 0;
@@ -360,6 +356,16 @@ export class Hud {
       setAttr(this.berries, 'data-next', next === 'berry');
       setAttr(this.tonics, 'data-next', next === 'tonic');
       setAttr(this.eatKey, 'data-hide', next === '');
+    }
+    // A berry still working: the Eat key waits, and looks it.
+    const busy = t.eating !== null && t.eatT > 0;
+    if (busy !== this.busyShown) {
+      this.busyShown = busy;
+      setAttr(this.eatKey, 'data-busy', busy);
+      this.fact('eating', busy ? 1 : 0);
+    }
+    if (next !== this.nextTitled) {
+      this.nextTitled = next;
       this.eatKey.title =
         next === 'tonic'
           ? line('expedition.pack.drink')
@@ -470,7 +476,14 @@ export class Hud {
     const guard: WardenGuard = show ? wardenGuard(s) : 'absent';
     let note = '';
     if (guard === 'shell' || guard === 'wick') note = guard;
-    else if (guard === 'open') note = companionStands(s) ? 'open' : 'hits';
+    else if (guard === 'open') {
+      // Open is not one thing: between its moves the Warden is tired (strike now); while frost
+      // of its own is on the ground the word is to step clear. "No shield" only when a Hollow
+      // really stands beside it.
+      if (boss?.state === 'rising') note = 'hits';
+      else if (!wardenTired(s)) note = 'winding';
+      else note = hollowBesideWarden(s) ? 'tired.beside' : 'tired';
+    }
     if (note !== this.noteShown) {
       this.noteShown = note;
       setAttr(this.guardNote, 'data-hide', note === '');
@@ -711,6 +724,17 @@ export class Hud {
     this.captionEl.replaceChildren(h('b', null, name), text);
     setAttr(this.captionEl, 'data-hide', false);
     this.captionT = seconds;
+  }
+
+  /** A line cut short (its beat was skipped): it stays no longer than `seconds`. */
+  captionCut(seconds: number): void {
+    if (this.captionT > seconds) this.captionT = seconds;
+  }
+
+  /** Whose figure "out of the fight" is said over (the Warden's own companion, by name). */
+  downName(text: string): void {
+    const span = this.downEl.firstElementChild;
+    if (span && span.textContent !== text) span.textContent = text;
   }
 
   get captionLeft(): number {

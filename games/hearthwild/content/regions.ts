@@ -29,6 +29,8 @@ export interface SpawnDef {
   /** Offset from the encounter centre. */
   dx: number;
   dy: number;
+  /** A big Stalker that charges down a long lane (`CHARGER` in `enemies.ts`). */
+  charger?: boolean;
 }
 
 export interface EncounterDef {
@@ -99,17 +101,23 @@ const RING_OF: Record<HollowKind, number> = {
   wick: 40,
 };
 
+const CHARGER_RING = 330;
+
 /** `'s s f'` → spawns fanned out on the far side of the encounter centre. */
 function wave(spec: string): SpawnDef[] {
-  const kinds = spec.split(' ').map((c) => KIND_OF[c]!);
+  const tokens = spec.split(' ');
+  const kinds = tokens.map((c) => KIND_OF[c.toLowerCase()]!);
   const fan = kinds.filter((k) => k !== 'wick').length;
   let i = 0;
-  return kinds.map((kind) => {
+  return kinds.map((kind, n): SpawnDef => {
     if (kind === 'wick') return { kind, dx: RING_OF.wick, dy: 0 };
     const a = fan === 1 ? 0 : -1.4 + (2.8 * i) / (fan - 1);
     i += 1;
-    const r = RING_OF[kind];
-    return { kind, dx: Math.round(Math.cos(a) * r), dy: Math.round(Math.sin(a) * r) };
+    // `S`: the charger, which rises well back so its lane has room to be read.
+    const charger = tokens[n] === 'S';
+    const r = charger ? CHARGER_RING : RING_OF[kind];
+    const at = { kind, dx: Math.round(Math.cos(a) * r), dy: Math.round(Math.sin(a) * r) };
+    return charger ? { ...at, charger } : at;
   });
 }
 
@@ -300,14 +308,15 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       encounters: [
         enc(880, 760, 'f f f', 'f f'),
         enc(1650, 950, 's s', 's f f'),
-        enc(2400, 800, 'f f f s', 's s', 's f f f'),
+        // The last wave is the lesson Gale tests: one charger, alone, with room to read its lane.
+        enc(2400, 800, 'f f f s', 's s', 'S'),
       ],
       hints: [
         { x: 880, y: 760, radius: 520, id: 'hint.flits' },
         { x: 1650, y: 950, radius: 520, id: 'hint.eat' },
       ],
     }),
-    wardenStage('highDraught', 2, 'gale', 's f f', {
+    wardenStage('highDraught', 2, 'gale', 'f f', {
       loot: REGION_NODES.highDraught,
       maxAttackers: 2,
       hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.warden' }],
@@ -320,9 +329,10 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       maxAttackers: 3,
       brambles: [{ x: 1180, y: 0, w: 380, h: 1700 }],
       encounters: [
-        enc(760, 850, 'f f f', 'f f f'),
-        enc(1960, 800, 'p s', 's s'),
-        enc(2560, 900, 'f f f p', 's s', 'p p s'),
+        // The first Spitter stands alone (and is named as it rises); the next come one at a time.
+        enc(760, 850, 'f f f', 's s'),
+        enc(1960, 800, 'p', 's s'),
+        enc(2560, 900, 's s p', 'f f f', 'p s'),
       ],
       hints: [{ x: 1100, y: 850, radius: 900, id: 'hint.bramble' }],
     }),

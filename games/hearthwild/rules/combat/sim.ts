@@ -22,6 +22,7 @@ import {
   emit,
   findHollow,
   isLive,
+  makeCharger,
   pushHollow,
   pushTraveller,
   say,
@@ -392,7 +393,10 @@ function spawnWave(s: CombatState, index: number): void {
   // They rise on the far side of the encounter from wherever the traveller is.
   const t = s.traveller;
   const flip = t.x > def.x ? -1 : 1;
-  for (const sp of wave) spawnHollow(s, sp.kind, def.x + sp.dx * flip, def.y + sp.dy, index);
+  for (const sp of wave) {
+    const h = spawnHollow(s, sp.kind, def.x + sp.dx * flip, def.y + sp.dy, index);
+    if (sp.charger) makeCharger(h);
+  }
   emit(s, { type: 'waveStart', index, wave: e.wave });
 }
 

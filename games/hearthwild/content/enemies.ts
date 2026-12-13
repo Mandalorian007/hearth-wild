@@ -115,6 +115,24 @@ export const HOLLOW_DEFS: Record<HollowKind, HollowDef> = {
   },
 };
 
+/**
+ * The road's lesson before its first Warden: one big Stalker that charges down a long frost
+ * lane (the Warden's own dash, slower and lighter). It is tough enough that the charge comes
+ * before a traveller who only strikes can break it, and it stands open after it.
+ */
+export const CHARGER = {
+  hp: 170,
+  damage: 12,
+  scale: 1.35,
+  windup: 1.3,
+  length: 480,
+  half: 50,
+  /** Seconds after rising before its first charge. */
+  firstPause: 0.3,
+  pause: [2.2, 3.0],
+  recover: 1.4,
+} as const;
+
 export const HOLLOW_RULES = {
   /** A Hollow rises out of the ground for this long before it acts. */
   rise: 0.7,

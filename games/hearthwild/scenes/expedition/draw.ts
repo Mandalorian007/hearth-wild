@@ -18,6 +18,7 @@ import {
   isHarm,
   type Shape,
   type Telegraph,
+  wardenTired,
 } from '../../rules/combat';
 import type { ResourceId } from '../../rules/types';
 import { GATHER_RING, holdRing } from '../hold-ring';
@@ -185,6 +186,17 @@ const NODE_SPRITE: Record<ResourceId, string> = {
   ingots: 'chest',
   tonics: 'chest',
 };
+
+/** Edge width (art units) and extra wash of a frost mark for a blow that costs a lot at once. */
+const BOLD_EDGE = 6;
+const BOLD_WASH = 0.1;
+/** Ordinary Hollow blows: a thin edge. Everything else (a Warden's, the charger's) is bold. */
+const THIN: ReadonlySet<string> = new Set(['lunge', 'peck', 'shard', 'slam', 'gust']);
+
+/** Whether an attack's frost is drawn bold (a Warden's blow, or the charge that teaches them). */
+export function boldFrost(attack: string): boolean {
+  return !THIN.has(attack);
+}
 
 const POSE_OF: Record<Hollow['state'], string> = {
   rising: 'idle',
@@ -368,13 +380,16 @@ export class StageDraw {
       stage.fx.streak(px + 26, py - 196 + bob, px, py - 170 + bob, 7, GOLD, 0.95);
     }
     this.frostLights = 0;
+    this.tired = wardenTired(s);
     for (const tg of s.telegraphs) {
       if (tg.t < 0) continue;
       const u = Math.min(1, tg.t / tg.duration);
       if (tg.attack === 'gust') this.wind(stage, tg, u, calm ? 0 : time);
       else {
-        this.telegraph(stage, tg.shape, u);
-        if (tg.attack === 'wardenDash' && tg.shape.kind === 'band') this.rush(stage, tg.shape, u);
+        const bold = boldFrost(tg.attack);
+        this.telegraph(stage, tg.shape, u, bold);
+        if ((tg.attack === 'wardenDash' || tg.attack === 'charge') && tg.shape.kind === 'band')
+          this.rush(stage, tg.shape, u);
       }
     }
     this.effectsGround(stage);
@@ -598,6 +613,12 @@ export class StageDraw {
     so.hop = lift;
     so.pose = stage.has(sprite, pose) ? pose : 'idle';
     put(stage, sprite, x, y, so);
+    if (h.boss && !quiet && this.tired) {
+      // Between its moves the Warden is spent: a warm ring opens at its feet (the one time
+      // gold touches it: this is yours to take), and its cold heart dims.
+      const r = h.radius + 46 + (calm ? 0 : Math.sin(time * 5) * 6);
+      stage.ground.ring(x, y, r, r * 0.42, GOLD, 4 * U, 0, 0, 0, 0.9);
+    }
     if (h.boss && !quiet) {
       // The traveller is drawn over a Warden it stands in front of: the Warden's edge still
       // shows through, in frost, so its shape (and its wind-up) is never lost behind you.
@@ -632,7 +653,8 @@ export class StageDraw {
     } else if (!quiet) {
       // Every Hollow's heart is a cold light.
       const wind = h.state === 'windup' || h.state === 'channel' ? 0.25 : 0;
-      stage.light(hx, hy, (h.boss ? 260 : 130) * scale, 'cold', 0.5 + wind);
+      const spent = h.boss && this.tired ? 0.3 : 0;
+      stage.light(hx, hy, (h.boss ? 260 : 130) * scale, 'cold', 0.5 + wind - spent);
     }
     if (quiet) return;
 
@@ -710,6 +732,9 @@ export class StageDraw {
    * A gust is wind, not a blow: it shoves and never hurts, so it is not frost. Pale streaks
    * run the way it will blow, thicker as it comes.
    */
+  /** The Warden is between moves this frame (`wardenTired`): drawn open. */
+  private tired = false;
+
   private wind(stage: Stage, tg: Telegraph, u: number, time: number): void {
     const sh = tg.shape;
     if (sh.kind !== 'band') return;
@@ -726,16 +751,19 @@ export class StageDraw {
     }
   }
 
-  private telegraph(stage: Stage, shape: Shape, u: number): void {
-    const a = 0.55 + 0.4 * u;
-    const w = 2 * U;
+  private telegraph(stage: Stage, shape: Shape, u: number, bold: boolean): void {
+    // A blow that costs a lot at once (every Warden's, and the charger's) wears a thick edge
+    // and a fuller wash, as bold as the dash lane: none of them is a hairline.
+    const a = bold ? 0.8 + 0.2 * u : 0.55 + 0.4 * u;
+    const w = (bold ? BOLD_EDGE : 2) * U;
+    const wash = bold ? BOLD_WASH : 0;
     let lx = shape.x;
     let ly = shape.y;
     let lr = 0;
     if (shape.kind === 'circle') {
       stage.ground.telegraphCircle(shape.x, shape.y, shape.r, u, 1);
       stage.fx.ring(shape.x, shape.y, shape.r, shape.r, FROST, w, a);
-      stage.fx.dab(shape.x, shape.y, shape.r, shape.r, FROST, 0.1 + 0.08 * u);
+      stage.fx.dab(shape.x, shape.y, shape.r, shape.r, FROST, 0.1 + wash + 0.08 * u);
       lr = shape.r;
     } else if (shape.kind === 'cone') {
       stage.ground.telegraphCone(shape.x, shape.y, shape.r, shape.dir, shape.half, u, 1);
@@ -772,7 +800,7 @@ export class StageDraw {
         shape.y + Math.sin(shape.dir) * shape.r * 0.85,
         Math.min(mw, shape.r),
         FROST,
-        0.1 + 0.1 * u,
+        0.1 + wash + 0.1 * u,
       );
     } else {
       const nx = -shape.dy * shape.half;
@@ -784,7 +812,7 @@ export class StageDraw {
       stage.fx.streak(shape.x + nx, shape.y + ny, shape.x - nx, shape.y - ny, w, FROST, a);
       stage.fx.streak(ex + nx, ey + ny, ex - nx, ey - ny, w, FROST, a);
       // The lane itself, over the light: frost stays frost inside the lantern's circle.
-      stage.fx.streak(shape.x, shape.y, ex, ey, shape.half * 2, FROST, 0.1 + 0.12 * u);
+      stage.fx.streak(shape.x, shape.y, ex, ey, shape.half * 2, FROST, 0.1 + wash + 0.12 * u);
       lx = shape.x + shape.dx * shape.len * 0.5;
       ly = shape.y + shape.dy * shape.len * 0.5;
       lr = Math.max(shape.half, shape.len * 0.5);

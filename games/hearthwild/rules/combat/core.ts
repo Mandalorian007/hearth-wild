@@ -2,6 +2,7 @@
  * matters to more than one of them lives here. */
 import { ROOT_SNARE, STONE_SKIN, TRAVELLER } from '../../content/blessings';
 import {
+  CHARGER,
   FIRST_GLADE,
   HOLLOW_DEFS,
   HOLLOW_RULES,
@@ -149,6 +150,18 @@ export function spawnHollow(
   return h;
 }
 
+/** Make a risen Stalker the road's charger: bigger, tougher, and quick to its first charge. */
+export function makeCharger(h: Hollow): void {
+  h.charger = true;
+  h.scale = CHARGER.scale;
+  h.radius = Math.round(h.radius * CHARGER.scale);
+  h.hp = CHARGER.hp;
+  h.maxHp = CHARGER.hp;
+  h.damage = CHARGER.damage;
+  h.pause = CHARGER.firstPause;
+  h.plated = false;
+}
+
 /** The Warden, their companion Hollow and any Flits that stand with them. */
 export function spawnWarden(
   s: CombatState,
@@ -182,6 +195,7 @@ export function spawnWarden(
     aim: 0,
     wicks: 0,
     flitCalls: 0,
+    quiet: WARDEN_RULES.openingQuiet,
   };
   s.events[s.events.length - 1] = { type: 'spawn', id: w.id, kind: 'warden', x: w.x, y: w.y };
   s.wardenId = w.id;
@@ -197,6 +211,8 @@ export function spawnWarden(
   comp.maxHp = c.hp;
   comp.damage = Math.round(HOLLOW_DEFS[c.base].damage * scale.damage * c.damage);
   comp.plated = false;
+  // Nothing of the Warden's strikes while its opening line is being read.
+  comp.pause = Math.max(comp.pause, WARDEN_RULES.openingQuiet);
   for (let i = 0; i < def.flits; i++) {
     spawnHollow(s, 'flit', x - 120 + i * 240, y - 190, encounter);
   }
@@ -481,7 +497,24 @@ function stillCompanion(s: CombatState, h: Hollow): void {
   cancelTelegraphsOf(s, h.id);
   h.hp = 0;
   // It stays down for the rest of the fight, and its Warden reels: the way to the ring is open.
-  setState(h, 'still', 0);
+  // It walks off to the side, away from the traveller, so the fight is not a heap of bodies.
+  const t = s.traveller;
+  let ax = h.x - t.x;
+  let ay = h.y - t.y;
+  const ad = Math.hypot(ax, ay);
+  if (ad < 0.001) {
+    ax = 1;
+    ay = 0;
+  } else {
+    ax /= ad;
+    ay /= ad;
+  }
+  const edge = 150;
+  h.fromX = h.x;
+  h.fromY = h.y;
+  h.toX = Math.max(edge, Math.min(s.stage.width - edge, h.x + ax * WARDEN_RULES.aside));
+  h.toY = Math.max(edge, Math.min(s.stage.height - edge, h.y + ay * WARDEN_RULES.aside));
+  setState(h, 'still', WARDEN_RULES.asideSeconds);
   emit(s, { type: 'companionStilled', id: h.id });
   const w = findHollow(s, s.wardenId);
   if (w?.boss && isLive(w)) staggerHollow(s, w, WARDEN_RULES.companionDown);
@@ -536,6 +569,7 @@ function nextPhase(s: CombatState, h: Hollow): void {
   b.shell = 0;
   b.shellWait = 0;
   staggerHollow(s, h, WARDEN_RULES.phaseStagger);
+  b.quiet = spent ? WARDEN_RULES.ringQuiet : WARDEN_RULES.phaseQuiet;
   if (spent) {
     b.ringsBroken.push(spent);
     emit(s, { type: 'ringBroken', warden: b.warden, element: spent });

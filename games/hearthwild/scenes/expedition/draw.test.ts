@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Hollow } from '../../rules/combat';
-import { flinches, HIT_FLASH } from './draw';
+import { boldFrost, flinches, HIT_FLASH } from './draw';
 
 const ALL: Hollow['state'][] = [
   'rising',
@@ -42,5 +42,27 @@ describe('a Hollow that is hit shows it', () => {
     // Long enough to see (several frames at 60 fps), short enough not to hide the next move.
     expect(HIT_FLASH).toBeGreaterThanOrEqual(0.15);
     expect(HIT_FLASH).toBeLessThanOrEqual(0.3);
+  });
+});
+
+describe('every Warden attack is drawn as boldly as the dash lane', () => {
+  it('a Warden blow and the charge wear the bold frost edge', () => {
+    for (const a of [
+      'wardenDash',
+      'charge',
+      'rootPatch',
+      'lash',
+      'wave',
+      'wardenSlam',
+      'boulder',
+      'flameCone',
+      'ember',
+      'chain',
+      'bolt',
+    ])
+      expect(boldFrost(a), a).toBe(true);
+  });
+  it('an ordinary Hollow blow keeps the thin one, so the bold edge means "this costs a lot"', () => {
+    for (const a of ['lunge', 'peck', 'shard', 'slam', 'gust']) expect(boldFrost(a), a).toBe(false);
   });
 });
