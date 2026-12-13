@@ -2,33 +2,210 @@
 
 ADR-lite. Newest at the bottom. A decision that contradicts the pitch must say why.
 
-| ID | Date | Decision | Why |
-|---|---|---|---|
-| D-001 | 2026-12-12 | The pitch artifact is canonical. It is stored verbatim (`design/pitch-demo.html`) and transcribed (`design/pitch.md`). | User: it "communicates the core primitives and design… the framing, style, lore, design and core tactics". |
-| D-002 | 2026-12-12 | Stack and repo shape mirror last-rune: one package, `games/hearthwild/{rules,content,game,art,scenes,ui,audio}`, ThunderClap engine from npm (`^2.2.1`), pnpm, TS strict, Vite, Vitest, Playwright, Biome, boundary check. | User direction: take architecture guidance from last-rune and use the ThunderClap engine. npm (not a local link) so CI and Pages build anywhere. |
-| D-003 | 2026-12-12 | Rendering: the artifact's Canvas2D painters are ported and **baked at boot into sprite atlases** (3 "boil" variants each), drawn as engine sprites y-sorted on a painted backdrop, then a **light-map pass** (ambient gradient + warm/cold radial lights, multiplied over the scene) with emissive glows through the engine's bloom, grain and vignette. | Keeps the exact picture-book look and the warm/cold light rule while running on the engine's batched WebGPU path at 60 fps. |
-| D-004 | 2026-12-12 | All art and audio procedural; no asset files. Fonts: bundled OFL files or fallback stacks, never fetched from a third party at runtime. | The artifact is already procedural; public static site with no external calls. |
-| D-005 | 2026-12-12 | v1 targets desktop: keyboard + mouse and gamepad. Touch/phone layout is parked. | Action combat needs real controls; scope for a polished first build. |
-| D-006 | 2026-12-12 | No live base-defence combat in v1. Night Hollows "test the light" as a visible/reportable sim outcome with small stakes. | Pitch: keepers never fight; "a Hollow tested the lamps and turned back". Keeps home calm (pillar 3). |
-| D-007 | 2026-12-12 | Nobody dies. Wardens' rings break and they kneel; Hollows are "broken" and release light; the traveller's lantern gutters and they wake at the hearth. | Picture-book tone; the pitch's theme is mending. |
-| D-008 | 2026-12-12 | Two endings chosen in play: mend the Ringwright's companion (warm) or keep the ember as a seventh ring (cold), with the option to turn back the page. | Pitch: "What you do with it is the ending." |
-| D-009 | 2026-12-12 | Blessing slots: 1 with the first keeper, then Hearth rank 2 / 4 / 6. | Pitch ch. 8 shows slots unopened at Rank 4 and Rank 6; ch. 10 ties the third slot to Shalefall. |
-| D-010 | 2026-12-12 | Delivery: GitHub Pages from `main` via Actions (`pages.yml`), public repo `hearth-wild`. Commits use the GitHub noreply identity. | User: "Github pages will be for delivery". No personal email in a public history. |
-| D-011 | 2026-12-12 | Fonts are bundled from `@fontsource/im-fell-english` and `@fontsource/alegreya-sans` (SIL OFL 1.1, latin subset, imported in `ui/fonts.ts`); Vite emits the files into `dist/`. | The book must look the same on every machine (D-004); the shell agent could not fetch font files, and npm packages keep the build reproducible with no runtime third-party call. |
-| D-012 | 2026-12-12 | The lantern staff has three steps (Bound, Forge-lit I, Forge-lit II), not four. Combat yields live in one table (`content/regions.ts` `REGION_NODES`); the kit for the road is derived from the hearth (`rules/kit.ts` `kitFromHearth`); `rules/campaign.test.ts` plays the whole book (bot loot → hearth → next kit) and holds lantern loss per expedition to 35–70% with no falls for a cared-for hearth. | The forge only comes home after the Cinder Steps, so a fourth step could never be finished. One source of truth stops combat and hearth numbers drifting apart. |
-| D-013 | 2026-12-12 | The mending bench: while one stands, a blessing dimmed by hunger or a rough night is whole again at dawn (pace and learning stay halved). Stone Skin's cooldown starts when the shell cracks or fades. | The bench had no effect; this gives the last building a plain use that fits "mending". Permanent Stone Skin made late stages trivial. |
+Every entry has the same shape: a heading with the ID and a short title, then **Date**, **Status**
+(Stands, Amended by, or Superseded by), the **Decision**, **Why**, and where it applies the **Source**
+workstream log that holds the detail. IDs are never reused. A decision is not edited after the
+fact: a later entry amends or supersedes it, and the older entry's Status says so.
+
+**In flight (not recorded here yet).** Two decisions are being built in round 2 and will be
+recorded by the PM when they land: gathering becomes hold-to-gather everywhere (it will amend
+D-017 and D-023), and befriending becomes a read-the-creature timing game (it will amend D-021
+and the meadow rules in `design/game-design.md` §4). Until then the entries below describe the
+code as it is.
+
+## D-001 The pitch is canonical
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** The pitch artifact is canonical. It is stored verbatim (`design/pitch-demo.html`) and transcribed (`design/pitch.md`).
+- **Why:** User: it "communicates the core primitives and design… the framing, style, lore, design and core tactics".
+
+## D-002 Stack and repo shape
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Stack and repo shape mirror last-rune: one package, `games/hearthwild/{rules,content,game,art,scenes,ui,audio}`, ThunderClap engine from npm (`^2.2.1`), pnpm, TS strict, Vite, Vitest, Playwright, Biome, boundary check.
+- **Why:** User direction: take architecture guidance from last-rune and use the ThunderClap engine. npm (not a local link) so CI and Pages build anywhere.
+
+## D-003 Baked atlases and a light-map pass
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Rendering: the artifact's Canvas2D painters are ported and **baked at boot into sprite atlases** (3 "boil" variants each), drawn as engine sprites y-sorted on a painted backdrop, then a **light-map pass** (ambient gradient + warm/cold radial lights, multiplied over the scene) with emissive glows through the engine's bloom, grain and vignette.
+- **Why:** Keeps the exact picture-book look and the warm/cold light rule while running on the engine's batched WebGPU path at 60 fps.
+
+## D-004 Procedural art and audio, no third-party fetches
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** All art and audio procedural; no asset files. Fonts: bundled OFL files or fallback stacks, never fetched from a third party at runtime.
+- **Why:** The artifact is already procedural; public static site with no external calls.
+
+## D-005 Desktop first, touch parked
+- **Date:** 2026-12-12
+- **Status:** Superseded by D-018 (touch is a first-class input). The keyboard, mouse and gamepad target stands.
+- **Decision:** v1 targets desktop: keyboard + mouse and gamepad. Touch/phone layout is parked.
+- **Why:** Action combat needs real controls; scope for a polished first build.
+
+## D-006 No live base defence
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** No live base-defence combat in v1. Night Hollows "test the light" as a visible/reportable sim outcome with small stakes.
+- **Why:** Pitch: keepers never fight; "a Hollow tested the lamps and turned back". Keeps home calm (pillar 3).
+
+## D-007 Nobody dies
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Nobody dies. Wardens' rings break and they kneel; Hollows are "broken" and release light; the traveller's lantern gutters and they wake at the hearth.
+- **Why:** Picture-book tone; the pitch's theme is mending.
+
+## D-008 Two endings, and a way back
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Two endings chosen in play: mend the Ringwright's companion (warm) or keep the ember as a seventh ring (cold), with the option to turn back the page.
+- **Why:** Pitch: "What you do with it is the ending."
+
+## D-009 Blessing slots by Hearth rank
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Blessing slots: 1 with the first keeper, then Hearth rank 2 / 4 / 6.
+- **Why:** Pitch ch. 8 shows slots unopened at Rank 4 and Rank 6; ch. 10 ties the third slot to Shalefall.
+
+## D-010 Delivery on GitHub Pages
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Delivery: GitHub Pages from `main` via Actions (`pages.yml`), public repo `hearth-wild`. Commits use the GitHub noreply identity.
+- **Why:** User: "Github pages will be for delivery". No personal email in a public history.
+
+## D-011 Fonts bundled from npm
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Fonts are bundled from `@fontsource/im-fell-english` and `@fontsource/alegreya-sans` (SIL OFL 1.1, latin subset, imported in `ui/fonts.ts`); Vite emits the files into `dist/`.
+- **Why:** The book must look the same on every machine (D-004); the shell agent could not fetch font files, and npm packages keep the build reproducible with no runtime third-party call.
+
+## D-012 Three staff steps, one yield table, a kit derived from the hearth
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** The lantern staff has three steps (Bound, Forge-lit I, Forge-lit II), not four. Combat yields live in one table (`content/regions.ts` `REGION_NODES`); the kit for the road is derived from the hearth (`rules/kit.ts` `kitFromHearth`); `rules/campaign.test.ts` plays the whole book (bot loot → hearth → next kit) and holds lantern loss per expedition to 35–70% with no falls for a cared-for hearth.
+- **Why:** The forge only comes home after the Cinder Steps, so a fourth step could never be finished. One source of truth stops combat and hearth numbers drifting apart.
+
+## D-013 The mending bench and Stone Skin's cooldown
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** The mending bench: while one stands, a blessing dimmed by hunger or a rough night is whole again at dawn (pace and learning stay halved). Stone Skin's cooldown starts when the shell cracks or fades.
+- **Why:** The bench had no effect; this gives the last building a plain use that fits "mending". Permanent Stone Skin made late stages trivial.
 
 ## D-014 Large text keeps the action on the page
-At 130% text and up, How to play drops its three place notes so the rule, the controls and Close stay on one page; the homecoming report shows at most six lines (three at large text) then "And n more", so "what to do next" never scrolls away.
+- **Date:** 2026-12-12
+- **Status:** Amended by D-027 (the homecoming report shows five lines, not six).
+- **Decision:** At 130% text and up, How to play drops its three place notes so the rule, the controls and Close stay on one page; the homecoming report shows at most six lines (three at large text) then "And n more", so "what to do next" never scrolls away.
 
 ## D-015 Hearth polish rules (wave 3)
-At the hearth, pad Y opens plans (eating has no use there, so its pad button is freed). Scene news shows one line at a time and never over a panel; news raised inside a panel is a status line in that panel. When a night Hollow stands at the edge of the light it takes over the objective chip until it is broken or leaves.
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** At the hearth, pad Y opens plans (eating has no use there, so its pad button is freed). Scene news shows one line at a time and never over a panel; news raised inside a panel is a status line in that panel. When a night Hollow stands at the edge of the light it takes over the objective chip until it is broken or leaves.
 
 ## D-016 Strike finds its target (feedback 1)
-Supersedes the aim-by-facing strike. Pressing strike picks the best live Hollow or Warden within 250 px in any direction, turns to it, steps in up to 130 px and swings (reach 140, half-arc 75°); a tap is remembered for 0.32 s and holding keeps swinging. Mouse or stick only leans the choice. A Warden's companion that is broken stays down and staggers the Warden; summons are capped. Warden guards were cut so the first Warden falls in about a minute. Why: the owner's first playtest found the staff hard to land, the first Warden long, and its respawning companion unclear. Details: `docs/workstreams/combat-feel.md`.
+- **Date:** 2026-12-12
+- **Status:** Stands. Supersedes the aim-by-facing strike of `design/game-design.md` §3 as first written. Numbers in D-022.
+- **Decision:** Supersedes the aim-by-facing strike. Pressing strike picks the best live Hollow or Warden within 250 px in any direction, turns to it, steps in up to 130 px and swings (reach 140, half-arc 75°); a tap is remembered for 0.32 s and holding keeps swinging. Mouse or stick only leans the choice. A Warden's companion that is broken stays down and staggers the Warden; summons are capped. Warden guards were cut so the first Warden falls in about a minute.
+- **Why:** The owner's first playtest found the staff hard to land, the first Warden long, and its respawning companion unclear.
+- **Source:** `docs/workstreams/combat-feel.md`.
 
 ## D-017 Gathering, berries and always a next thing at the hearth (feedback 1)
-One press picks; holding keeps picking (a gold ring fills). Picked berries fill the pack first, then the store; one press at the store or setting out at the sign tops the pack up. A light pack (fewer than 3) is said once at the sign with "Set out anyway" / "Pick more" and never blocks leaving. The objective chip always names a next thing, ending in "Set out: work carries on while you are away" and "Rest until morning". Holding the use key at a build or a bench speeds it. Pack level 2 costs 6 wood, 8 fibre, 20 berries (wood eased from 8 after the combat merge left one simulated seed short). Details: `docs/workstreams/hearth-loop.md`, `docs/design/balance.md`.
+- **Date:** 2026-12-12
+- **Status:** Stands. Hold-to-gather everywhere is in flight (see the note at the top).
+- **Decision:** One press picks; holding keeps picking (a gold ring fills). Picked berries fill the pack first, then the store; one press at the store or setting out at the sign tops the pack up. A light pack (fewer than 3) is said once at the sign with "Set out anyway" / "Pick more" and never blocks leaving. The objective chip always names a next thing, ending in "Set out: work carries on while you are away" and "Rest until morning". Holding the use key at a build or a bench speeds it. Pack level 2 costs 6 wood, 8 fibre, 20 berries (wood eased from 8 after the combat merge left one simulated seed short).
+- **Source:** `docs/workstreams/hearth-loop.md`, `docs/design/balance.md`.
 
 ## D-018 Touch is a first-class input (feedback 1)
-Supersedes D-005's "touch is parked". A left stick and right-hand buttons feed the same input actions as keys and pad (`ui/touch.ts`); there is no aim stick because strike finds its target (D-016). Prompts show the glyph of the device last used. Phone panels scale to the screen; portrait shows "Turn your device". Unverified on a real phone. Details: `docs/workstreams/touch.md`.
+- **Date:** 2026-12-12
+- **Status:** Stands. Supersedes the touch part of D-005.
+- **Decision:** Supersedes D-005's "touch is parked". A left stick and right-hand buttons feed the same input actions as keys and pad (`ui/touch.ts`); there is no aim stick because strike finds its target (D-016). Prompts show the glyph of the device last used. Phone panels scale to the screen; portrait shows "Turn your device". Unverified on a real phone.
+- **Source:** `docs/workstreams/touch.md`.
+## D-019 The flow seats a keeper at the hearth
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** `GameFlow` is the one place a befriended keeper is added to the hearth. `applyHomecoming` (`game/run.ts`) adds it after the days away are simulated, so the report describes the hearth the keeper walked into; `flow.toHearth()` repairs any save whose hearth lacks a befriended keeper (`seatKeepers`). Scenes never add keepers.
+- **Why:** Two scenes each seated the keeper in their own way and an older save could reach the hearth with a keeper befriended but absent.
+- **Source:** `docs/workstreams/playtest.md` (Contracts, Decisions).
+
+## D-020 A keeper waits in the meadow after a walk home
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Walking home from the meadow before the creature trusts you is not a loss and not a win: the keeper waits. The region stays unfreed, the Warden stays broken, and the next trip to that region opens on the meadow with no fight. The walk home asks first.
+- **Why:** A player who leaves must not lose a Warden fight already won, and must not be handed a keeper they did not befriend.
+- **Source:** `docs/workstreams/playtest.md`; `docs/workstreams/expedition-polish.md` (the walk-home question).
+
+## D-021 Meadow berries are charged, pack first, then the bush for free
+- **Date:** 2026-12-12
+- **Status:** Stands. The befriending rework is in flight (see the note at the top).
+- **Decision:** Each offer costs one berry. The flow charges them (`flow.finishBefriend({ berriesSpent })`, `flow.berries()`, `flow.chargesMeadowBerries`): berries come out of the pack carried on the road as far as it goes; past that the meadow's bush gives them for free, so an empty pack can never lock the meadow. The meadow shows only a cost it really charges.
+- **Why:** The page showed a berry cost that nothing charged. Every visual tells the truth about the rules (non-negotiable 2).
+- **Source:** `docs/workstreams/playtest.md`.
+
+## D-022 Strike targeting scores, Warden guards and summon caps (the numbers of D-016)
+- **Date:** 2026-12-12
+- **Status:** Stands. Amends the companion and guard numbers in `docs/workstreams/rules-combat.md`.
+- **Decision:** Target score is distance, minus 45 where the stick or mouse leans, minus 170 for a Warden, plus 90 for a Warden's companion, plus 220 for anything that cannot be hurt right now (`TRAVELLER.autoAim`). A Warden can always be hurt except through Cairn's stone shell or while lit by a Wick. A broken companion stays down for the rest of the fight and staggers its Warden for 3 s. Summons are finite: Wicks 2 per fight; Flits 3 calls of 2 (at most 4 standing). Warden guards: Gale 900, Briar 1050, Sluice 1400, Cairn 1450, Ashmother 1700, Glass 2200, the Ringwright 3000. Gale's companion has 44 hp.
+- **Why:** See D-016. The first Warden should fall in about a minute, and nothing on the field should refill without the player seeing why.
+- **Source:** `docs/workstreams/combat-feel.md`; `content/wardens.ts`, `content/blessings.ts`.
+
+## D-023 The road is gentle first and tells wind from frost
+- **Date:** 2026-12-12
+- **Status:** Stands. Hold-to-gather everywhere is in flight (see the note at the top).
+- **Decision:** High Draught stage 1 opens with one Hollow, a longer first pause, and a slowed first telegraph so the sidestep hint can be read. After the traveller is hurt, Hollows hold their next attack for a moment (`HOLLOW_SCALE.*.respite`). High Draught's gusts shove and never hurt, so they are drawn as pale streaks, not frost; the traveller's own wind is drawn in a pale warm tint. Gathering in a stage is one press within 125 px, and holding keeps picking as you walk. The HUD says "Stage N of M" and "The Warden's ground".
+- **Why:** Frost means harm and nothing else (non-negotiable 1): a pale-blue lane that did not hurt broke the rule. The first minute must teach, not punish.
+- **Source:** `docs/workstreams/combat-feel.md`.
+
+## D-024 Days away: two for a road, one after a fall
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** The hearth runs two days while the traveller is on a road, whether the trip ends with a keeper, a cleared stage or a walk home. A fall costs one day. `AWAY_DAYS` in `content/hearth.ts`, read by `awayDays(kind)` in `game/run.ts`. The day line on the map and the homecoming page is computed from the same value.
+- **Why:** One number, shown before leaving and after returning, so "the hearth does not wait" is something the player can plan around.
+- **Source:** `docs/workstreams/playtest.md`, `docs/workstreams/journey-truth.md`.
+
+## D-025 Nest first, blessing second, and the hearth never hides why
+- **Date:** 2026-12-12
+- **Status:** Stands. One part is not yet true of the homecoming page: see "Mismatches for the PM" in `design/game-design.md`.
+- **Decision:** After a keeper comes home the hearth's objective chip asks for its nest before it asks for the blessing. Holding the use key at a bush with a full pack keeps picking for the store, and the hold stops once at the moment the pack fills. The light-pack page appears only when bushes at home still hold berries. "Rest until morning" is the last goal, and only with keepers home. A job whose building is missing stays listed in the ledger with a line naming the building. New numbers: the traveller's help at a bench counts 1 (at a build 2), a pick takes 0.45 s from within 150 px, a pack is light under 3 berries.
+- **Why:** A keeper with no nest lends a dimmed blessing, so choosing the blessing first teaches the wrong order. Hiding a job hides why its keeper is idle.
+- **Source:** `docs/workstreams/hearth-loop.md`; `content/hearth.ts`.
+
+## D-026 The flow API is a contract (C9), and the save carries the run
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Scenes change scene and write the save only through `GameFlow` (`game/flow.ts`): `openMap`, `embark`, `expeditionRun`, `stageCleared`, `fall`, `retreat`, `finishBefriend`, `homecoming`, `closeHomecoming`, `chooseEnding`, `turnBackPage` and the rest listed in `architecture.md`. What the traveller carries and has banked on a road lives in the save as `run`, so a reload mid-road loses nothing that was earned. The save version stays 1; `repairSave` fills what an older save lacks.
+- **Why:** Scenes written by different workstreams must not disagree about what a cleared stage, a fall or a walk home does to the save.
+- **Source:** `docs/workstreams/journey.md`, `docs/workstreams/_wave2.md`.
+
+## D-027 The map, the last page and the homecoming page
+- **Date:** 2026-12-12
+- **Status:** Stands. Amends D-014.
+- **Decision:** Picking a stop on the map never sets out; only "Set out" does, and a closed stop can be picked to read why it is closed. The map lists only what is truly carried. Escape is the pause key everywhere, so the map (and a plan in hand at the hearth) goes back on Backspace or pad B. The last page has a third way out, "Not yet. Back to the hearth", and no answer starts focused. The homecoming report has room for five lines at normal text and three at large text (it was six); a longer report shows one line fewer and then "And n more". A keyboard or pad confirm is told from a mouse click by `event.detail === 0`. No edition mark is shown when the release label has no version.
+- **Why:** A choice that cannot be undone must never be one stray key press away, and the way back to the hearth must never scroll off the page.
+- **Source:** `docs/workstreams/journey.md`, `docs/workstreams/journey-truth.md`, `docs/workstreams/hearth-scene.md`.
+
+## D-028 Where the combat rules depart from the design's starting targets
+- **Date:** 2026-12-12
+- **Status:** Stands. Companion revival and the first guard numbers were later replaced by D-016 and D-022.
+- **Decision:** A telegraph is the truth: the shape on the ground is exactly the area hit. The sim sub-steps at 1/30 s. An encounter that has not been met after 22 s comes hunting. Cairn's shell has two layers. Eating picks a tonic when 60 or more flame is missing. `CombatInput` has `interact` (returning a ring, taking up the ember). A Hollow returns 3 flame and 0 to 2 light (not 4 and 1 to 3). Encounters come in waves. The Ringworks has two stages, not three. Each stage has four gatherable nodes.
+- **Why:** Tuning against the headless bot and the whole-book campaign test (D-012): light and flame per break set how fast rank rises and how forgiving a road is.
+- **Source:** `docs/workstreams/rules-combat.md`.
+
+## D-029 The hearth sim's numbers
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Warmth = light returned + 20 per keeper + 10 per building level + 15 per mastery step + 5 per gear step. Hearth level thresholds are 0, 60, 150, 280, 400, 500, 640, 800 warmth (levels 1 to 8). A keeper reaches tier II after 4 good work days and tier III after 10; a trough makes each count 1.25. The first nest is free. The store holds 80 of each good per shelf level. A Hollow tests the light on 65% of nights. Reports cannot lie: every report line is built from what the sim did.
+- **Why:** The design gave targets; these are the values the tests hold.
+- **Source:** `docs/workstreams/rules-hearth.md`; `content/hearth.ts`, `content/buildings.ts`.
+
+## D-030 One save slot, and test servers that never collide
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** One save, game id `hearthwild`, slot `main`, through the engine save store. Reset story erases the story and keeps settings. Pause has a 0.25 s cooldown so one press cannot open and close it. The e2e servers use two ports inside 5300 to 5399 chosen per worktree (`tests/e2e/ports.ts`) with `--strictPort`, and never reuse a server that is already running.
+- **Why:** Several worktrees run tests on one machine; a reused server would test another branch's build.
+- **Source:** `docs/workstreams/shell.md`.
+
+## D-031 Touch: what the buttons mean
+- **Date:** 2026-12-12
+- **Status:** Stands
+- **Decision:** Use is also confirm. The blessing buttons mirror the carried slots, so only carried blessings have a button. Pause sits in the letterbox, clear of the page. Phone panels scale with `clamp(0.55px, 100vh / 700, 1px)`. The page root carries `data-input="touch|pad|keys"` for the device last used, and the touch controls show only at the hearth, on the road and in the meadow while no panel is open.
+- **Why:** The fewest buttons that still play the whole game with two thumbs (D-018).
+- **Source:** `docs/workstreams/touch.md`.

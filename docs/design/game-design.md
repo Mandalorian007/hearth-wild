@@ -1,6 +1,8 @@
 # Hearthwild — game design (v1)
 
-Derived by the PM from [pitch.md](pitch.md). The pitch wins any conflict; record deliberate deviations in [../DECISIONS.md](../DECISIONS.md). Numbers here are **starting targets**: the owning workstream tunes them, keeps them in `content/` data, and proves them with tests.
+Derived by the PM from [pitch.md](pitch.md). The pitch wins any conflict; record deliberate deviations in [../DECISIONS.md](../DECISIONS.md). The numbers here were checked against `games/hearthwild/content/` and `rules/` on 2026-12-12 and say what the code does; the data is the source of truth, and a number that changes there changes here. Where this page and the code disagree on intent, not on a number, it is listed under [Mismatches for the PM](#10-mismatches-for-the-pm) at the end.
+
+Two rules are being reworked and are described here as they are in the code today: gathering (becoming hold-to-gather everywhere) and befriending (becoming a read-the-creature timing game). The PM records both in DECISIONS when they land.
 
 ## 0. Pillars (judge every choice against these)
 
@@ -13,9 +15,9 @@ Derived by the PM from [pitch.md](pitch.md). The pitch wins any conflict; record
 ## 1. Shape of the game
 
 - **Length:** one sitting or two; 75–100 minutes to the ending for a first-time player. Six regions (6–9 min each), hearth interludes (2–5 min each), prologue, finale.
-- **Platform:** desktop browser with WebGPU, keyboard + mouse or gamepad (D-005). 1920×1080 design space, letterboxed.
+- **Platform:** a browser with WebGPU, played with keyboard + mouse, a gamepad, or touch on a phone or tablet held sideways (D-018, which supersedes D-005's desktop-only target). 1920×1080 design space, letterboxed.
 - **View:** a painted ¾ stage. Characters stand on a ground plane, are drawn feet-anchored and sorted by y (lower on screen = nearer). Free 8-direction movement. The camera follows the traveller.
-- **Save:** automatic, `localStorage`, at every hearth visit, stage clear and scene change. One slot. Continue from the title.
+- **Save:** automatic, `localStorage`, at every scene change and stage clear, and every 10 s while a scene runs. One slot. Continue from the title.
 
 ### The loop (pitch ch. 11)
 1. **Break the blight** — an expedition into the next region; fight alone; break its Warden.
@@ -25,30 +27,34 @@ Derived by the PM from [pitch.md](pitch.md). The pitch wins any conflict; record
 
 ## 2. Controls
 
-| Action | Keyboard / mouse | Gamepad |
-|---|---|---|
-| Move | WASD / arrows | left stick / d-pad |
-| Lantern strike | J or left mouse (strikes toward the cursor when the mouse is used) | X |
-| Sidestep (dodge) | Space | B |
-| Blessings 1–4 | 1 2 3 4 | LB, RB, LT, RT |
-| Interact / hold to offer | E | A |
-| Eat from pack | Q | Y |
-| Hearth ledger (at home) | Tab | Select/View |
-| Build (at home) | B | d-pad up (when not moving with it) → use Y-hold if conflicting; owner decides, must be shown on screen |
-| Pause / back | Esc | Start |
+| Action | Keyboard / mouse | Gamepad | Touch |
+|---|---|---|---|
+| Move | WASD / arrows | left stick / d-pad | drag anywhere on the left half (a stick appears under the thumb) |
+| Lantern strike | J or left mouse | X | Strike |
+| Sidestep (dodge) | Space | B | Step |
+| Blessings 1–4 | 1 2 3 4 | LB, RB, LT, RT | one button per carried blessing |
+| Use / hold to work or offer | E | A | Use |
+| Eat from pack (on the road) | Q | Y | Eat |
+| Plans (at home) | B | Y (D-015) | Plans |
+| Keeper ledger (at home) | Tab | Select/View | Ledger |
+| Pause | Esc | Start | the pause button |
+| Confirm in menus | Enter, Space or E | A | tap |
+| Back in menus, put a plan away | Esc or Backspace (Backspace only where Esc is pause: the map, a plan in hand) | B | tap |
 
-Rules: every action available on screen shows its key/button glyph in a parchment chip. The glyph set follows the last-used device. Menus are fully keyboard- and pad-navigable (engine `ui.stack` + `PadNav`).
+The bindings are `game/actions.ts`; the touch buttons are `ui/touch.ts`.
+
+Rules: every action available on screen shows its key/button glyph in a parchment chip. The glyph set follows the last-used device (keys, pad or touch). Menus are fully keyboard- and pad-navigable (engine `ui.stack` + `PadNav`). On touch the controls show only at the hearth, on the road and in the meadow while no panel is open; a phone held upright is asked to turn.
 
 ## 3. The traveller in the blight (combat)
 
 Solo, readable, fair. Short encounters. Closer to a brisk action-adventure than a bullet hell.
 
 - **Flame (health):** the lantern's flame, 100 at start. Shown as the lantern meter top-left *and* as the size of the warm circle around the traveller. At 0 the lantern gutters (see Falling).
-- **Lantern strike:** three-swing combo with the lantern staff (arc ≈ 120°, reach ≈ 130 px, 12/12/20 damage at untempered staff). Soft aim: the swing turns toward the nearest Hollow within 60° of facing (keyboard/pad), or toward the cursor (mouse). Each hit that lands shows gold sparks; each Hollow *broken* releases a mote of warm light that flies to the lantern (+flame, see Light returned).
+- **Lantern strike:** three-swing combo with the lantern staff (arc 150°, reach 140 px, 12/12/20 damage at untempered staff; the third swing knocks back 40 px). **The strike finds its target (D-016, D-022):** a press picks the best live Hollow or Warden within 250 px in any direction, turns to it, steps in up to 130 px and swings. A Warden is preferred to its companion, and anything that cannot be hurt right now is chosen last. The mouse or stick only leans the choice; with nothing in range the swing goes the way the traveller faces. A tap is remembered for 0.32 s and holding keeps swinging. The target wears a gold ground ring. Each hit that lands shows gold sparks; a swing that touches nothing shows a thin pale ring, and one on a shielded target a cold spark and a hint. each Hollow *broken* releases a mote of warm light that flies to the lantern (+flame, see Light returned). Staff steps multiply damage by 1.15, 1.35 and 1.55.
 - **Sidestep:** quick 220 px hop with 0.25 s of invulnerability, 0.7 s cooldown. Always available; Gale Step is the *long* damaging dash.
 - **Blessings:** cast from carried slots; each has a cooldown shown as a ring that refills. Casting makes the blessing's ground ring flare under your feet and raises a translucent **echo of the lending keeper** behind you for a beat (pitch ch. 9). Carried blessings sit as faint concentric dashed rings around your feet at all times, so you can see what you carry without the HUD.
-- **Pack:** berries (Q: +30 flame over 1.5 s; you can move, not strike) and, from the Low Fens on, tonics (+60 flame and +20% strike damage for 20 s). Pack capacity 4 at first; the store upgrades it.
-- **Light returned:** each Hollow broken returns +4 flame and 1–3 **light** (a currency shown as gold motes; it feeds Hearth rank, §6).
+- **Pack:** berries (Q: +30 flame over 1.5 s; you can move, not strike) and, from the Low Fens on, tonics (+60 flame and +20% strike damage for 20 s; eating picks a tonic when 60 or more flame is missing). Pack capacity 4 at first; a better pack is made at the store shelf (Gear, §5).
+- **Light returned:** each Hollow broken returns +3 flame and 0–2 **light** (Stalker 1, Flit 0–1, Spitter 0–1, Brute 1–2, Wick 1; D-028) (a currency shown as gold motes; it feeds Hearth rank, §6).
 - **Falling:** at 0 flame the page goes dim, "The lantern gutters…", and you wake at the hearthstone at dawn. Cleared stages of the region stay cleared. You keep everything except the berries/tonics you ate. No other penalty; the homecoming report still runs (time passed). Never a game over.
 
 ### Blessings (one per keeper)
@@ -58,7 +64,7 @@ Solo, readable, fair. Short encounters. Closer to a brisk action-adventure than 
 | **Gale Step** | Wind | Dash 420 px in the move direction, passing through Hollows and cutting each for 18 → 26 → 36. Invulnerable while dashing. III leaves a short gale that slows. | 4 s |
 | **Root Snare** | Leaf | Roots every Hollow within 260 px for 2.5 → 3.5 → 4.5 s. Rooted Hollows cannot move or lunge and take +25% strike damage. | 10 s |
 | **Tide Wall** | Water | A wave rolls out in the facing direction (width 320, travels 520), pushing Hollows back 240 px, 10 → 16 → 24 damage, **soaks** them 5 s (slowed 30%; Chain Spark does double to soaked). | 8 s |
-| **Stone Skin** | Stone | A shell that absorbs the next hit entirely (1 → 2 → 3 hits) for up to 12 s; when it cracks it staggers nearby Hollows at II+. | 12 s |
+| **Stone Skin** | Stone | A shell that absorbs the next hit entirely (1 → 2 → 3 hits) for up to 12 s; when it cracks it staggers nearby Hollows at II+. | 12 s, starting when the shell cracks or fades (D-013) |
 | **Kiln Breath** | Fire | A sweep of flame in a 90° cone, reach 300: 30 → 44 → 60 damage and burning (4/s for 3 s). | 9 s |
 | **Chain Spark** | Spark | A bolt to the nearest Hollow within 420 px that jumps to up to 3 → 4 → 5 more: 16 → 22 → 30 each. | 7 s |
 
@@ -78,13 +84,15 @@ All Hollows are dark husks with a frost light where the heart was. Every attack 
 | **Brute** | Heavy | Slow; big telegraphed slam (radius 200, 22 dmg); 90 hp; staggered by a full combo. |
 | **Wick** | Objective | A cold lamp planted in the ground that shields nearby Hollows with frost until you break it. Stationary, 40 hp. Teaches "snuff the cold light". |
 
-Each region re-skins these with its stolen element (tint + one twist: Draught Hollows get shoved by gusts, Fen Hollows leave slowing puddles, etc.). Twists are small and always telegraphed.
+Each region re-skins these with its stolen element (tint + one twist: gusts in the High Draught, thorns in the Greenwake, slowing puddles in the Low Fens, plated Hollows in Shalefall, cinders on the Cinder Steps, discharge in Stormfield). Twists are small and always telegraphed. Gusts shove and never hurt, so they are drawn as pale streaks and not as frost (D-023). Each region also scales its Hollows (`HOLLOW_SCALE` in `content/enemies.ts`): after the traveller is hurt, Hollows hold their next attack for a moment, longest in the High Draught, and the first glade of all opens with one Hollow and a slowed first telegraph.
 
 ### Regions and Wardens
 
-Each region is three **stages** on one painted backdrop family: two glades and the Warden's ground. A stage is a scrolling field (≈ 3000×1700) with 2–3 encounters; a gold-lit path marker shows the way on; cold wicks mark where the fight is. Stage clear = every Hollow broken; a warm wash crosses the ground (blight palette → dusk/gold palette) and the way opens. Checkpoint at each stage start.
+Each region is three **stages** on one painted backdrop family: two glades and the Warden's ground. The Ringworks has two stages (D-028). A stage is a scrolling field (3000×1700; a Warden's ground 2600×1600; the finale 2200×1500) with encounters that arrive in waves, and four gatherable nodes of the material the next building needs; an encounter not met after 22 s comes hunting; a gold-lit path marker shows the way on; cold wicks mark where the fight is. Stage clear = every Hollow broken; a warm wash crosses the ground (blight palette → dusk/gold palette) and the way opens. Checkpoint at each stage start.
 
 The **Warden** is a keeper who took a ring: a person, drawn like the traveller but frost-lit, using the *cold mirror* of the region's blessing, fighting beside their own Hollow companion (a large Hollow of the species you will befriend's kin). Break the Warden's ring (deplete their guard) and the fight ends: the ring cracks, the Warden kneels, the Hollow stills. Nobody is killed, ever.
+
+A Warden can always be hurt, except through Cairn's stone shell (two layers) or while a Wick lights it. A broken companion stays down for the rest of the fight and staggers its Warden for 3 s. Summons are finite: Wicks 2 a fight, Flits 3 calls of 2 with at most 4 standing (D-022). Guards: Gale 900, Briar 1050, Sluice 1400, Cairn 1450, Ashmother 1700, Glass 2200, the Ringwright 3000; the headless bot breaks Gale in about 42 s and the Ringwright in about 60 s.
 
 | # | Region | Element | Warden | Cold mirror they use | New Hollow | Keeper freed |
 |---|---|---|---|---|---|---|
@@ -96,40 +104,46 @@ The **Warden** is a keeper who took a ring: a person, drawn like the traveller b
 | 6 | Stormfield | Spark | Glass | chain bolts between her Hollows; break the chain | (mix) | Glimmoth |
 | ✦ | The Ringworks | all six | The Ringwright | cycles all six rings, one phase each, then all | — | — |
 
-Story beats per region are in the pitch (ch. 10) and must be delivered in-scene (a line from the Warden before/after, a detail in the fight): region 3 you learn Hollows were companions; region 4 the Warden's Hollow hesitates before it strikes (a visible half-second flinch on its first attack against you each phase); region 5 a broken ring returned to its Hollow wakes it (after the fight you hand the cracked ring to the Hollow: hold E; it warms); region 6 unlocks the mending bench.
+Story beats per region are in the pitch (ch. 10) and must be delivered in-scene (a line from the Warden before/after, a detail in the fight): region 3 you learn Hollows were companions; region 4 the Warden's Hollow hesitates before it strikes (a visible half-second flinch on its first attack against you each phase); region 5 a broken ring returned to its Hollow wakes it (after the fight you hand the cracked ring to the Hollow: hold Use for 1.2 s; it warms); region 6 unlocks the mending bench.
 
-Difficulty targets (first-time player, sensible loadout): regions 1–2 are completed without falling by most; the finale may take 2–3 attempts. A headless bot in `rules/combat` proves every stage is winnable with the expected loadout and is lost by standing still.
+Difficulty targets (first-time player, sensible loadout): regions 1–2 are completed without falling by most; the finale may take 2–3 attempts. A headless bot in `rules/combat` proves every stage is winnable with the expected loadout and is lost by standing still; `rules/campaign.test.ts` plays the whole book and holds lantern loss per expedition to 35–70% with no falls for a cared-for hearth (D-012).
+
+From the pause menu the traveller can walk home at any time and keeps what they carry (it asks first).
 
 ## 4. Making a friend (pitch ch. 3)
 
 After a Warden breaks, the freed creature waits in a quiet meadow version of the region (warm palette). No fight, nothing thrown.
 
-- Walk near; prompt: **"Hold E to offer a berry"**. Holding sets the lantern down and crouches.
+- Walk near (within 420 px); prompt: **"Hold E to offer a berry"**. Holding sets the lantern down and crouches.
 - A **ring of trust** (gold dashed circle around the creature) closes while you hold *and the creature is calm*. The creature edges closer as it closes.
-- Every few seconds the creature **startles** (ears up, hops back, a small "!" flick, the ring turns from gold to pale). Keep holding through a startle and the ring springs open by a third; **let go** and wait a breath until it settles (ring turns gold again), then hold again. "Twigjack comes close, backs off, and comes close again."
+- Every few seconds the creature **startles** (ears up, hops back, a small "!" flick, the ring turns from gold to pale). Keep holding through a startle (past 0.9 s of grace) and the ring springs open by a third; **let go** and wait a breath until it settles (ring turns gold again), then hold again. "Twigjack comes close, backs off, and comes close again."
 - Each keeper has a personality rhythm (Twigjack skittish and frequent; Kilnback slow and stubborn: long calm stretches but the ring closes slowly; Glimmoth is drawn in faster while your lantern is set down close…). Data-driven.
-- Costs one berry per attempt-start (you always have at least one: the meadow has a berry bush). It cannot be failed permanently; a full spring-open just starts over. Target: 30–50 s, succeeds for nearly everyone on the first or second try.
+- Costs one berry per offer, taken from the pack carried on the road; when the pack is empty the meadow's berry bush gives them for free, so it can never lock (D-021). It cannot be failed permanently; a full spring-open just starts over. Target: 30–50 s, succeeds for nearly everyone on the first or second try.
 - Success: hearts, the creature's ember glows its element colour, a naming plate ("Twigjack — will haul for the hearth. Lends Gale Step."), and it follows you home.
+- Walking home before the creature trusts you leaves it waiting: the region stays unfreed, the Warden stays broken, and the next trip there opens on the meadow with no fight (D-020).
+
+The rhythms are `content/befriend.ts`. This section is the one being reworked (see the note at the top).
 
 ## 5. The hearth
 
-Home is a walkable painted meadow (≈ 3800×2200) around the hearthstone, always in warm light. Day/night cycles while you are there (a full day ≈ 5 min real time at home; resting or travelling advances it faster).
+Home is a walkable painted meadow (a 25×15 grid of 150 px cells, 3750×2250) around the hearthstone, always in warm light. Day/night cycles while you are there (a full day is 300 s at home: dusk at 60%, night at 70%; resting or travelling advances it faster).
 
 ### What the player does at home (all of it)
 - **Hearthstone:** choose carried blessings (drag/select into open slots; bench shown beside, pitch ch. 8); rest until morning (advances the sim to dawn with a short montage); your flame refills here.
-- **Build:** open the plan list, pick a plan, place its gold dashed ghost anywhere it fits (pitch ch. 7); free keepers come and raise it (the traveller can help: hold E at the site). Cost is taken from the store when placed. Shows exactly "Sawmill · 12 wood, 6 stone" with have/need.
-- **Store:** fill the pack (berries, tonics) before leaving; see stockpiles.
-- **Forge / workbench:** queue gear upgrades (lantern staff, cloak, pack); a keeper finishes them over time ("Kilnback finished tempering your staff").
+- **Build:** open the plan list, pick a plan, place its gold dashed ghost anywhere it fits (pitch ch. 7); free keepers come and raise it (the traveller can help: hold E at the site, which also speeds a craft at a bench). Cost is taken from the store when placed, and returns if the plan is taken back before it is raised. Shows exactly "Sawmill · 12 wood, 6 stone" with have/need.
+- **Store:** one press fills the pack (berries, tonics) before leaving; setting out at the sign tops it up too; see stockpiles. Each shelf level holds 80 of each good.
+- **Benches:** ask for gear at the building whose keeper makes it (staff at the sawmill then the forge, cloak at the garden bed, pack at the store shelf); the keeper finishes it over time ("Kilnback finished tempering your staff").
 - **Ledger (Tab):** the pitch's table, one row per keeper: what it is doing and its state in plain words (Content, Working, Needs ore, Hungry, Tired, Idle: nothing to do). Each row says what would fix it. Rows are also where you can **pin** a keeper to one of its two jobs (default: Auto).
-- **Hand work:** berry bushes, deadwood and loose stone around the meadow can be gathered by hand (E), and goods waiting at a worksite can be carried to the store by hand, so nothing ever deadlocks before the right keeper arrives.
-- **The road sign:** opens the map; choose where to go.
+- **Hand work:** three berry bushes (5 berries each, 2 grow back a day), two deadwood, two loose stone and two fibre patches around the meadow can be gathered by hand: one press picks 2, holding keeps picking every 0.45 s, from within 150 px (D-017). Berries go to the pack first, then the store. Goods waiting at a worksite can be carried to the store by hand, so nothing ever deadlocks before the right keeper arrives.
+- **The road sign:** opens the map; choose where to go. A pack with fewer than 3 berries is said once, with "Set out anyway" / "Pick more", and never blocks leaving.
+- **The objective chip** always names a next thing: a nest for a new keeper first, then its blessing (D-025), and when nothing else is left, "Set out" or "Rest until morning".
 
 ### Keepers
 Each keeper has: element, two kinds of work, **hunger**, **rest**, **skill** and a nest.
 
-- **Hunger:** eats at dusk from the store (1 food; big keepers 2). No food → Hungry: works at half pace next day, blessing dimmed.
-- **Rest:** sleeps at night in its nest. No nest → Tired: half pace, blessing dimmed. (The first nest is given with the first keeper's tutorial.)
-- **Skill:** grows for each day spent working at something useful; thresholds give mastery: Apprentice → Skilled → Master = blessing **Tier I → II → III**. Target pacing: a keeper brought home in region N reaches II about two regions later if cared for, III near the finale for the early keepers.
+- **Hunger:** eats at dusk from the store (1 berry; Grubble and Kilnback 2). No food → Hungry: works at half pace next day, blessing dimmed.
+- **Rest:** sleeps at night in its nest. No nest → Tired: half pace, blessing dimmed. (The first nest costs nothing; later ones cost 4 wood.) While a mending bench stands, a dimmed blessing is whole again at dawn (D-013).
+- **Skill:** grows for each day spent working at something useful; mastery steps at 4 and 10 good work days (a trough makes each day count 1.25): Apprentice → Skilled → Master = blessing **Tier I → II → III**. Target pacing: a keeper brought home in region N reaches II about two regions later if cared for, III near the finale for the early keepers.
 - **Mood** is the readable sum: Content when fed, rested and busy. The sprout on Tumblemoss blooms, etc. (per-keeper happy tell from the pitch).
 - Keepers pick work themselves each morning: their element's work, whichever of the two is most needed (Auto), unless pinned.
 
@@ -146,21 +160,36 @@ Each keeper has: element, two kinds of work, **hunger**, **rest**, **skill** and
 `berries` (food), `wood`, `stone`, `fibre`, `ore`, `ingots`, `tonics`, and `light` (returned by broken Hollows; not stored in the store, feeds rank). Goods are produced **at worksites** and only count once hauled to the store (by Twigjack, or by hand). Regions also contain a few gatherable nodes of the material the *next* building needs, so costs are always reachable before the producing keeper exists.
 
 ### Buildings (plans)
-Nest (per keeper), Store shelf (capacity + pack size), Garden bed (up to 3), Sawmill, Still, Quarry, Forge, Dynamo (+ lamps placed automatically around built things), Mending bench, Trough (keepers eat better: +skill rate). Each has a cost, a footprint, a build effort, and 1–2 upgrade levels. Plans unlock with the keeper that works them (table above) so each homecoming introduces exactly one new plan.
+Nest (per keeper), Store shelf (capacity; the pack is made here), Garden bed (up to 3), Sawmill, Still, Quarry, Forge, Dynamo (+ lamps placed automatically around built things), Mending bench, Trough (keepers learn faster: skill ×1.25). Each has a cost, a footprint, a build effort, and up to two upgrade levels. Plans unlock with the keeper that works them (table above) so each homecoming introduces exactly one new plan.
+
+| Plan | Cost | Upgrade (Hearth level needed) |
+|---|---|---|
+| Nest | 4 wood (the first is free) | — |
+| Store shelf | stands from the start | 10 wood, 8 stone (3); 14 wood, 12 stone (4) |
+| Garden bed | 6 wood, 4 fibre; a second at level 2, a third at level 4 | 8 wood, 6 stone, 4 fibre (3) |
+| Sawmill | 12 wood, 6 stone | 10 wood, 8 stone (3) |
+| Still | 10 wood, 6 stone, 4 fibre | 10 wood, 10 stone, 6 fibre (4) |
+| Quarry | 14 wood, 8 stone | 16 wood, 14 stone (5) |
+| Forge | 16 stone, 6 ore, 8 wood | 20 stone, 8 ingots (6) |
+| Dynamo | 10 ingots, 12 stone, 6 wood | 12 ingots, 12 stone (7) |
+| Mending bench | 8 ingots, 10 wood, 6 fibre | — |
+| Trough | 8 wood, 8 stone (from Hearth level 3) | — |
+
+A day's work at level 1: lumber 16 wood; planting 4 berries (watered ×2); gathering 7 berries; brewing 4 tonics (3 berries each); quarrying 7 stone and 4 ore; smelting 8 ingots (2 ore each). Twigjack hauls 12 a load. The full tables are `content/buildings.ts` and `content/hearth.ts`.
 
 ### Night, lamps and Hollows at the edge
-The hearthstone holds a warm circle; Kilnback's kindling and Glimmoth's lamps widen it. After dark a Hollow may **test the light**. If everything built stands inside warm light, it turns back (always visible if you are home at night; a report line if away). If something stands outside it, the Hollow snuffs that worksite's waiting goods (a small, clearly-reported loss) — never keepers, never the store. With a charged dynamo and lamps the hearth is fully safe. There is no live base-defence combat in v1 (D-006).
+The hearthstone holds a warm circle; Kilnback's kindling and Glimmoth's lamps widen it. After dark a Hollow may **test the light** (on 65% of nights). If everything built stands inside warm light, it turns back (always visible if you are home at night; a report line if away). If something stands outside it, the Hollow snuffs that worksite's waiting goods (a small, clearly-reported loss) — never keepers, never the store. With a charged dynamo and lamps the hearth is fully safe. There is no live base-defence combat in v1 (D-006).
 
 ### While you are away → "When you come home" (pitch ch. 6)
-An expedition takes **two days** of hearth time (one if you fell). On return the sim is advanced deterministically and a parchment report lists, in plain sentences, exactly what happened: goods gained, things finished, tiers that rose, anyone who went hungry or tired and which blessing is dimmed because of it, and what the Hollow did at the lamps. The report is the main teaching tool for the hearth: every line names a cause the player can act on.
+An expedition takes **two days** of hearth time, however it ends, except a fall, which takes one (D-024). On return the sim is advanced deterministically and a parchment report lists, in plain sentences, exactly what happened: goods gained, things finished, tiers that rose, anyone who went hungry or tired and which blessing is dimmed because of it, and what the Hollow did at the lamps. The report is the main teaching tool for the hearth: every line names a cause the player can act on. The page shows up to five lines (three at large text) and counts the rest, so the way back to the hearth never scrolls away (D-027).
 
 ### Hearth rank
-Rank rises with **warmth**: light returned from the blight, keepers at home, buildings raised and keeper mastery. Shown as "Hearth Lv N" (pitch ch. 4 chip). Rank opens blessing slots (2, 4, 6) and plan upgrades. "Running the hearth well is how you level up."
+Rank rises with **warmth**: light returned from the blight (1 each), keepers at home (20 each), building levels (10 each), keeper mastery steps (15 each) and gear steps (5 each). Levels 2 to 8 come at 60, 150, 280, 400, 500, 640 and 800 warmth (D-029). Shown as "Hearth level N" (the pitch's ch. 4 chip reads "Hearth Lv"). Rank opens blessing slots (2, 4, 6) and plan upgrades. "Running the hearth well is how you level up."
 
 ### Gear from the hearth
-- **Lantern staff** (strike damage): Untempered → Bound → Forge-lit I/II (D-012). Before the forge exists the first step is "Bound staff" (wood + fibre) at the workbench; tempering needs ingots.
-- **Cloak** (max flame): Travelling cloak → Mosswoven I/II (fibre) → adds +20/+40/+60 flame.
-- **Pack** (carried food): 4 → 6 → 8, from Store shelf levels.
+- **Lantern staff** (strike damage ×1.15 / ×1.35 / ×1.55): Untempered → Bound → Forge-lit I/II (D-012). Bound staff: 6 wood, 4 fibre, made by Twigjack at the sawmill. Forge-lit I: 4 ingots, 4 wood; Forge-lit II: 8 ingots, made by Kilnback at the forge.
+- **Cloak** (max flame +20/+40/+60), made by Tumblemoss at a garden bed: 6 fibre; 10 fibre, 6 berries; 14 fibre, 2 tonics.
+- **Pack** (carried food): 4 → 6 → 8, made by Twigjack at the store shelf once the shelf is level 2, then 3: 8 wood, 6 fibre; then 6 wood, 8 fibre, 20 berries (D-017).
 
 ## 6. The book: chapter beat sheet (onboarding = the first three chapters)
 
@@ -172,7 +201,7 @@ Every beat introduces **one** idea, with one on-screen prompt, at the moment it 
 | Prologue (3 short pages, skippable) | Story pages | the Ringwright, Hollows, your lantern, the one rule | — |
 | A hearth at dusk | Hearth (dark) | Move; **gold = go here** | "Carry your flame to the hearthstone" |
 | | | Hold E to interact | "Light the hearthstone (hold E)" |
-| | | Gather by hand | "Pick berries for the road (E)" |
+| | | Gather by hand (press, or hold to keep picking) | "Pick berries for the road (E)" |
 | | | Strike; **frost = harm**; light returned | "Something cold is at the edge. Strike it (J / click)" |
 | | | The road sign and the map | "Take the road to the High Draught" |
 | The High Draught 1 | Expedition | Telegraphs + sidestep | "Break the Hollows" |
@@ -189,14 +218,15 @@ Every beat introduces **one** idea, with one on-screen prompt, at the moment it 
 | The Ringworks | Finale | everything | "Six blessings against six stolen rings" |
 | The last page | Ending | the choice | — |
 
-**The ending.** With the Ringwright's rings broken you hold the ember of his oldest companion, and its Hollow is in front of you. Two choices, both valid, both shown as warm-vs-cold: **Mend it** (hold E to return the ember: the Hollow wakes, the Ringwright weeps; the warm ending: the valley's hearthstones light one by one) or **Keep it** (the ember becomes a seventh ring on *your* hand: your lantern turns frost; the cold ending, one quiet page, then the title offers "Turn back the page" to choose again). Then credits, and Continue returns you to your hearth to keep tending it.
+**The ending.** With the Ringwright's rings broken you hold the ember of his oldest companion, and its Hollow is in front of you. Two choices, both valid, both shown as warm-vs-cold: **Mend it** (hold E to return the ember: the Hollow wakes, the Ringwright weeps; the warm ending: the valley's hearthstones light one by one) or **Keep it** (the ember becomes a seventh ring on *your* hand: your lantern turns frost; the cold ending, one quiet page, then the title offers "Turn back the page" to choose again). A third answer, "Not yet. Back to the hearth", leaves the question for later (D-027). Then credits, and Continue returns you to your hearth to keep tending it.
 
 ## 7. Screens and UI
 
 Parchment chips and notes with irregular corner radii and an offset ink shadow, IM Fell English italic for titles and Alegreya Sans for body (bundled as local font files or a close system fallback stack: no runtime network calls). Ink `#2a2130` on parchment `#e6d5ae`; gold `#f2b54a` for "yours"; frost `#bfeee6` only for harm.
 
-- **HUD (blight):** lantern flame meter (top-left), light motes count, blessing rings with key glyphs and cooldown sweep (bottom-centre), pack count (bottom-left), objective chip (top-centre), Warden guard bar when present (top-centre under the chip, frost).
-- **HUD (hearth):** Hearth Lv chip, day/dusk/night chip, stockpile chips (berries, wood, stone, …; only those that exist yet), contextual prompt chip near the thing you can use.
+- **HUD (blight):** lantern flame meter (top-left), light carried, all four blessing slots with key glyphs and cooldown sweep (bottom-centre; a slot not yet open says so), pack count (bottom-left), objective chip with "Stage N of M" (top-centre), Warden guard bar when present (top-centre under the chip, frost) and a gold name over the Warden.
+- **Touch:** a floating stick on the left, Use / Strike / Step / Eat and the carried blessings on the right, pause in the letterbox (D-018, D-031).
+- **HUD (hearth):** Hearth level chip, day/dusk/night chip, stockpile chips (berries, wood, stone, …; only those that exist yet), contextual prompt chip near the thing you can use.
 - **Panels:** hearthstone (blessings), plans (build), ledger, store/pack, forge, map, homecoming report, pause/settings (volumes, text scale, reduced motion, screen shake off, reset story with confirm), how-to-play page (controls + the one rule; reachable from title and pause).
 - Plain words. No jargon the pitch does not use. Sentence case. Short.
 
@@ -206,4 +236,21 @@ All synthesised (engine audio recipes). Warm = soft plucks, low wooden knocks, h
 
 ## 9. Out of scope for v1 (parked)
 
-Touch/phone layout, live base defence, co-op, more than six keepers, procedural regions, localisation (keep all copy in `content/lines` so it can be done later), achievements.
+Live base defence, co-op, more than six keepers, procedural regions, localisation (keep all copy in `content/lines` so it can be done later), achievements.
+
+## 10. Mismatches for the PM
+
+Places where this page (or another doc) and the code disagree on intent. They are listed, not resolved: each needs a decision.
+
+1. **Nest first, or the empty slot first, on the homecoming page.** D-025 (hearth-loop) says nest before blessing, and the hearth's objective chip follows it. The homecoming page's "what to do next" (`suggest()` in `game/run.ts`) still offers the open blessing slot before the nest. `STATUS.md` lists it as open.
+2. **Light and flame per Hollow.** This page first said +4 flame and 1–3 light per break; the code gives +3 flame and 0–2 light (recorded as D-028). The page now states the code. Rank pacing ("slot 2 before region 2 ends, slot 3 by the end of Shalefall, slot 4 by Stormfield") was written against the older numbers and has not been re-checked by play.
+3. **The Ringworks has two stages.** §3 first said every region is three stages; `content/regions.ts` gives the Ringworks two. Its own file header still says "three stages per region".
+4. **How to play says the mouse aims the strike.** `docs/how-to-play.md` reads "On the road the mouse aims your strike. With a gamepad, the keyboard alone or touch you strike the way you face." Since D-016 the strike finds its target and the mouse or stick only leans the choice. `docs/workstreams/touch.md` words it the same older way. The file is not in this lane; it needs a line changed, and the in-game How to play copy should be read against it.
+5. **Three gather reaches.** `HEARTH.pickReach` 150 and `pickSeconds` 0.45 (the hearth scene), `TRAVELLER.stageGather.reach` 125 (the road), and `TRAVELLER.gather { hold 0.5, reach 90 }`, whose comment says "the hearth scene reads it" but which only the combat bot reads now. The hold-to-gather work in flight should leave one rule and remove the dead constant.
+6. **A walk home costs two days.** This page said "two days (one if you fell)". The code agrees, and a walk home from the pause menu after ten seconds on the road also costs the full two days. `docs/workstreams/journey.md` once said one day for an early walk home; `playtest.md` calls that a slip. Stated here as the code has it (D-024); confirm it is intended.
+7. **Six lines or five on the homecoming page.** D-014 says six; the code shows five at normal text since journey-truth (D-027). When a report is longer than the room, the page shows one line fewer than the room and then the count (four lines and "And n more"; two at large text).
+8. **The pack and the store shelf.** This page first said the pack grows "from Store shelf levels". In the code it is a gear step that Twigjack makes at the shelf, with its own cost, once the shelf has the level. The page now says so; the pitch does not speak to it.
+9. **Pacing and difficulty targets are unproven by people.** "75–100 minutes to the ending", "regions 1–2 completed without falling by most", "the finale may take 2–3 attempts" and the befriend target of 30–50 s are design targets. The bot and the campaign test bound lantern loss; no person's play time has been measured.
+10. **Build on a gamepad.** The control table first left it to the owner ("d-pad up … or Y-hold"). The code and D-015 use Y at the hearth, which is also Eat on the road; the two never meet because eating has no use at home. Stated here as built.
+11. **"Hearth Lv" or "Hearth level".** The pitch's chip reads "Hearth Lv"; the copy now reads "Hearth level N" everywhere (`content/lines/hearth.ts`), changed for plain words. Not recorded as a decision against the pitch.
+12. **Save timing.** This page said the game saves "at every hearth visit, stage clear and scene change". The flow also commits every 10 s while a scene runs. Stated here as built.
