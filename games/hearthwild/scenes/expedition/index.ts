@@ -8,6 +8,7 @@
  */
 import type { Camera } from '@thunderclap-engine/engine/render';
 import { AMBIENT, PALETTE, PICTURE_BOOK_POST } from '../../art';
+import { regionMood } from '../../audio';
 import { BLESSING_META, TRAVELLER } from '../../content/blessings';
 import { GATHER } from '../../content/gather';
 import { AWAY_DAYS } from '../../content/hearth';
@@ -255,7 +256,7 @@ class ExpeditionScene implements GameScene {
     (this.hud.root as HollowPick).hwHollowAt = this.hollowAt;
     this.prepare(stage.destination === 'ringworks');
     ctx.post?.set(PICTURE_BOOK_POST);
-    ctx.music(stage.ground === 'finale' ? 'finale' : 'blight');
+    ctx.music(stage.ground === 'finale' ? 'finale' : regionMood(stage.destination));
     ctx.sound?.ambience('blightWind');
     this.snap();
     this.syncHud(0);
