@@ -121,10 +121,15 @@ export async function walkTo(
           await set(down, !sideways && turn);
           await set(up, !sideways && !turn);
         } else {
-          await set(right, dx > slack);
-          await set(left, dx < -slack);
-          await set(down, dy > slack);
-          await set(up, dy < -slack);
+          // Inside the slack on both axes and still not done: the fact wants it nearer than
+          // the slack is wide, so keep closing on the longer axis (to within a few px).
+          const near = Math.abs(dx) <= slack && Math.abs(dy) <= slack;
+          const sx = near ? (Math.abs(dx) >= Math.abs(dy) ? 4 : Infinity) : slack;
+          const sy = near ? (Math.abs(dy) > Math.abs(dx) ? 4 : Infinity) : slack;
+          await set(right, dx > sx);
+          await set(left, dx < -sx);
+          await set(down, dy > sy);
+          await set(up, dy < -sy);
         }
       }
       await sleep(50);

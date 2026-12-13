@@ -7,8 +7,9 @@
  *
  * The game's clock. Every page counts game time (kit/clock.ts), and `page.waitForTimeout(ms)`
  * waits that long on the game's clock: never less than `ms` on the wall, longer when the
- * machine is busy and the game is running slow. A fixed sleep is still a poor way to wait
- * (wait for the fact: kit `until`), but it no longer breaks under load.
+ * machine is busy and the game is running slow. Waits under half a second stay plain sleeps
+ * (a key hold cannot afford the frame it costs to ask the page). A fixed sleep is still a poor
+ * way to wait (wait for the fact: kit `until`); a long one no longer runs short under load.
  *
  * Failures that speak. When a test fails, what every page showed is attached (`facts`: the
  * place, its `data-*`, the prompt, the open page and its buttons), with the console and a
@@ -17,6 +18,7 @@
  *
  * Specs import `test` and `expect` from this file instead of '@playwright/test'.
  */
+import { writeFile } from 'node:fs/promises';
 import { test as base, type Page } from '@playwright/test';
 import { facts, gameSeconds, installClock, sayFacts } from './kit';
 
@@ -108,19 +110,27 @@ export const test = base.extend<{ guards: undefined }>({
           const tag = open.length > 1 ? `-${i + 1}` : '';
           const f = await facts(page);
           where.push(sayFacts(f));
+          // Written as files in the test's own folder (test-results/run/<test>/), so they can
+          // be read without a report viewer.
+          const factsFile = testInfo.outputPath(`facts${tag}.json`);
+          await writeFile(factsFile, JSON.stringify(f, null, 2));
           await testInfo.attach(`facts${tag}`, {
-            body: JSON.stringify(f, null, 2),
+            path: factsFile,
             contentType: 'application/json',
           });
           const lines = consoles.get(page) ?? [];
           if (lines.length > 0) {
+            const consoleFile = testInfo.outputPath(`console${tag}.txt`);
+            await writeFile(consoleFile, lines.join('\n'));
             await testInfo.attach(`console${tag}`, {
-              body: lines.join('\n'),
+              path: consoleFile,
               contentType: 'text/plain',
             });
           }
-          const png = await page.screenshot({ timeout: 5000 }).catch(() => null);
-          if (png) await testInfo.attach(`screen${tag}`, { body: png, contentType: 'image/png' });
+          const screenFile = testInfo.outputPath(`screen${tag}.png`);
+          const png = await page.screenshot({ path: screenFile, timeout: 5000 }).catch(() => null);
+          if (png)
+            await testInfo.attach(`screen${tag}`, { path: screenFile, contentType: 'image/png' });
         }
         if (where.length > 0) {
           testInfo.annotations.push({ type: 'where', description: where.join('  ||  ') });

@@ -1,13 +1,16 @@
 /**
- * Before the first test: load the game once from each server. The dev server transforms every
+ * Before the first test: wait for this run's turn at the browser (kit/queue.ts: one run at a
+ * time on a machine), then load the game once from each server. The dev server transforms every
  * module on first request; without this the first tests of a run (several browsers at once,
  * all asking a cold server) spend their boot wait on the server and fail for it. It is also
  * the earliest, plainest place to say "the game does not boot at all".
  */
 import { chromium, type FullConfig } from '@playwright/test';
 import { DEV_URL, PREVIEW_URL } from '../ports';
+import { release, takeTurn } from './queue';
 
-export default async function warm(config: FullConfig): Promise<void> {
+export default async function warm(config: FullConfig): Promise<() => void> {
+  await takeTurn(config.rootDir);
   const use = config.projects[0]?.use;
   const browser = await chromium.launch({ args: use?.launchOptions?.args });
   try {
@@ -26,7 +29,12 @@ export default async function warm(config: FullConfig): Promise<void> {
         await page.close();
       }
     }
+  } catch (err) {
+    release();
+    throw err;
   } finally {
     await browser.close();
   }
+  // Playwright runs what this returns when the whole run is over.
+  return () => release();
 }

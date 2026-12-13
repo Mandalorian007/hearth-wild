@@ -104,7 +104,8 @@ test.describe('kit: waiting and pressing', () => {
     expect(from.source).toBe('mirror');
     await gameSeconds(page, 0.5);
     const to = await gameClock(page);
-    expect(to.sim - from.sim).toBeGreaterThanOrEqual(0.5);
+    // To within a frame of the sim (8 steps), which is how `gameSeconds` counts.
+    expect(to.sim - from.sim).toBeGreaterThanOrEqual(0.5 - 8 / 60 - 1e-9);
     expect(to.sim - from.sim).toBeLessThanOrEqual(to.wall - from.wall + 0.05);
   });
 
@@ -210,6 +211,9 @@ test.describe('kit: pages and walking', () => {
       must: false,
     });
     expect(inWall).toBe(false);
-    expect((await facts(page)).data.held).toBe('');
+    // (The toy says what is held once a frame, so the fact is waited for, not read at once.)
+    await until(page, 'every key to be let go', async () => (await facts(page)).data.held === '', {
+      game: 2,
+    });
   });
 });

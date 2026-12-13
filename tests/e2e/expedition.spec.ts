@@ -1322,7 +1322,9 @@ test.describe('storm and the hall', () => {
     const full = await fact(page, 'flame');
     // Round to the lamp at the foot of the pair, off the bolt's line.
     await walkTo(page, 560, 1000);
-    await walkTo(page, 650, 1216);
+    // The lamp stands at (760, 1216) and is offered within 150: 110 west of it, to within 20.
+    // (To within the default 40 the walk could end 152 away, and did one time in ten.)
+    await walkTo(page, 650, 1216, 20);
     await expect(root).toHaveAttribute('data-prompt', 'light');
     await tap(page, 'KeyE');
     expect(await lamps(page)).toBe('0/10');

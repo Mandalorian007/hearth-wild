@@ -114,33 +114,70 @@ export function gameSpeed(from: Clock, to: Clock): number | null {
  * a slow game needs. A game that is not running (paused, a page with no game, frames stopped)
  * is not waited for: the wait then ends after `seconds` of the wall, as a plain sleep would.
  * The wall is capped at four times the ask plus 5 s, so a stopped clock can never hang a test.
+ *
+ * "That much play" is counted to within one frame's worth (8 steps, 133 ms): even at full speed
+ * the sim trails the wall by up to a frame, and waiting that frame out turned a 150 ms key
+ * hold into 300 ms. Measured on `hearth.spec.ts` "held Strike turns to the Hollow", alone,
+ * 15 runs: 0 failed on plain sleeps, 9 failed when the wait insisted on the last step (the
+ * traveller walked 130 px where 45 were meant). So the watching is done inside the page in one call, beside the sleep, not by round trips.
  */
+/** The most the sim trails the wall at full speed: one frame of 8 steps. */
+const FRAME_LAG = 8 / 60;
+
+/** Waits shorter than this many seconds are slept on the wall alone. */
+const SHORT = 0.5;
+
 export async function gameSeconds(page: Page, seconds: number): Promise<void> {
   if (seconds <= 0) return;
-  const from = await gameClock(page);
-  const t0 = Date.now();
-  await sleep(seconds * 1000);
-  if (from.source === 'none') return;
-  const cap = t0 + seconds * 4000 + 5000;
-  let last = from.sim;
-  let moved = Date.now();
-  for (let look = 0; ; look++) {
-    const now = await gameClock(page);
-    // A game that did not move at all through the wait is paused: the wall's time is the answer.
-    if (look === 0 && now.sim === from.sim) return;
-    // A new page (a reload) starts a new clock: what was waited so far stands.
-    if (now.source !== from.source || now.sim < last) return;
-    const left = seconds - (now.sim - from.sim);
-    if (left <= 1 / 120 || Date.now() >= cap) return;
-    if (now.sim !== last) {
-      last = now.sim;
-      moved = Date.now();
-    } else if (Date.now() - moved > 1000) {
-      // Standing still for a second: paused, or no frames. Do not wait for it.
-      return;
-    }
-    await sleep(Math.min(Math.max(left * 1000, 20), 250));
-  }
+  const need = seconds - FRAME_LAG;
+  // Under half a second it is a plain sleep. Asking the page anything costs up to a frame
+  // (the call waits its turn on the page's one thread; worst frame seen 150 ms), which a
+  // short key hold cannot afford: with one call beside a 150 ms hold the same test still
+  // failed 1 run in 15.
+  if (seconds < SHORT) return sleep(seconds * 1000);
+  const watched = page
+    .evaluate(
+      ([seconds, need]) =>
+        new Promise<void>((done) => {
+          const w = window as unknown as MirrorWindow;
+          const read = (): number | null => {
+            const time = w.__hw?.loop?.time;
+            if (time && typeof time.simTime === 'number') return time.simTime;
+            return w.__e2eClock ? w.__e2eClock.sim : null;
+          };
+          const from = read();
+          if (from === null) return done();
+          const t0 = performance.now();
+          const cap = seconds * 4000 + 5000;
+          let last = from;
+          let moved = t0;
+          const timer = setInterval(() => {
+            const now = performance.now();
+            const sim = read();
+            const end = (): void => {
+              clearInterval(timer);
+              done();
+            };
+            if (sim === null || sim < last || now - t0 >= cap) return end();
+            const walled = now - t0 >= seconds * 1000;
+            // Asked-for play has passed (to within a frame) and so has the wall.
+            if (walled && sim - from >= need) return end();
+            // It did not move at all through the wait: paused. The wall's time is the answer.
+            // (A quarter second at least: one late frame is not a pause.)
+            if (walled && now - t0 >= 250 && sim === from) return end();
+            if (sim !== last) {
+              last = sim;
+              moved = now;
+            } else if (walled && now - moved > 1000) {
+              // Standing still for a second: paused, or no frames. Do not wait for it.
+              return end();
+            }
+          }, 4);
+        }),
+      [seconds, need] as const,
+    )
+    .catch(() => undefined);
+  await Promise.all([sleep(seconds * 1000), watched]);
 }
 
 /**

@@ -138,8 +138,9 @@ drops time when a frame takes longer than 133 ms (8 steps), and headless Chromiu
 from that. On a busy machine the game runs at half speed (measured: 0.57x in a glade at load
 28). "The Hollow reaches you within 6 seconds" is true of game seconds only. So budgets in the
 kit are game seconds: `until(…, { game: 20 })`, `walkTo(…, { game: 14 })`,
-`gameSeconds(page, 2)`. `page.waitForTimeout(ms)` itself is game time in this suite (the
-fixture sees to it): never shorter than `ms`, longer when the game is running slow. Never write
+`gameSeconds(page, 2)`. `page.waitForTimeout(ms)` of half a second or more is game time in this suite
+(the fixture sees to it): never shorter than `ms`, longer when the game is running slow. Shorter
+ones are plain sleeps: a key hold cannot afford the frame it costs to ask the page. Never write
 a loop on `Date.now()`.
 
 **3. On the dev server, do not wait at all for things that only take time.** `fastForward(page,
