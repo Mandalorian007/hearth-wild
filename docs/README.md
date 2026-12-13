@@ -2,6 +2,8 @@
 
 | Doc | What it is |
 |---|---|
+| [../README.md](../README.md) | What the game is, how to play, run, test and deploy it. |
+| [how-to-play.md](how-to-play.md) | The player's guide: the one rule, the controls, each place. |
 | [design/pitch.md](design/pitch.md) | **Canonical pitch** (the user's concept, transcribed). [pitch-demo.html](design/pitch-demo.html) is the original artifact, verbatim: also the art reference. |
 | [design/game-design.md](design/game-design.md) | The game derived from the pitch: loop, controls, combat, befriending, hearth, chapter beats, UI, sound. |
 | [design/art-direction.md](design/art-direction.md) | The picture-book look, the light rule, palette, UI style. |

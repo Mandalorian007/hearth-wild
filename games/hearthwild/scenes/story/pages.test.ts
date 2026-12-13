@@ -1,26 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { hasLine } from '../../content/lines';
-import { chapterPages, PLACEHOLDER_BOOK, readStoryBook } from './pages';
+import { STORY_SEQUENCES } from '../../content/lines/story';
+import { chapterPages, readStoryBook } from './pages';
 
 describe('story pages', () => {
-  it('has a two-page placeholder prologue and both endings', () => {
-    expect(chapterPages('prologue', {})).toHaveLength(2);
-    expect(chapterPages('mend', {})).toHaveLength(1);
-    expect(chapterPages('keep', {})).toHaveLength(1);
+  it('reads every written chapter, and both endings by the names the flow uses', () => {
+    for (const name of Object.keys(STORY_SEQUENCES)) {
+      expect(chapterPages(name).length, name).toBeGreaterThan(0);
+    }
+    expect(chapterPages('prologue')).toHaveLength(3);
+    expect(chapterPages('mend')).toHaveLength(3);
+    expect(chapterPages('keep')).toHaveLength(1);
   });
 
-  it('never returns an empty chapter', () => {
-    expect(chapterPages('not-written-yet', {}).length).toBeGreaterThan(0);
+  it('opens the prologue for a chapter that is not in the book', () => {
+    expect(chapterPages('not-written')).toBe(chapterPages('prologue'));
   });
 
-  it('has copy for every placeholder line', () => {
-    const all = [...Object.values(PLACEHOLDER_BOOK).flat(), ...chapterPages('nope', {})];
-    for (const p of all) {
-      for (const id of [p.title, ...p.body]) expect(id && hasLine(id), id).toBe(true);
+  it('has copy for every line of every page', () => {
+    for (const name of [...Object.keys(STORY_SEQUENCES), 'mend', 'keep']) {
+      for (const p of chapterPages(name)) {
+        for (const id of [p.kicker, p.title, p.sub, ...p.body, p.closing]) {
+          if (id !== undefined) expect(hasLine(id), id).toBe(true);
+        }
+      }
     }
   });
 
-  it('prefers the story module when it defines the chapter', () => {
+  it('drops chapters that are not lists of pages', () => {
     const book = readStoryBook({
       './story.ts': {
         STORY_PAGES: {
@@ -33,6 +40,6 @@ describe('story pages', () => {
     });
     expect(Object.keys(book)).toEqual(['prologue']);
     expect(chapterPages('prologue', book)[0]?.id).toBe('p1');
-    expect(chapterPages('mend', book)).toBe(PLACEHOLDER_BOOK.mend);
+    expect(chapterPages('mend', book)).toBe(book.prologue);
   });
 });

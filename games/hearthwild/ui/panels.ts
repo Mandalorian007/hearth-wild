@@ -33,15 +33,21 @@ const VOLUME_BUSES = ['master', 'music', 'sfx', 'ui'] as const;
 
 function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
   const { audio, settings } = ctx;
-  const volumes = VOLUME_BUSES.map(
-    (bus) =>
-      slider(
-        line(`shell.settings.volume.${bus}`),
-        audio.settings[bus].volume,
-        (v) => audio.setVolume(bus, v),
-        { min: 0, max: 1, step: 0.05, format: pct },
-      ).element,
-  );
+  const volumes = VOLUME_BUSES.map((bus) => {
+    // The engine's slider speaks its value to a screen reader; this shows it on the page too.
+    const readout = h('output', { 'aria-hidden': 'true' }, pct(audio.settings[bus].volume));
+    const row = slider(
+      line(`shell.settings.volume.${bus}`),
+      audio.settings[bus].volume,
+      (v) => {
+        audio.setVolume(bus, v);
+        readout.textContent = pct(v);
+      },
+      { min: 0, max: 1, step: 0.05, format: pct },
+    );
+    row.element.append(readout);
+    return row.element;
+  });
 
   const scaleButtons = TEXT_SCALES.map((scale) => {
     const b = button(ctx, `${scale}%`, () => {
@@ -98,11 +104,10 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
     h('div', { class: 'hw-col' }, ...volumes),
     h('h3', null, line('shell.settings.comfort')),
     h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element),
-    h('h3', null, line('shell.settings.story')),
-    h('div', { class: 'hw-row' }, reset),
     h(
       'div',
-      { class: 'hw-row', 'data-end': '' },
+      { class: 'hw-row', 'data-split': '' },
+      reset,
       button(ctx, line('shell.close'), close, { variant: 'primary' }),
     ),
   );
@@ -120,45 +125,74 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
     keys(kb(a)),
     keys(pad(a)),
   ];
+  const withWords = (glyphs: HTMLElement, words: string): HTMLElement =>
+    h('span', { class: 'hw-keys-words' }, glyphs, words);
   const blessings: Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 
+  // What the hearth, the road and the meadow really read (game/actions.ts), in the order a
+  // new player meets them.
   const rows: [string, Node | string, Node | string][] = [
     [line('shell.how.move'), line('shell.how.move.keys'), line('shell.how.move.pad')],
-    [line('shell.how.strike'), line('shell.how.strike.keys'), keys(pad('strike'))],
+    both(line('shell.how.interact'), 'interact'),
+    [
+      line('shell.how.strike'),
+      withWords(keys(kb('strike')), line('shell.how.strike.keys')),
+      keys(pad('strike')),
+    ],
     both(line('shell.how.sidestep'), 'sidestep'),
     [line('shell.how.blessings'), keys(...blessings.map(kb)), keys(...blessings.map(pad))],
-    both(line('shell.how.interact'), 'interact'),
     both(line('shell.how.eat'), 'eat'),
-    both(line('shell.how.ledger'), 'ledger'),
     [line('shell.how.build'), keys(kb('build')), line('shell.how.build.pad')],
+    both(line('shell.how.ledger'), 'ledger'),
     both(line('shell.how.pause'), 'pause'),
+    [line('shell.how.menus'), line('shell.how.menus.keys'), line('shell.how.menus.pad')],
   ];
 
+  const place = (id: 'hearth' | 'road' | 'meadow'): HTMLElement[] => [
+    h('h3', { 'data-note': '' }, line(`shell.how.${id}`)),
+    h('p', { 'data-note': '' }, line(`shell.how.${id}Body`)),
+  ];
+
+  // At the two largest text sizes the page keeps the rule and the controls; the three notes
+  // (each scene says the same on screen as you play) make room for them.
+  const attrs: Record<string, string> = { class: 'hw-how' };
+  if (ctx.settings.textScale > 1.2) attrs['data-big'] = '';
   return h(
     'div',
-    { class: 'hw-how' },
-    h('h3', null, line('shell.how.rule')),
-    h('p', { class: 'hw-rule' }, line('shell.how.ruleBody')),
-    h('h3', null, line('shell.how.controls')),
+    attrs,
     h(
-      'table',
-      { class: 'hw-controls' },
+      'div',
+      { class: 'hw-how-words' },
+      h('h3', null, line('shell.how.rule')),
+      h('p', { class: 'hw-rule' }, line('shell.how.ruleBody')),
+      ...place('hearth'),
+      ...place('road'),
+      ...place('meadow'),
+    ),
+    h(
+      'div',
+      { class: 'hw-how-keys' },
+      h('h3', null, line('shell.how.controls')),
       h(
-        'thead',
-        null,
+        'table',
+        { class: 'hw-controls' },
         h(
-          'tr',
+          'thead',
           null,
-          h('th', { scope: 'col' }, line('shell.how.colAction')),
-          h('th', { scope: 'col' }, line('shell.how.colKeys')),
-          h('th', { scope: 'col' }, line('shell.how.colPad')),
+          h(
+            'tr',
+            null,
+            h('th', { scope: 'col' }, line('shell.how.colAction')),
+            h('th', { scope: 'col' }, line('shell.how.colKeys')),
+            h('th', { scope: 'col' }, line('shell.how.colPad')),
+          ),
         ),
-      ),
-      h(
-        'tbody',
-        null,
-        ...rows.map(([a, k, p]) =>
-          h('tr', null, h('td', null, a), h('td', null, k), h('td', null, p)),
+        h(
+          'tbody',
+          null,
+          ...rows.map(([a, k, p]) =>
+            h('tr', null, h('th', { scope: 'row' }, a), h('td', null, k), h('td', null, p)),
+          ),
         ),
       ),
     ),

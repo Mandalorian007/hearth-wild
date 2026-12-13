@@ -219,6 +219,16 @@ describe('the mix', () => {
     expect(x.rmsDb).toBeGreaterThan(-40);
   });
 
+  it('plays the fights louder than the hearth, and the hearth quietest at night', () => {
+    const db = (mood: (typeof MOODS)[number]) => measure(mixdown(mood, 32, 1, sound)).rmsDb;
+    const home = Math.max(db('hearthDay'), db('hearthNight'));
+    for (const fight of ['warden', 'finale'] as const)
+      expect(db(fight)).toBeGreaterThan(home + 1.5);
+    expect(db('blight')).toBeGreaterThan(home);
+    // The menus and the book never play over a fight's level.
+    expect(db('title')).toBeLessThan(db('warden'));
+  });
+
   it('leaves headroom when the loudest things happen at once', () => {
     // Loudest mood + the two loudest game sounds + ambience + hum, all peaking together.
     let music = 0;

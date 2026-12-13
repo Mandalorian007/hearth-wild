@@ -20,7 +20,8 @@ const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
 const CSS = /* css */ `
 .tc-overlay .hw-ending { display: grid; place-items: center; }
 .tc-overlay .hw-ending .hw-page { gap: 18px; }
-.tc-overlay .hw-ending .hw-plate { flex: 1 1 300px; }
+.tc-overlay .hw-ending .hw-plate { flex: 1 1 300px; min-height: calc(220px - var(--hw-grow) * 200px); }
+.tc-overlay .hw-ending .hw-page-foot .tc-button { white-space: nowrap; }
 .tc-overlay .hw-ending .hw-page-body p { font-size: 31px; }
 .tc-overlay .hw-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
 .tc-overlay .hw-choice {

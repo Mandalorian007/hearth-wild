@@ -1,0 +1,93 @@
+# Hearthwild
+
+A solo action RPG with a creature-run hearth, told as a picture book. You carry a lantern down a
+blighted road, bring six keepers home one by one, and build the hearth they keep while you are
+away. It runs in the browser on WebGPU, is free, and needs no account and no download.
+
+**Warm light is home, cold light is harm.** Gold is yours, safe, or something you can use. The
+pale frost colour is harm and nothing else, in the world and in the menus.
+
+Every picture and every sound is made by code. There are no image or audio files in this
+repository, and the built game makes no network calls after it has loaded.
+
+## Play
+
+The game is published with GitHub Pages as a project page (served under `/hearth-wild/`). You need
+a browser with WebGPU: a current Chrome, Edge, Safari or Firefox on a desktop or laptop. Keyboard
+and mouse or a gamepad.
+
+| To do this | Keys and mouse | Gamepad |
+|---|---|---|
+| Move | W A S D or arrows | Left stick or d-pad |
+| Use (hold to work) | E | A |
+| Lantern strike | J or left mouse (the mouse aims) | X |
+| Sidestep | Space | B |
+| Blessings | 1 2 3 4 | LB RB LT RT |
+| Eat on the road | Q | Y |
+| Plans, at the hearth | B | keyboard only |
+| Keeper ledger | Tab | Select |
+| Pause | Esc | Start |
+| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. |
+
+The same table is in the game under **How to play** (title screen and pause menu). A longer guide
+is in [docs/how-to-play.md](docs/how-to-play.md).
+
+Your story is saved in the browser's `localStorage`, on that device only. **Settings → Reset
+story** erases it and keeps your settings.
+
+## Run it
+
+Node 22 or newer and pnpm.
+
+```sh
+pnpm install
+pnpm dev        # Vite dev server
+pnpm build      # typecheck, then a production build in dist/
+pnpm preview    # serve dist/ locally
+```
+
+In a dev server (never in a production build) these routes open one screen directly, which is
+how screens are checked and photographed: `?scene=title`, `?scene=story&chapter=prologue`,
+`?scene=map`, `?scene=hearth`, `?scene=expedition`, `?scene=befriend`, `?scene=homecoming`,
+`?scene=ending`, and the workbenches `?scene=ui`, `?scene=gallery`, `?scene=audio`.
+
+## Test it
+
+```sh
+pnpm check      # typecheck + lint + import boundaries + unit tests
+pnpm test:e2e   # Playwright, headless Chromium with WebGPU, against a production build
+pnpm fix        # Biome autofix
+```
+
+Unit tests sit next to the code as `*.test.ts`. The rules of the game (`games/hearthwild/rules/`)
+are plain TypeScript with a seeded random number generator, so they run in Node with no browser.
+The sounds are rendered and measured in tests, because nobody can listen in a test run.
+`tests/e2e/screens.spec.ts` photographs every screen outside play at 1280×720 and 1920×1080, at
+normal and at the largest text size, into `docs/design/screens/local/` (git-ignored), and fails if
+any of them spills off the frame or scrolls.
+
+## Deploy it
+
+`.github/workflows/pages.yml` runs `pnpm check` and `pnpm build` on every push to `main` and
+publishes `dist/` to GitHub Pages. The build uses relative asset paths (`base: './'` in
+`vite.config.ts`), so it works under any sub-path without configuration. To stamp a release
+label into a build, run the workflow by hand and give it a label.
+
+## Where things are
+
+| Path | What is there |
+|---|---|
+| `games/hearthwild/rules/` | The rules: pure, deterministic, tested in Node |
+| `games/hearthwild/content/` | Data: regions, keepers, blessings, and every line of text (`content/lines/`) |
+| `games/hearthwild/scenes/` | Title, story pages, map, hearth, road, meadow, homecoming, ending |
+| `games/hearthwild/art/` | The painters: every picture, drawn by code |
+| `games/hearthwild/audio/` | The synth, the sounds and the music, made by code |
+| `games/hearthwild/ui/` | The paper-and-ink menus, settings, how to play, pause |
+| `tests/e2e/` | Playwright specs |
+| `docs/` | Design, architecture, decisions and the build log. Start at [docs/README.md](docs/README.md) |
+
+Built on the ThunderClap engine (`@thunderclap-engine/engine`, from npm).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
