@@ -143,7 +143,13 @@ export function openFrame(ctx: GameCtx, spec: FrameSpec): FrameHandle {
   const title = h('div', { class: 'hw-frame-title', 'aria-hidden': 'true' });
   const close = h(
     'button',
-    { class: 'hw-frame-close', type: 'button', 'aria-label': line('menu.close'), 'data-close': '' },
+    {
+      class: 'hw-frame-close',
+      type: 'button',
+      'aria-label': line('menu.close'),
+      'data-close': '',
+      'data-action': 'close',
+    },
     glyphPair('Esc', 'B'),
     h('span', { class: 'hw-frame-x', 'aria-hidden': 'true' }),
   ) as HTMLButtonElement;

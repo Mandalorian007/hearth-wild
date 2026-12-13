@@ -89,6 +89,10 @@ const CSS = /* css */ `
  */
 .tc-overlay .tc-panel.hw-panel { display: flex; flex-direction: column; overflow: hidden; }
 .tc-overlay .tc-panel.hw-panel > .tc-panel-title { flex: none; }
+/* Close, in the top right corner of every panel but a question (kit openPanel). */
+.tc-overlay .tc-panel.hw-panel { position: relative; }
+.tc-overlay .tc-panel.hw-panel[data-closer] > .tc-panel-title { padding-right: 170px; }
+.tc-overlay .tc-panel.hw-panel > .hw-panel-close { position: absolute; top: 22px; right: 34px; margin: 0; }
 .tc-overlay .hw-panel-frame { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .tc-overlay .hw-panel-body {
   flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
@@ -518,6 +522,8 @@ const TOUCH_FLOOR = `
   .tc-overlay .hw-frame-tab[data-pic]:not([aria-selected="true"]) .hw-frame-tab-word { display: none; }
 }
 .tc-overlay[data-input="touch"] .hw-frame-close, .tc-overlay[data-input="touch"] .hw-frame-tab { min-width: 44px; min-height: 44px; }
+/* By touch Close shows no key: the cross is the whole button. */
+.tc-overlay[data-input="touch"] .hw-frame-close > .hw-keys { display: none; }
 @media (pointer: coarse) {
   .tc-overlay .hw-frame-close, .tc-overlay .hw-frame-tab { min-width: 44px; min-height: 44px; }
 }

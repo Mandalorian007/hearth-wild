@@ -289,8 +289,49 @@ export interface PanelSpec {
   afterFight?: boolean;
   /** Rows that stay above the scrolling body, under the title (the frame's tabs and Close). */
   head?: Node;
+  /**
+   * Close in the top right corner. On by default for every panel that Esc closes and that is
+   * not a question (a question's safe answer is its Close); a frame brings its own in `head`.
+   */
+  close?: boolean;
   /** A row that stays under the scrolling body (the frame's foot). */
   foot?: HTMLElement;
+}
+
+/**
+ * Close, as every panel's top right corner shows it: the key that does the same, and a cross.
+ * It carries `data-action="close"`, the name a panel's own Close button had in its foot.
+ */
+export function closeControl(onClose: () => void): HTMLButtonElement {
+  const el = h(
+    'button',
+    {
+      class: 'hw-frame-close',
+      type: 'button',
+      'aria-label': line('shell.close'),
+      'data-close': '',
+      'data-action': 'close',
+    },
+    glyphPair('Esc', 'B'),
+    h('span', { class: 'hw-frame-x', 'aria-hidden': 'true' }),
+  ) as HTMLButtonElement;
+  el.addEventListener('click', onClose);
+  return el;
+}
+
+/**
+ * Close lives in the top row now, so a foot holds only what the page can do. A panel written
+ * with its own Close in the foot loses that button here (and the row, when it held nothing
+ * else), each time the panel draws itself again.
+ */
+function dropFootClose(body: HTMLElement): void {
+  const old = body.querySelectorAll<HTMLElement>('.hw-row > button[data-action="close"]');
+  for (let i = 0; i < old.length; i++) {
+    const b = old[i] as HTMLElement;
+    const row = b.parentElement;
+    b.remove();
+    if (row && row.childElementCount === 0) row.remove();
+  }
 }
 
 /** The footer a panel pins: its last end or split row that holds a button. */
@@ -531,6 +572,9 @@ export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
     keys: after ? 'page' : 'all',
   });
   let release: (() => void) | null = null;
+  const closer =
+    !after && !spec.head && (spec.close ?? !/(^|\s)hw-confirm(\s|$)/.test(spec.className ?? ''));
+  if (closer) dropFootClose(body);
   const handle = ctx.ui.stack.push({
     title: spec.title,
     content: h('div', { class: 'hw-panel-frame' }, body, cue),
@@ -551,6 +595,20 @@ export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
     // Marked like a pinned row of the body: the stick scrolls the body while the focus is here.
     spec.foot.dataset.hwFoot = '';
     frame.after(spec.foot);
+  }
+  if (closer) {
+    // Last in the panel, so it is the last stop of the focus; drawn in the top right corner.
+    const close = closeControl(() => {
+      ctx.sfx('confirm');
+      handle.close();
+    });
+    close.classList.add('hw-panel-close');
+    handle.element.append(close);
+    handle.element.dataset.closer = '';
+    new MutationObserver(() => dropFootClose(body)).observe(body, {
+      childList: true,
+      subtree: true,
+    });
   }
   release = guardPanel(ctx, handle, body, guard, after);
   if (after) settlePanel(handle, spec.initialFocus);

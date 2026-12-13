@@ -76,7 +76,7 @@ const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
 const VOLUME_BUSES = ['master', 'music', 'sfx', 'ui'] as const;
 
-function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
+function settingsContent(ctx: GameCtx): HTMLElement {
   const { audio, settings } = ctx;
   const volumes = VOLUME_BUSES.map((bus) => {
     // The engine's slider speaks its value to a screen reader; this shows it on the page too.
@@ -186,12 +186,7 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
     ...(touching ? [] : touchRows),
     // Stormwatch (D-058): its section, only while a hub is set. Off, the page has no such row.
     ctx.stormwatch?.section() ?? null,
-    h(
-      'div',
-      { class: 'hw-row', 'data-split': '' },
-      reset,
-      button(ctx, line('shell.close'), close, { variant: 'primary' }),
-    ),
+    h('div', { class: 'hw-row', 'data-end': '' }, reset),
   );
 }
 
@@ -245,7 +240,7 @@ const key = (label: string): HTMLElement => h('kbd', { class: 'hw-key' }, label)
 const keys = (...labels: string[]): HTMLElement =>
   h('span', { class: 'hw-keys' }, ...labels.map(key));
 
-function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
+function howToPlayContent(ctx: GameCtx): HTMLElement {
   type Cell = Node | string;
   // A glyph is only drawn with a name in it. An action nothing does in this place (Eat at the
   // hearth, Plans on the road) says so in words: an empty key cap says nothing.
@@ -376,11 +371,6 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
         ),
       ),
     ),
-    h(
-      'div',
-      { class: 'hw-row', 'data-end': '' },
-      button(ctx, line('shell.close'), close, { variant: 'primary' }),
-    ),
   );
 }
 
@@ -428,21 +418,19 @@ export function createPanels(ctx: GameCtx): Panels {
   });
 
   const settings = (): PanelHandle => {
-    const handle: PanelHandle = openPanel(ctx, {
+    return openPanel(ctx, {
       title: line('shell.settings.title'),
-      content: settingsContent(ctx, () => handle.close()),
+      content: settingsContent(ctx),
       className: 'hw-settings-panel',
     });
-    return handle;
   };
 
   const howToPlay = (): PanelHandle => {
-    const handle: PanelHandle = openPanel(ctx, {
+    return openPanel(ctx, {
       title: line('shell.how.title'),
-      content: howToPlayContent(ctx, () => handle.close()),
+      content: howToPlayContent(ctx),
       className: 'hw-how-panel',
     });
-    return handle;
   };
 
   const pause = (): void => {
@@ -535,6 +523,8 @@ export function createPanels(ctx: GameCtx): Panels {
           title: line('shell.pause.title'),
           content: menu,
           className: 'hw-pause-panel',
+          // Resume is this list's Close.
+          close: false,
           onClose: finish,
         });
       },
