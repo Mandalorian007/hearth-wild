@@ -7,6 +7,7 @@ import {
   callNight,
   createPractice,
   dismissNight,
+  figureInReach,
   figureOf,
   nightOf,
   PRACTICE_OFFSET,
@@ -238,5 +239,40 @@ describe('the fighting kit at home', () => {
     run(a, 4, { strike: true }, { blessing: 0 });
     run(b, 4, { strike: true }, { blessing: 0 });
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  it('the figure is "in reach" only where a held strike lands on it, from every side', () => {
+    const radius = HOLLOW_DEFS.brute.radius;
+    const edge = TRAVELLER.autoAim.range + radius;
+    for (let a = 0; a < 8; a++) {
+      const cx = Math.cos((a * Math.PI) / 4);
+      const cy = Math.sin((a * Math.PI) / 4);
+      // From the far edge of the reach inward, in small steps: wherever the prompt would
+      // show, swings land. (At 296 px the old prompt showed and every swing met air.)
+      for (let d = edge + 60; d > radius + 40; d -= 7) {
+        const p = createPractice(kit([carry('galeStep')]), 5);
+        setFigure(p, true, 300, 0);
+        stand(p, 300 + cx * d, cy * d);
+        run(p, 0.2);
+        if (!figureInReach(p)) continue;
+        const hits = run(p, 1.2, { strike: true }).filter((e) => e.type === 'hit');
+        expect(hits.length, `at ${d} px, side ${a}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('in reach near the figure, out of reach far off, with no figure, and steady as it falls', () => {
+    const p = home();
+    expect(figureInReach(p)).toBe(true);
+    stand(p, 300 - (TRAVELLER.autoAim.range + HOLLOW_DEFS.brute.radius + 2), 0);
+    expect(figureInReach(p)).toBe(false);
+    stand(p, 150, 0);
+    // Broken and lying down, the place to stand is still the place to stand.
+    figureOf(p)!.hp = 1;
+    run(p, 0.6, { strike: true });
+    expect(figureOf(p)).toBeNull();
+    expect(figureInReach(p)).toBe(true);
+    setFigure(p, false);
+    expect(figureInReach(p)).toBe(false);
   });
 });

@@ -968,6 +968,11 @@ test.describe('touch', () => {
       // With a stick only the far half of the glass takes such a tap (the near half is the
       // thumb's). A Hollow that has come round to the thumb's side is not waited for: step past
       // it, so it stands in the open half again. Bounded by time, not by a count of tries.
+      // Near the road's start the camera stops at the road's edge, so the traveller stands on
+      // the thumb's side of the glass and so does any Hollow beside them: no tap can reach it
+      // there. So the steps keep to the stretch where the camera follows (`FOLLOWS` px on),
+      // short of the next Hollows (they stand up from 1290 px).
+      const FOLLOWS = 760;
       const until = Date.now() + 60_000;
       while (Date.now() < until && ((await fact('hits')) || 0) === hits) {
         const at = await hollowOnGlass(page, move === 'tap' ? 90 : PHONE.width / 2 + 10);
@@ -979,9 +984,9 @@ test.describe('touch', () => {
           if (move === 'tap') await page.waitForTimeout(400);
         } else if (move === 'float') {
           // A short step, measured in road and not in time: back from it, so it follows into
-          // the open half (or on past it, with the road's start close behind).
+          // the open half (or on past it, while the road's start is close behind).
           const x0 = await fact('tx');
-          const back = x0 >= 300;
+          const back = x0 >= FOLLOWS;
           await fingers.press(0, 140, 280);
           await fingers.move(0, back ? 84 : 196, 280);
           await expect
