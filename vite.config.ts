@@ -10,6 +10,11 @@ export default defineConfig({
       '@game': fileURLToPath(new URL('./games/hearthwild', import.meta.url)),
     },
   },
+  // Agent worktrees live under .claude/ inside the repo. Without this the dev server sees their
+  // edits (and test output) as its own and reloads the page mid-test.
+  server: {
+    watch: { ignored: ['**/.claude/**', '**/test-results/**', '**/docs/**', '**/dist/**'] },
+  },
   build: {
     target: 'es2022',
     outDir: 'dist',
