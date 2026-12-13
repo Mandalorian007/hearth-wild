@@ -329,3 +329,16 @@ code as it is.
 - **Decision:** (1) Making gear is started in a moment and the bench works on its own, on the road too; the traveller never stands and waits. (2) Everything won (gear, a blessing, a keeper, a building, a hearth level, a Warden freed) lands with one shared moment: picture, name, what changed in plain numbers, light and a fanfare. (3) Gear is read at a glance: worn on the traveller, one plain line per piece. (4) The hearth has room for real choices at every point, and how the light grows is said and shown. (5) Each Warden has a voice and two or three phases that alternate pressure with an opening the player earns; the Warden is hurt in its openings.
 - **Why:** The player: crafting is a wait with nothing to do and no "hell yeah" when something is got; gear is hard to see and understand; Warden fights feel "run them down"; the base is cramped after the second keeper and it is not obvious how to make the lit area bigger.
 - **Source:** `docs/workstreams/_round7.md`.
+
+## D-049 Round 7 design calls
+- **Date:** 2026-12-13
+- **Status:** Stands until played (amends D-032, D-043)
+- **Decision:** Answers to the open questions in the three round-7 design documents.
+  1. **Warden duel rule.** A Warden's guard is closed until the player earns an opening by answering its move (step it, break it, turn it). A strike on a closed guard says so in the picture and sound at once, every time. A Warden tires after three unanswered moves, so no fight is a wall.
+  2. **Length.** The first Warden: 45 to 70 s for the standard bot, 35 to 50 s for the careful one; a player who only holds Strike wins it slowly and hurt, and does not fall. Later Wardens: 60 to 90 s standard, and holding Strike alone falls. This replaces the 28 to 34 s cap of D-032, whose complaint (endless Hollows, unclear immunity) the duel rule answers another way. Starting guards as proposed; the build lane tunes with bots and reports before moving any floor.
+  3. **Voice.** The proposed lines replace the longer ones; the Ringwright's added lore stands; Cairn's companion refuses to strike through phase 3.
+  4. **Hit numbers.** A small gold number rises when a strike lands, so "Strike hits for 14" is something the player sees.
+  5. **Bench.** A one-second hold starts a piece; the bench works alone, day and night, home or away; its keeper makes it faster. The first staff is a step of the opening (wood only, no keeper, at the store's workbench) so it is ready at the first homecoming. Finished gear counts at once; its reveal plays at the next safe moment at home, never in a fight.
+  6. **Room.** The warm circle is 700 px plus 80 a level. Buildings can be moved, free and at once. "Lit" stays "the middle is in the light", with the ghost's dark part drawn. The lantern post waits until the larger circle and moving have been played. Levels come no earlier.
+- **Why:** Measured: holding Strike is the fastest way through six of seven Wardens; the traveller's bench hold is 18 to 65 s of standing still; free lit room does not grow for three homecomings while buildings triple.
+- **Source:** `docs/design/wardens.md`, `gear-and-craft.md`, `hearth-space.md`.
