@@ -28,9 +28,9 @@ export const HEARTH = {
   /** Chance that a Hollow tests the light on a given night (once a keeper lives here). */
   hollowChance: 0.65,
 
-  /** Warm circle around the hearthstone, in world px. */
-  warmBase: 640,
-  warmPerRank: 60,
+  /** Warm circle around the hearthstone, in world px: at level 1, and more for each level (D-049). */
+  warmBase: 700,
+  warmPerRank: 80,
   /** Extra radius at full kindling (Kilnback). */
   warmKindle: 280,
   /** Kindling gained per work day of kindling, and lost per day always. */

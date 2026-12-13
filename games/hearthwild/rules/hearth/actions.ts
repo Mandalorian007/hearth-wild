@@ -112,6 +112,27 @@ export function placePlan(
   return { ok: true, uid: b.uid };
 }
 
+/**
+ * Pick a building up and set it down somewhere else (D-049): free, at once, any number of
+ * times. The same test as a new plan, not counting the building itself. Only its place
+ * changes: goods waiting in it, work under way, its level, its keeper and whoever sleeps in it
+ * all stay with it.
+ */
+export function moveBuilding(
+  state: HearthState,
+  uid: number,
+  x: number,
+  y: number,
+): Result<{ lit: boolean }> {
+  const b = buildingOf(state, uid);
+  if (!b) return no('no.unknown');
+  const fits = canPlace(state, b.kind, x, y, uid);
+  if (!fits.ok) return fits;
+  b.x = x;
+  b.y = y;
+  return { ok: true, lit: fits.lit };
+}
+
 /** Take back a plan that is not raised yet. What it cost returns to the store. */
 export function cancelPlan(state: HearthState, uid: number): Result {
   const b = buildingOf(state, uid);

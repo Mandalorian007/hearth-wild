@@ -178,6 +178,11 @@ export interface HearthState {
   /** Cached rank and open slots, so a rise is noticed once. */
   rank: number;
   slots: number;
+  /**
+   * The level whose light the traveller has watched arrive (the scene's level-up moment). A
+   * level won while away is owed until then. Absent in older saves: taken as `rank`.
+   */
+  rankShown?: number;
   /** Kilnback's kindling, 0..1. */
   kindle: number;
   lampsLit: boolean;

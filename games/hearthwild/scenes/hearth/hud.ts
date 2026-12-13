@@ -105,6 +105,9 @@ export class HearthHud {
   private readonly rankBox = h('div', { class: 'hw-hearth-rank' });
   private readonly rankTitle = h('div', { class: 'hw-hearth-rank-title' });
   private readonly rankSub = h('div', { class: 'hw-hearth-rank-sub' });
+  /** What the next level lights, while a building is in hand (space-r7). */
+  private readonly rankNote = h('div', { class: 'hw-hearth-rank-sub', 'data-role': 'next-lights' });
+  private rankNoteText = '';
   private readonly rankMeter = lanternMeter(line('ui.hud.light'), 0);
   private readonly keepers = h('div', { class: 'hw-hearth-keepers' });
   private readonly prompt = chip('', 'parchment');
@@ -185,7 +188,8 @@ export class HearthHud {
       this.clockText,
       h('span', { class: 'hw-hearth-day', 'aria-hidden': 'true' }, this.dayMark),
     );
-    this.rankBox.append(this.rankTitle, this.rankMeter.element, this.rankSub);
+    this.rankNote.hidden = true;
+    this.rankBox.append(this.rankTitle, this.rankMeter.element, this.rankSub, this.rankNote);
     root.append(h('div', { class: 'hw-hearth-home' }, this.clock, this.rankBox));
 
     this.prompt.classList.add('hw-prompt');
@@ -400,6 +404,16 @@ export class HearthHud {
       void this.rankBox.offsetWidth;
       this.rankBox.dataset.bump = '';
     }
+  }
+
+  /** The line under the warmth bar while building ("Level 3 lights 24 more cells"); '' ends it. */
+  setRankNote(text: string): void {
+    if (text === this.rankNoteText) return;
+    this.rankNoteText = text;
+    this.rankNote.textContent = text;
+    this.rankNote.hidden = text === '';
+    // It takes the warmth line's place (the bar still shows the warmth), so the box keeps its size.
+    this.rankSub.hidden = text !== '';
   }
 
   setKeepers(rows: readonly KeeperChip[]): void {
