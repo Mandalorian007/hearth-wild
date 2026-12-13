@@ -150,6 +150,13 @@ export const LINES = {
   // Making a friend (the rest of the meadow's words are in `befriend.ts`).
   'meadow.berries': 'Berries to offer',
   'meadow.retreat.body': 'Walk home now? {keeper} will wait here in the meadow.',
+
+  // Stormfield and the Ringworks hall (slice C).
+  'expedition.lesson.bolt':
+    'The bolt jumps from rod to rod. Cross after the crack, or light a rod lamp to stop it.',
+  'expedition.lesson.moth': 'A moth follows your lamps. Light the way and it comes with you.',
+  'expedition.order.wrong': 'They went out. Light them in order: one pip, then two, then three.',
+  'expedition.exit.door': 'The door opens when its lamps are lit',
 } as const;
 
 export type ExpeditionSceneLineId = keyof typeof LINES;

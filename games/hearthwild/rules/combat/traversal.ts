@@ -9,6 +9,7 @@
 import { GATHER } from '../../content/gather';
 import type { StageDef } from '../../content/regions';
 import { emit } from './core';
+import { beforeLight, stoneInTurn } from './gates';
 import { hasNav, walkDistance } from './nav';
 import type { CombatState, GateState, Objective, PulseState, StoneState, WallState } from './types';
 import { clearLine } from './walls';
@@ -115,6 +116,7 @@ export function lightStone(s: CombatState, index: number): void {
   const def = s.stage.stones?.[index];
   const st = s.stones[index];
   if (!def || !st || st.lit) return;
+  if (!beforeLight(s, index)) return;
   st.lit = true;
   st.litAt = s.time;
   emit(s, { type: 'stoneLit', stone: index, skin: def.skin, x: def.x, y: def.y });
@@ -290,6 +292,7 @@ export function wayMarker(s: CombatState, o: Objective, m: { x: number; y: numbe
     if (s.gates[g]!.opening || s.gates[g]!.open >= 1) continue;
     for (let i = 0; i < stones.length; i++) {
       if (s.stones[i]!.lit || !gates[g]!.stones.includes(stones[i]!.id)) continue;
+      if (!stoneInTurn(s, i)) continue;
       const d = walkDistance(s, t.x, t.y, stones[i]!.x, stones[i]!.y);
       if (d < bestD) {
         bestD = d;
