@@ -92,7 +92,9 @@ const NARROW = `
   .tc-overlay .hw-pg-gear > [data-box="make"], .tc-overlay .hw-pg-gear > [data-box="making"] { flex: none; }
   .tc-overlay .hw-wear-lines { flex-direction: row; gap: 0 1.4em; }
   .tc-overlay .hw-wear-pieces { flex: 1.15 1 0; gap: 0.25em; }
-  .tc-overlay .hw-wear-more { flex: 1 1 0; gap: 0.25em; }
+  .tc-overlay .hw-wear-more { flex: 1 1 0; gap: 0.12em; }
+  /* Five lines beside a 76 px picture: set close, so the first thing to make keeps its button on the first screen (667x375). */
+  .tc-overlay .hw-panel .hw-wear-more .hw-pg-dim, .tc-overlay .hw-wear-more .hw-pg-dim { line-height: 1.2; }
   .tc-overlay .hw-panel .hw-wear-piece, .tc-overlay .hw-wear-piece { flex-direction: row; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
   .tc-overlay .hw-wear-pic canvas { width: 76px !important; height: 76px !important; }
   .tc-overlay .hw-pg-gear { gap: 0.6em; }

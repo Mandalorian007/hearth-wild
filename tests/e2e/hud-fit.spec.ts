@@ -98,6 +98,11 @@ async function busy(page: Page): Promise<void> {
     hook.changed();
     hook.scene.note('tutorial.note.built');
   }, GOODS);
+  // The first tonic in a store that had none is greeted with a moment (D-054), and a moment
+  // covers the menu and the prompt. The fixture takes each moment as soon as it can be taken
+  // (fixtures.ts), so the page is measured once it has gone: two frames for it to be raised.
+  await frames(page);
+  await expect(page.locator('.hw-moment')).toHaveCount(0);
   await expect(hud(page)).toHaveAttribute('data-prompt', /.+/);
   await expect(hud(page).locator('[data-hud="stock"] .hw-chip')).toHaveCount(GOODS.length);
   await expect(hud(page).locator('.hw-hearth-note')).toBeVisible();

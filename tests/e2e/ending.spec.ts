@@ -180,11 +180,11 @@ test.describe('the finale, from a played save', () => {
     await expect(home).toContainText('Six keepers are waiting by the fire you built.');
     await lightRolledOut(page);
     await shoot(page, 'played-home');
-    // Escape is not one of this page's buttons: it pauses, as everywhere, and Resume comes back
-    // to the same page (the Enter that resumed did not also turn it).
+    // Escape is not one of this page's buttons: it opens the book, as everywhere, and Escape
+    // again shuts it on the same page (the key that shut the book did not also turn the page).
     await tap(page, 'Escape');
     await expect(panel(page, 'hw-pause-panel')).toBeVisible();
-    await tap(page, 'Enter');
+    await tap(page, 'Escape');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await phaseReady(page, 'home');
     await tap(page, 'Enter');

@@ -106,8 +106,8 @@ export const LINES = {
   // The lesson before the first Warden: one Hollow whose blow must be stepped out of.
   'expedition.lesson.charge':
     'This one charges down the long frost lane. Step out sideways ({key}) before it comes.',
-  // After the ring breaks: what to do now.
-  'expedition.next.meadow': 'The region is free. Walk through the gold marker to the meadow.',
+  // After the ring breaks on a region already free (no one left to befriend): the marker is home.
+  'expedition.next.meadow': 'The ring is broken. Walk through the gold marker to go home.',
   'expedition.next.on': 'The way is open. Walk on through the gold marker.',
 
   // The way on.

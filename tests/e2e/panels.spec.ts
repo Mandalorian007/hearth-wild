@@ -228,6 +228,17 @@ async function touchOnce(page: Page, size: Size): Promise<void> {
   await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
 }
 
+/**
+ * Open the book the way this hand does: a finger on Menu, a key on Escape. Escape on a touch
+ * page turns the game to keys, the Esc chip takes room beside Close and the tab row wraps; the
+ * next finger turns it back, the row closes up between the touch and its click, and the click
+ * lands on whatever moved under it (seen at 1180x820: a tap on Settings clicked the line below).
+ */
+async function openBook(page: Page, size: Size): Promise<void> {
+  if (size.touch) await page.locator('[data-hud="menu"]:visible').tap();
+  else await tap(page, 'Escape');
+}
+
 async function press(size: Size, target: Locator): Promise<void> {
   if (size.touch) await target.tap();
   else await target.click();
@@ -308,11 +319,15 @@ for (const size of SIZES) {
           await page.evaluate(() => (window as unknown as Dev).__hwHearth.panels.close?.());
           await expect(page.locator('.tc-panel')).toHaveCount(0);
         }
-        await tap(page, 'Escape');
+        await openBook(page, size);
         const book = panel(page, 'hw-pause-panel');
         await fits(page, size, book, `${tag}-pause`);
         // The book's Settings in play ends with the story: its two doors and their questions.
         await press(size, book.getByRole('tab', { name: 'Settings' }));
+        await expect(book.getByRole('tab', { name: 'Settings' })).toHaveAttribute(
+          'aria-selected',
+          'true',
+        );
         await fits(page, size, book, `${tag}-settings-play`);
         for (const door of ['close-book', 'reset-story'] as const) {
           await action(page, door).scrollIntoViewIfNeeded();
@@ -326,7 +341,7 @@ for (const size of SIZES) {
         await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`);
         await setScale(page, scale);
         await touchOnce(page, size);
-        await tap(page, 'Escape');
+        await openBook(page, size);
         const pause = panel(page, 'hw-pause-panel');
         await fits(page, size, pause, `${tag}-pause-road`);
         await press(size, pause.getByRole('button', { name: 'Walk home to the hearth' }));

@@ -664,12 +664,13 @@ test.describe('touch', () => {
     );
     await shot(page, 'touch-1180-hearth');
 
-    // The keepers and the plans are pages of the book: Menu opens it, a tab turns the page.
+    // The hearth's pages are in the book: Menu opens it, a tab turns the page. (Keepers and
+    // Plans are pages only once there is a keeper or a plan; this hearth is a first day's.)
     await hand(page, 'pause').tap();
     const book = panel(page, 'hw-menu-panel');
     await expect(book).toBeVisible();
-    await book.locator('[role="tab"][data-tab="keepers"]').tap();
-    await expect(book.locator('[data-page="keepers"]')).toBeVisible();
+    await book.locator('[role="tab"][data-tab="hearth"]').tap();
+    await expect(book.locator('[data-page="hearth"]')).toBeVisible();
     await expect(hands(page)).toBeHidden();
     await shot(page, 'touch-1180-ledger');
     await page.keyboard.press('Escape');
