@@ -33,3 +33,13 @@ Owns `rules/combat/boss.ts`, `content/wardens.ts`, the Warden lines, the Warden 
 3. **Length and fairness.** First Warden 60 to 90 s for a learning player, never a wall; later Wardens build on moves already taught. Measure with the bot profiles; keep or report test floors.
 4. Each Warden gets one thing no other has (a signature move tied to its blessing, which the player then wins).
 5. Read each fight cold from screenshots and a recorded run; fix what is unclear.
+
+## Added from late-game-r6 (for craft-r7 and space-r7)
+
+- **H-5 (do first):** when plans wait on goods, the chip names the good and where it is found, including "walk a freed road again" after the ending.
+- **H-7:** when the last upgrade is built, say so in one warm line and stop asking for rest.
+- **H-1:** the practice figure wears the next road's rule (straw plating before Shalefall, a warm wick before the Fens), always gold or straw, never frost.
+- **H-2:** trying blessings at home is free (cooldowns only), with the loadout the hearthstone will send on the road.
+- The chip's `helpGear` marker stood on the store shelf, whose prompt is `store`, never `craft`: the marker and the prompt must agree.
+- The practice figure gets its own `data-prompt` kind (`practice`).
+- Not taken now: H-3 (striking a site counts as help), H-4 (spending Light to hurry work), H-6 (more wood at home): revisit after the bench change is played.
