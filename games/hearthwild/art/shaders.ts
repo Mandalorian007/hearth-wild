@@ -1,25 +1,68 @@
 // WGSL of the Stage's materials (appended after the engine's material prelude).
 
-/** Atlas sprite: page in params.x, flash in params.y, grey in params.z. */
+/** `params.w` of an atlas sprite: what of the frame is drawn. */
+export const SPRITE_PAINT = 0;
+/** Only the frame's frost (a Hollow's lit ring and eyes), for the unlit layer. */
+export const SPRITE_FROST = 1;
+/** Only the inside edge of the frame's silhouette, in the tint colour. */
+export const SPRITE_RIM = 2;
+
+/**
+ * Atlas sprite: page in params.x, flash in params.y, grey in params.z, mode in params.w.
+ *
+ * Mode 1 keeps only the texels painted frost (bright, green over red, not blue-led), so the same
+ * frame drawn again over the light map is a Hollow's lit ring and eyes and nothing else. Mode 2
+ * keeps a band just inside the silhouette (alpha here, none a few texels out) and paints it the
+ * tint colour: an outline that can be drawn over whatever stands in front.
+ */
 export function spriteWgsl(pages: number): string {
   let decl = '';
   let pick = '';
   for (let i = 0; i < pages; i++) {
     decl += `@group(1) @binding(${2 + i}) var page${i}: texture_2d<f32>;\n`;
-    pick += `  ${i ? 'else ' : ''}if (pg == ${i}) { c = textureSampleLevel(page${i}, pageSampler, in.uv, 0.0); }\n`;
+    pick += `  ${i ? 'else ' : ''}if (pg == ${i}) { c = textureSampleLevel(page${i}, pageSampler, uv, 0.0); px = vec2f(textureDimensions(page${i})); }\n`;
   }
   return /* wgsl */ `
 @group(1) @binding(1) var pageSampler: sampler;
 ${decl}
+struct Texel { c: vec4f, px: vec2f };
+fn texel(pg: i32, uv: vec2f) -> Texel {
+  var c = vec4f(0.0);
+  var px = vec2f(1.0);
+${pick}
+  return Texel(c, px);
+}
 @fragment fn fs_main(in: VSOut) -> FragOut {
   let pg = i32(in.params.x + 0.5);
-  var c = vec4f(0.0);
-${pick}
+  let mode = i32(in.params.w + 0.5);
+  let t = texel(pg, in.uv);
+  let c = t.c;
+  var o: FragOut;
+  if (mode == ${SPRITE_FROST}) {
+    let s = pow(c.rgb, vec3f(1.0 / 2.2));
+    let key = smoothstep(0.015, 0.06, s.g - max(s.r, s.b * 0.9)) * smoothstep(0.25, 0.45, s.g);
+    let col = vec4f(c.rgb * in.color.rgb, c.a * key * in.color.a);
+    o.color = col;
+    o.emissive = vec4f(col.rgb * in.emissive, col.a);
+    return o;
+  }
+  if (mode == ${SPRITE_RIM}) {
+    var far = 1.0;
+    for (var i = 0; i < 8; i++) {
+      let a = f32(i) * 0.7853982;
+      let d = vec2f(cos(a), sin(a)) / t.px;
+      far = min(far, texel(pg, in.uv + d * 1.5).c.a);
+      far = min(far, texel(pg, in.uv + d * 3.0).c.a);
+    }
+    let col = vec4f(in.color.rgb, c.a * (1.0 - smoothstep(0.1, 0.6, far)) * in.color.a);
+    o.color = col;
+    o.emissive = vec4f(col.rgb * in.emissive, col.a);
+    return o;
+  }
   let l = dot(c.rgb, vec3f(0.3, 0.55, 0.15));
   var rgb = mix(c.rgb, vec3f(l), in.params.z);
   rgb = mix(rgb, vec3f(1.0, 0.94, 0.8), in.params.y);
   let col = vec4f(rgb * in.color.rgb, c.a * in.color.a);
-  var o: FragOut;
   o.color = col;
   o.emissive = vec4f(col.rgb * in.emissive, col.a);
   return o;

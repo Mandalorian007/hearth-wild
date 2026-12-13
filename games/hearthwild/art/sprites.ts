@@ -47,6 +47,11 @@ export interface SpriteDef {
    * once in a story. See `Bank` in `atlas.ts`.
    */
   lazy?: boolean;
+  /**
+   * Its frost (ring, eyes) is its own light: the Stage draws it again over the light map, so it
+   * reads as lit frost in the dark. A broken pose paints no frost, so nothing is lit.
+   */
+  frostLit?: boolean;
 }
 
 const still = (o: PaintOpts = {}, n = 3): PoseDef => ({
@@ -122,8 +127,9 @@ function def(
   shadow = 0,
   res = RES,
   lazy = false,
+  frostLit = false,
 ): void {
-  defs.push({ id, paint, scale, res, poses, shadow, lazy });
+  defs.push({ id, paint, scale, res, poses, shadow, lazy, frostLit });
 }
 
 def(
@@ -159,7 +165,7 @@ def('spitter', spitter, enemyPoses());
 def('brute', brute, enemyPoses(), 1, 0, RES_BIG);
 def('wick', wick, { idle: idle(), hurt: still({ hurt: 1 }, 2), broken: still({ broken: 1 }) });
 // Met once each: painted when they come on stage, at the size they are drawn.
-for (const k of KEEPERS) def(`hollow.${k}`, companion(k), enemyPoses(), 1, 0, RES_BIG, true);
+for (const k of KEEPERS) def(`hollow.${k}`, companion(k), enemyPoses(), 1, 0, RES_BIG, true, true);
 for (const e of ELEMENTS) {
   def(`warden.${e}`, warden(e as ElementKey), enemyPoses(), 1.3, 0, RES_BIG, true);
 }

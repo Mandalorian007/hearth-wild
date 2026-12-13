@@ -30,8 +30,42 @@ function pulse(t: number, o: PaintOpts): number {
   if (o.pose === 'windup') return 1;
   return 0.75 + 0.25 * Math.sin(t * 2.6);
 }
-/** The ring eye every Hollow carries: frost glow, dark core, thin cold ring. */
+/** A ring that has gone out: darker than the body's edge, so a broken Hollow reads as dark. */
+const DEAD = '#565c78';
+/**
+ * The ring eye every Hollow carries: frost glow, dark core, thin cold ring. Broken, the light is
+ * out: an empty socket, the ring snapped open in two places and a crack run through it.
+ */
 function ringEye(x: number, y: number, r: number, p: number, broken?: number): void {
+  if (broken) {
+    blob(el(x, y, r, r, 10), '#17131e', 1.1, 0.4, DEAD);
+    c.lineWidth = 1.5;
+    c.strokeStyle = DEAD;
+    c.beginPath();
+    c.arc(x, y, r * 1.09, 0.5, 2.5);
+    c.stroke();
+    c.beginPath();
+    c.arc(x, y, r * 1.09, 3.3, 5.5);
+    c.stroke();
+    line(
+      [
+        x - r * 0.6,
+        y - r * 0.95,
+        x - r * 0.05,
+        y - r * 0.15,
+        x - r * 0.4,
+        y + r * 0.3,
+        x + r * 0.45,
+        y + r,
+      ],
+      E,
+      1.5,
+      0,
+      0.3,
+    );
+    line([x - r * 0.05, y - r * 0.15, x + r * 0.55, y - r * 0.4], E, 1.1, 0, 0.3);
+    return;
+  }
   const A = c.globalAlpha;
   c.globalAlpha = A * p;
   blob(el(x, y, r, r, 10), FROST, 0, 0.4);
@@ -42,14 +76,10 @@ function ringEye(x: number, y: number, r: number, p: number, broken?: number): v
   c.lineWidth = 1.3;
   c.strokeStyle = E;
   c.stroke();
-  if (broken)
-    line(
-      [x - r * 0.6, y - r * 0.8, x, y, x - r * 0.3, y + r * 0.5, x + r * 0.5, y + r * 0.9],
-      '#17131e',
-      1.6,
-      0,
-      0.3,
-    );
+}
+/** A shut eye where a frost slit was: a short dark line (broken Hollows). */
+function shut(x: number, y: number, w: number): void {
+  line([x, y + 0.5, x + w, y + 1.5], DEAD, 1.2, 0, 0.2);
 }
 function slit(x: number, y: number, w: number, dir: number): void {
   poly([x, y - 1.5 * dir, x + w, y + 1.5 * dir, x + w * 0.2, y + 2.5], SLIT, 0, 0.2);
@@ -358,7 +388,8 @@ function hTwig(t: number, o: PaintOpts): void {
   line([27, -72 + s, 25, -84 + s], D, 2, 0, 0.4);
   line([18, -58 + s, 16, -72 + s, 10, -80 + s], E, 0.8, 0, 0.4);
   line([22, -58 + s, 27, -72 + s, 34, -78 + s], E, 0.8, 0, 0.4);
-  if (!o.broken) slit(20, -52 + s, 7, 1);
+  if (o.broken) shut(20, -52 + s, 7);
+  else slit(20, -52 + s, 7, 1);
   c.restore();
   ringEye(-3, -28, 6.5, p, o.broken);
 }
@@ -408,7 +439,10 @@ function hMoss(t: number, o: PaintOpts): void {
   line([-14, -30 + s, -9, -34 + s, -4, -30 + s, 2, -36 + s, 8, -31 + s], VEIN, 1.1, 0, 0.4);
   line([2, -40 + s, 3, -52 + s, 9, -57 + s], D, 2, 0, 0.3);
   line([3, -52 + s, -3, -56 + s], D, 1.6, 0, 0.3);
-  if (!o.broken) {
+  if (o.broken) {
+    shut(4, -27 + s, 7);
+    shut(14, -26 + s, 6);
+  } else {
     slit(4, -27 + s, 7, 1);
     slit(14, -26 + s, 6, -1);
   }
@@ -465,7 +499,8 @@ function hPail(t: number, o: PaintOpts): void {
     0.5,
     E,
   );
-  if (!o.broken) slit(7, -39 + s, 6, 1);
+  if (o.broken) shut(7, -39 + s, 6);
+  else slit(7, -39 + s, 6, 1);
   ringEye(0, -17 + s, 7.5, p, o.broken);
 }
 function hGrub(t: number, o: PaintOpts): void {
@@ -480,14 +515,16 @@ function hGrub(t: number, o: PaintOpts): void {
   line([-20, -24 + s, -9, -31 + s, 3, -28 + s], VEIN, 1.4, 0, 0.3);
   poly([7, -28, 19, -32, 29, -25, 40, -15, 28, -6, 12, -5], D, 1.7, 0.5, E);
   poly([5, -27, 9, -40, 14, -34, 19, -50, 23, -36, 28, -33, 25, -27], '#3a3448', 1.4, 0.5, E);
-  line([19, -50, 19, -36], FROST, 1, 0, 0.2);
-  if (!o.broken) slit(21, -21, 7, 1);
+  // The horn's seam and the tusks carry its frost: lit while it is up, dull once it is down.
+  line([19, -50, 19, -36], o.broken ? DEAD : FROST, 1, 0, 0.2);
+  if (o.broken) shut(21, -21, 7);
+  else slit(21, -21, 7, 1);
   c.save();
   c.translate(9, -9);
   c.rotate(sw);
   poly([0, -2, 12, -4, 14, 5, 2, 6], D, 1.4, 0.4, E);
-  poly([12, -3, 26, 0, 13, 2], SLIT, 1, 0.2, E);
-  poly([13, 3, 27, 7, 12, 7], SLIT, 1, 0.2, E);
+  poly([12, -3, 26, 0, 13, 2], o.broken ? DEAD : SLIT, 1, 0.2, E);
+  poly([13, 3, 27, 7, 12, 7], o.broken ? DEAD : SLIT, 1, 0.2, E);
   c.restore();
   ringEye(-8, -17 + s, 7, p, o.broken);
 }
@@ -516,7 +553,8 @@ function hKiln(t: number, o: PaintOpts): void {
     0.6,
     E,
   );
-  if (!o.broken) slit(-55, -36, 9, -1);
+  if (o.broken) shut(-55, -36, 9);
+  else slit(-55, -36, 9, -1);
   line([-64, -27, -56, -23, -47, -25], VEIN, 1.3, 0, 0.2);
   c.restore();
   poly(
@@ -538,17 +576,31 @@ function hKiln(t: number, o: PaintOpts): void {
     0.4,
     E,
   );
-  c.save();
-  c.globalAlpha *= p;
-  flame(5, -7, 8, 26, FROST, 0);
-  flame(5, -7, 4.5, 15, '#e9fbf7', 0);
-  c.restore();
-  c.beginPath();
-  c.arc(5, -22, 13.5, 0, TAU);
-  c.lineWidth = 1.3;
-  c.strokeStyle = E;
-  c.stroke();
-  if (o.broken) line([-2, -32, 5, -22, 2, -15, 11, -11], '#17131e', 1.6, 0, 0.3);
+  if (o.broken) {
+    // The cold fire is out: a dead hearth, its ring snapped and cracked through.
+    c.lineWidth = 1.5;
+    c.strokeStyle = DEAD;
+    c.beginPath();
+    c.arc(5, -22, 13.5, 0.5, 2.5);
+    c.stroke();
+    c.beginPath();
+    c.arc(5, -22, 13.5, 3.3, 5.5);
+    c.stroke();
+    line([-3, -34, 5, -23, 1, -16, 11, -8], E, 1.6, 0, 0.3);
+    line([5, -23, 13, -27], E, 1.1, 0, 0.3);
+    dab(5, -8, 7, 2, DEAD, 0.7);
+  } else {
+    c.save();
+    c.globalAlpha *= p;
+    flame(5, -7, 8, 26, FROST, 0);
+    flame(5, -7, 4.5, 15, '#e9fbf7', 0);
+    c.restore();
+    c.beginPath();
+    c.arc(5, -22, 13.5, 0, TAU);
+    c.lineWidth = 1.3;
+    c.strokeStyle = E;
+    c.stroke();
+  }
   blob(el(-12, 2, 9.5, 6.5, 7), D, 1.5, 0.4, E);
   blob(el(14, 3, 9.5, 6.5, 7), D, 1.5, 0.4, E);
 }
@@ -571,10 +623,14 @@ function hMoth(t: number, o: PaintOpts): void {
     c.restore();
   }
   blob(el(0, -9, 5.5, 7.5, 8), '#17131e', 1.4, 0.3, E);
-  dab(0, -9, 3.6, 5.6, FROST, p);
+  if (o.broken) line([-2, -14, 1, -9, -1, -5], E, 1.2, 0, 0.3);
+  else dab(0, -9, 3.6, 5.6, FROST, p);
   blob(el(0, -19, 6.5, 7.5, 8), D, 1.4, 0.3, E);
   blob(el(0, -30, 6.5, 6, 8), D, 1.5, 0.3, E);
-  if (!o.broken) {
+  if (o.broken) {
+    shut(-6, -31, 5);
+    shut(1, -31, 5);
+  } else {
     slit(-6, -31, 5, -1);
     slit(1, -31, 5, 1);
   }

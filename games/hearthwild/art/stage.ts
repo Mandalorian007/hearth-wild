@@ -27,6 +27,9 @@ import {
   LIGHT_BLOCK_FLOATS,
   LIGHTMAP_WGSL,
   MAX_LIGHTS,
+  SPRITE_FROST,
+  SPRITE_PAINT,
+  SPRITE_RIM,
   spriteWgsl,
 } from './shaders';
 
@@ -104,6 +107,10 @@ const MAX_FX_SPRITES = 512;
 const MAX_DECALS = 1024;
 const WHITE: readonly [number, number, number] = [1, 1, 1];
 const NO_OPTS: SpriteOpts = {};
+/** Harm's colour, and nothing else's. */
+const FROST = '#bfeee6';
+/** How much a companion's lit frost feeds the bloom. */
+const FROST_EMISSIVE = 0.6;
 const O_BACK = 0;
 const O_DECAL = 1;
 const O_SPRITE = 2;
@@ -458,6 +465,14 @@ export class FxLayer {
   sprite(id: string, x: number, y: number, opts: SpriteOpts = NO_OPTS): void {
     this.stage.pushSprite(this.sprites, id, x, y, opts);
   }
+  /**
+   * The outline of a sprite, drawn over everything: call it with the same id, place and options
+   * as the `stage.sprite` it outlines, and the figure's edge still reads when something stands in
+   * front of it (the hero over a Warden). Frost by default: it marks harm. `opts.alpha` scales it.
+   */
+  rim(id: string, x: number, y: number, opts: SpriteOpts = NO_OPTS, hex: string = FROST): void {
+    this.stage.pushSprite(this.sprites, id, x, y, opts, SPRITE_RIM, lin(hex));
+  }
 }
 
 export class Stage {
@@ -772,7 +787,15 @@ export class Stage {
   }
 
   /** @internal */
-  pushSprite(list: SpriteList, id: string, x: number, y: number, opts: SpriteOpts): void {
+  pushSprite(
+    list: SpriteList,
+    id: string,
+    x: number,
+    y: number,
+    opts: SpriteOpts,
+    mode: number = SPRITE_PAINT,
+    rgb?: ArrayLike<number>,
+  ): void {
     const sp = this.atlas.sprites.get(id);
     if (!sp || list.n >= list.cap) return;
     if (sp.lazy) {
@@ -808,20 +831,37 @@ export class Stage {
     const d = list.data;
     const i = list.n++;
     const o = i * S_STRIDE;
-    const tint = opts.tint ?? WHITE;
+    const tint: ArrayLike<number> = rgb ?? opts.tint ?? WHITE;
     d[o] = pose.start + f;
     d[o + 1] = x;
     d[o + 2] = y - (opts.hop ?? 0);
     d[o + 3] = (opts.scale ?? 1) * (opts.flip ? -1 : 1);
     d[o + 4] = opts.alpha ?? 1;
-    d[o + 5] = tint[0];
-    d[o + 6] = tint[1];
-    d[o + 7] = tint[2];
+    d[o + 5] = tint[0]!;
+    d[o + 6] = tint[1]!;
+    d[o + 7] = tint[2]!;
     d[o + 8] = opts.flash ?? 0;
     d[o + 9] = opts.grey ?? 0;
     d[o + 10] = opts.reveal ?? 1;
     d[o + 11] = opts.emissive ?? 0;
+    d[o + 12] = mode;
     list.key[i] = opts.sortY ?? y;
+    // A companion's frost is its own light: the same frame again, frost only, over the light map.
+    if (mode === SPRITE_PAINT && sp.def.frostLit && list === this.world) {
+      const fx = this.fxSprites;
+      if (fx.n < fx.cap) {
+        const fd = fx.data;
+        const q = fx.n++ * S_STRIDE;
+        for (let k = 0; k < 12; k++) fd[q + k] = d[o + k]!;
+        fd[q + 5] = 1;
+        fd[q + 6] = 1;
+        fd[q + 7] = 1;
+        fd[q + 8] = 0;
+        fd[q + 9] = 0;
+        fd[q + 11] = FROST_EMISSIVE;
+        fd[q + 12] = SPRITE_FROST;
+      }
+    }
   }
 
   /**
@@ -930,7 +970,7 @@ export class Stage {
       params[0] = fr[fo]!;
       params[1] = d[o + 8]!;
       params[2] = d[o + 9]!;
-      params[3] = 0;
+      params[3] = d[o + 12]!;
       p.emissive = d[o + 11]!;
       frame.sprite(this.spriteMat, p);
     }

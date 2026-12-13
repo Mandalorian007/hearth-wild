@@ -131,6 +131,33 @@ describe('createGameAudio', () => {
     expect(fake.sources[fake.sources.length - 1]!.playbackRate.value).toBe(1);
   });
 
+  it('rate-limits the low-flame warning and nothing else', async () => {
+    const { fake, engine } = await prepared();
+    const audio = make(engine, { autoPrepare: false });
+    const gap = BANK.flameLow.minGap!;
+    const from = fake.sources.length;
+    const first = audio.sfx('flameLow');
+    // Asked for every frame while the flame is low: still one voice.
+    for (let i = 0; i < 120; i++) {
+      fake.advance(1 / 60);
+      expect(audio.sfx('flameLow')).toBe(first);
+    }
+    expect(started(fake, from)).toHaveLength(1);
+    fake.advance(gap - 2 + 0.05);
+    const second = audio.sfx('flameLow');
+    expect(second).not.toBe(first);
+    expect(started(fake, from)).toHaveLength(2);
+    // Other sounds are not held back by it, or by themselves.
+    audio.sfx('berryTimed');
+    audio.sfx('berryTimed');
+    audio.sfx('gatherDone');
+    expect(started(fake, from)).toHaveLength(5);
+    // A second game audio (a new scene's) keeps its own clock.
+    const other = make(engine, { autoPrepare: false });
+    other.sfx('flameLow');
+    expect(started(fake, from)).toHaveLength(6);
+  });
+
   it('stretches the telegraph to the wind-up', async () => {
     expect(stretchRate(TELEGRAPH_SECONDS, TELEGRAPH_SECONDS)).toBeCloseTo(1, 9);
     expect(stretchRate(TELEGRAPH_SECONDS, 0.6)).toBeCloseTo(1.5, 9);
