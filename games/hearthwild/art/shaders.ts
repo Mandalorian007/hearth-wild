@@ -158,13 +158,18 @@ fn stops(q: f32) -> f32 {
       glow += l.col.rgb * (l.col.a * 0.3 * stops(q * 2.0));
     }
   }
+  // How cold the ambient is here (blight, night): 0 under a warm or neutral sky.
+  let chill = clamp((L.b - L.r) * 5.0, 0.0, 1.0);
   L = clamp(L + sum, vec3f(0.0), vec3f(1.0));
   // Where lights are strong, lean to their own hue: a warm light stays gold over a cold
   // ambient (and frost stays frost) instead of clipping to white as the 8-bit sum would.
   let peak = max(sum.r, max(sum.g, sum.b));
   if (peak > 0.001) {
-    let hue = sum / peak * max(L.r, max(L.g, L.b));
-    L = mix(L, hue, 0.6 * clamp(peak, 0.0, 1.0));
+    // Under a cold ambient the hue is deepened and leant to harder: on blue-grey blight
+    // ground a lantern must read gold, not cream.
+    let pure = pow(sum / peak, vec3f(1.0 + 1.6 * chill));
+    let hue = pure * max(L.r, max(L.g, L.b));
+    L = mix(L, hue, (0.6 + 0.35 * chill) * clamp(peak, 0.0, 1.0));
   }
   let m = pow(L, vec3f(2.2)) * (vec3f(1.0) + lm.view.w * glow);
   var o: FragOut;

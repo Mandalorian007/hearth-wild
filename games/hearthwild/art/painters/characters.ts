@@ -103,7 +103,7 @@ export function hero(t: number, o: PaintOpts): void {
     c.translate(27.5, -46 + b);
     c.rotate(sw * 0.04 - ang * 0.6);
     poly([-3, 1, 3, 1, 4, 3, -4, 3], '#4a3836', 1, 0.2);
-    poly([-4, 3, 4, 3, 4.5, 12, -4.5, 12], '#ffd983', 1.3, 0.3);
+    poly([-4, 3, 4, 3, 4.5, 12, -4.5, 12], o.cold ? '#bfeee6' : '#ffd983', 1.3, 0.3);
     line([0, 3, 0, 12], INK, 0.9, 0, 0.1);
     poly([-5, 12, 5, 12, 4, 14, -4, 14], '#4a3836', 1, 0.2);
     c.restore();
@@ -137,7 +137,7 @@ export function hero(t: number, o: PaintOpts): void {
   dab(7, -12, 4, 10, '#2d4d5c', 0.55, 0.15);
   line([-8, -24 + b, 2, -12, 7, -6], '#c9a25a', 1.8, 0, 0.3);
   blob(el(8, -5, 4.5, 4, 6), '#8a5a3c', 1.3, 0.3);
-  blob(el(o.berry ? 17 : 14.5, -16 + b, 3.4, 3, 6), '#ecd0a8', 1.2, 0.3);
+  blob(el(o.berry || o.offer ? 17 : 14.5, -16 + b, 3.4, 3, 6), '#ecd0a8', 1.2, 0.3);
   if (o.berry) {
     blob(el(22, -17 + b, 3.2, 3.2, 6), '#d9623a', 1.1, 0.2);
     line([22, -20 + b, 24, -23 + b], '#3f5a3a', 1.3, 0, 0.1);
@@ -586,12 +586,13 @@ export function hollow(t: number, o: PaintOpts): void {
   );
   line([8, 196, 14, 205, 10, 214, 15, 224], '#4d5270', 1, 0, 0.4);
   line([44, 222, 38, 230, 41, 240], '#4d5270', 1, 0, 0.4);
+  // `warm`: the ember is back (the story's waking Hollow). Gold, never frost.
   if (!o.broken) {
-    poly([15 + s, 177, 23 + s, 181, 16 + s, 182], '#c8f2ea', 0, 0.2);
-    poly([30 + s, 181, 38 + s, 177, 36 + s, 182], '#c8f2ea', 0, 0.2);
+    poly([15 + s, 177, 23 + s, 181, 16 + s, 182], o.warm ? '#ffe9b0' : '#c8f2ea', 0, 0.2);
+    poly([30 + s, 181, 38 + s, 177, 36 + s, 182], o.warm ? '#ffe9b0' : '#c8f2ea', 0, 0.2);
   }
   c.globalAlpha = A * p;
-  blob(el(27, 212, 11.5, 11.5, 10), '#bfeee6', 0, 0.4);
+  blob(el(27, 212, 11.5, 11.5, 10), o.warm ? '#ffd983' : '#bfeee6', 0, 0.4);
   c.globalAlpha = A;
   blob(el(27, 212, 6, 6, 8), '#17131e', 1.1, 0.3, E);
   c.beginPath();

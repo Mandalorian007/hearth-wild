@@ -11,6 +11,7 @@ import {
   type RegionId,
 } from '../rules/types';
 import { type Atlas, bakeAtlas, FRAME_STRIDE } from './atlas';
+import { createTitleCover, type TitleCover } from './cover';
 import { boilSeed, type Ctx2D, EL, rgb01, setCtx, setSeed, srgbToLinear } from './ink';
 import {
   BAND_H,
@@ -26,19 +27,23 @@ import {
   type PlateId,
   parchmentMap,
   renderPlate,
+  renderSpec,
   setPaintScale,
-  skyBand,
+  skyBandWrap,
   TILE_H,
   TILE_W,
   tintPalette,
 } from './painters/backdrops';
 import { BLESSING_ICON, moteIcon, RESOURCE_ICON } from './painters/icons';
+import { STORY_PLATES, storyPlateIds } from './painters/plates';
 import { ENEMIES, paintFrame, spriteDef } from './sprites';
 import { type BackdropSource, Stage } from './stage';
 
+export type { TitleCover } from './cover';
 export * as effects from './effects';
 export { PALETTE } from './ink';
 export { hearthLights, type PlateLight } from './painters/backdrops';
+export { type StoryPlateSpec, storyPlateIds } from './painters/plates';
 export { ENEMIES, type EnemyId, spriteIds } from './sprites';
 export {
   AMBIENT,
@@ -71,7 +76,7 @@ export function paletteIds(): string[] {
   return ids;
 }
 /** Whole pictures a `stage.plate` can use. */
-export const PLATE_IDS = ['hearth', 'dusk', 'gold', 'blight', 'map'] as const;
+export const PLATE_IDS = ['hearth', 'dusk', 'gold', 'blight', 'map', 'mapBare'] as const;
 
 function palette(id: string): GroundPalette {
   if (id === 'dusk') return DUSK;
@@ -117,6 +122,7 @@ class Backdrops implements BackdropSource {
     return this.make(`plate:${id}`, TILE_W, TILE_H, 3, () => {
       if (id === 'hearth') ground(TILE_W, TILE_H, DUSK, HEARTH_PATHS, HEARTH_CLEARING);
       else if (id === 'map') parchmentMap(TILE_W, TILE_H);
+      else if (id === 'mapBare') parchmentMap(TILE_W, TILE_H, false);
       else ground(TILE_W, TILE_H, palette(id));
     });
   }
@@ -124,7 +130,7 @@ class Backdrops implements BackdropSource {
     return this.make(`tile:${id}`, TILE_W, TILE_H, 2, () => groundTile(palette(id)));
   }
   band(id: string): Texture {
-    return this.make(`band:${id}`, TILE_W, BAND_H, 3, () => skyBand(palette(id)));
+    return this.make(`band:${id}`, 2 * TILE_W, BAND_H, 3, () => skyBandWrap(palette(id)));
   }
   sky(id: string): readonly [number, number, number] {
     let s = this.skies.get(id);
@@ -136,6 +142,11 @@ class Backdrops implements BackdropSource {
     return s;
   }
 }
+
+/** Pixels per picture unit a story plate is painted at (a 640-unit plate is 1280 px wide). */
+const STORY_PLATE_RES = 2;
+/** How many painted story plates stay cached. */
+const STORY_PLATE_KEEP = 4;
 
 export interface Art {
   stage: Stage;
@@ -154,6 +165,21 @@ export interface Art {
    * the hearth at dusk; also `ringwright`, `meadow`, `map`). For the title and story pages.
    */
   plate(id: PlateId, width?: number, t?: number): HTMLCanvasElement;
+  /**
+   * The picture for a story page, by the id the story uses (`content/lines/story.ts` PLATE_IDS:
+   * `ringwright`, `hearthDusk`, `region.lowFens`, `endingCold`, ...). A canvas, already styled to
+   * fill and crop to the story page's wide plate box; painted on first ask and kept while it is
+   * one of the last few shown. `null` for an id nobody has painted.
+   */
+  storyPlate(id: string): HTMLCanvasElement | null;
+  /**
+   * The title's cover: the hearth at dusk drawn live on the canvas behind the title and menu
+   * (flicker, motes, boiling ink; still under "Less motion"). The title scene calls `update`
+   * and `render` each frame and `dispose` on exit.
+   */
+  titleCover(): TitleCover;
+  /** Every id `storyPlate` paints. */
+  storyPlateIds(): string[];
   /** Atlas facts for the dev gallery. */
   info: { pages: number; frames: number; bakeMs: number; pageSizes: string[] };
   /** @internal The atlas pages (the gallery shows them). */
@@ -211,6 +237,15 @@ export async function createArt(
 ): Promise<Art> {
   const atlas = await bakeAtlas(onProgress);
   const pages = atlas.pages.map((p, i) => ctx.renderer.textureFromSource(p, `hw-atlas-${i}`));
+  const pageSizes = atlas.pages.map((p) => `${p.width}×${p.height}`);
+  // The textures hold the pixels now. The page canvases are only looked at by the dev gallery,
+  // so a release build gives their memory back.
+  if (!import.meta.env.DEV) {
+    for (const p of atlas.pages) {
+      p.width = 0;
+      p.height = 0;
+    }
+  }
   const grain = ctx.renderer.textureFromPixels({
     width: 320,
     height: 180,
@@ -261,9 +296,39 @@ export async function createArt(
     return cv;
   }
 
+  // Story plates are big (about 4 MB each), so only the last few shown are kept.
+  const plates = new Map<string, HTMLCanvasElement>();
+  function storyPlate(id: string): HTMLCanvasElement | null {
+    const spec = STORY_PLATES[id];
+    if (!spec) {
+      if (import.meta.env.DEV) console.warn(`art: unknown story plate ${id}`);
+      return null;
+    }
+    let cv = plates.get(id);
+    if (cv) {
+      plates.delete(id);
+      plates.set(id, cv);
+      return cv;
+    }
+    cv = renderSpec(spec, (spec.W ?? 640) * STORY_PLATE_RES, spec.t);
+    cv.style.objectFit = 'cover';
+    cv.style.objectPosition = `50% ${Math.round(spec.focus * 100)}%`;
+    cv.setAttribute('aria-hidden', 'true');
+    cv.dataset.plate = id;
+    plates.set(id, cv);
+    if (plates.size > STORY_PLATE_KEEP) {
+      const oldest = plates.keys().next().value;
+      if (oldest !== undefined) plates.delete(oldest);
+    }
+    return cv;
+  }
+
   return {
     stage,
     icon,
+    storyPlate,
+    storyPlateIds,
+    titleCover: () => createTitleCover(stage, ctx.renderer),
     iconUrl(id, size = 64) {
       const key = `${id}@${size}`;
       let u = urls.get(key);
@@ -279,7 +344,7 @@ export async function createArt(
       pages: atlas.pages.length,
       frames: atlas.frames.length / FRAME_STRIDE,
       bakeMs: atlas.bakeMs,
-      pageSizes: atlas.pages.map((p) => `${p.width}×${p.height}`),
+      pageSizes,
     },
     atlas,
   };

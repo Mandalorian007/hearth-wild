@@ -40,6 +40,7 @@ const PAGES = [
   'effects',
   'icons',
   'perf',
+  'plates',
 ] as const;
 type Page = (typeof PAGES)[number];
 const AMBS = Object.keys(AMBIENT) as AmbientId[];
@@ -74,6 +75,15 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
   const keys = new Set<string>();
   let hud: HTMLDivElement | null = null;
   let iconGrid: HTMLDivElement | null = null;
+  let plateGrid: HTMLDivElement | null = null;
+  // The two lights of the lights page: [x, y] in design pixels, dragged with the pointer.
+  const pair = (v: string | null, x: number, y: number): [number, number] => {
+    const n = (v ?? '').split(',').map(Number);
+    return n.length === 2 && n.every(Number.isFinite) ? [n[0]!, n[1]!] : [x, y];
+  };
+  const warmAt = pair(q.get('warm'), 700, 860);
+  const coldAt = pair(q.get('cold'), 1240, 860);
+  let held: [number, number] | null = null;
   let labelMat: Material | null = null;
   let labelKey = '';
   let refMat: Material | null = null;
@@ -98,6 +108,35 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
     page = p;
     labelKey = '';
     if (iconGrid) iconGrid.style.display = p === 'icons' ? 'grid' : 'none';
+    if (p === 'plates') fillPlates();
+    if (plateGrid) plateGrid.style.display = p === 'plates' ? 'grid' : 'none';
+  }
+  /** Every story plate with its id, each in a box shaped like the story page's (2.8 : 1). */
+  function fillPlates(): void {
+    if (!art || !plateGrid || plateGrid.childElementCount) return;
+    const only = q.get('plate');
+    if (only) plateGrid.style.gridTemplateColumns = 'minmax(0,1fr)';
+    for (const id of art.storyPlateIds()) {
+      if (only && id !== only) continue;
+      const cv = art.storyPlate(id);
+      if (!cv) continue;
+      const cell = document.createElement('figure');
+      cell.dataset.plate = id;
+      cell.style.cssText = 'margin:0';
+      const box = document.createElement('div');
+      box.style.cssText =
+        'position:relative;aspect-ratio:889/317;overflow:hidden;border-radius:10px;border:2px solid #2a2130;background:#2a2130';
+      cv.style.position = 'absolute';
+      cv.style.inset = '0';
+      cv.style.width = '100%';
+      cv.style.height = '100%';
+      box.appendChild(cv);
+      const cap = document.createElement('figcaption');
+      cap.textContent = id;
+      cap.style.cssText = 'padding:3px 2px 0';
+      cell.append(box, cap);
+      plateGrid.appendChild(cell);
+    }
   }
   function onKey(e: KeyboardEvent): void {
     keys.add(e.key);
@@ -120,6 +159,22 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
     const p = ctx.surface.clientToLogical(e.clientX, e.clientY);
     mx = p.x;
     my = p.y;
+    if (held) {
+      held[0] = mx;
+      held[1] = my;
+    }
+  }
+  function onDown(e: PointerEvent): void {
+    if (page !== 'lights') return;
+    const p = ctx.surface.clientToLogical(e.clientX, e.clientY);
+    const dw = Math.hypot(p.x - warmAt[0], p.y - warmAt[1]);
+    const dc = Math.hypot(p.x - coldAt[0], p.y - coldAt[1]);
+    held = dw <= dc ? warmAt : coldAt;
+    held[0] = p.x;
+    held[1] = p.y;
+  }
+  function onUp(): void {
+    held = null;
   }
 
   /** Repaint the label layer (a 1920×1080 canvas of captions) when the page changes. */
@@ -277,7 +332,15 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
           l[5],
         );
       }
-      if (q.get('drag') !== '0') s.light(mx, my, 220, cold ? 'cold' : 'warm', 0.9);
+      // Two lights to drag about: one warm, one cold (press near either and move).
+      if (q.get('drag') !== '0') {
+        s.light(warmAt[0], warmAt[1], 240, 'warm', 0.9);
+        s.light(warmAt[0], warmAt[1] + 40, 300, 'warm', 0.45, 0.42);
+        s.light(coldAt[0], coldAt[1], 240, 'cold', 0.9);
+        s.light(coldAt[0], coldAt[1] + 40, 300, 'cold', 0.45, 0.42);
+        s.fx.ring(warmAt[0], warmAt[1], 16, 16, '#ffd983', 4, 0.9);
+        s.fx.ring(coldAt[0], coldAt[1], 16, 16, '#bfeee6', 4, 0.9);
+      }
       effects.smoke(s, 402 * U, 158 * U, t);
       effects.lanternMotes(s, 226 * U, 262 * U, t);
       effects.embers(s, 558 * U, 186 * U, t);
@@ -333,7 +396,7 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
       effects.fireflies(s, t, 9);
       if (amb === 'blight') effects.blightAir(s, t);
       if (amb === 'gold') effects.pollen(s, t);
-    } else if (page === 'icons') {
+    } else if (page === 'icons' || page === 'plates') {
       s.begin(camera, AMBIENT.map);
       s.plate('map');
     } else {
@@ -371,12 +434,20 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
     name: 'gallery',
     async preload() {
       if (!art) art = await createArt(ctx);
+      // The gallery shows every big figure at once; play keeps the bank page small.
+      if (art.atlas.bank) art.atlas.bank.maxHeight = 4096;
     },
     enter() {
       ctx.post?.set(PICTURE_BOOK_POST);
       addEventListener('keydown', onKey);
       addEventListener('keyup', onKeyUp);
       addEventListener('pointermove', onMove);
+      addEventListener('pointerdown', onDown);
+      addEventListener('pointerup', onUp);
+      plateGrid = document.createElement('div');
+      plateGrid.style.cssText =
+        'position:fixed;inset:70px 24px 24px;z-index:19;display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 14px;align-content:start;overflow:auto;font:13px Georgia,serif;color:#2a2130';
+      document.body.appendChild(plateGrid);
       hud = document.createElement('div');
       hud.style.cssText =
         'position:fixed;left:10px;top:8px;z-index:20;font:13px/1.45 ui-monospace,monospace;color:#f6ead0;background:rgba(42,33,48,.78);padding:6px 10px;border-radius:6px;pointer-events:none;white-space:pre';
@@ -422,6 +493,9 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
       removeEventListener('keydown', onKey);
       removeEventListener('keyup', onKeyUp);
       removeEventListener('pointermove', onMove);
+      removeEventListener('pointerdown', onDown);
+      removeEventListener('pointerup', onUp);
+      plateGrid?.remove();
       hud?.remove();
       iconGrid?.remove();
     },
@@ -439,7 +513,7 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
         hudClock = 0;
         const st = art.stage.stats;
         hud.textContent =
-          `gallery  [1-8] ${PAGES.join(' ')}   page: ${page}\n` +
+          `gallery  [1-9] ${PAGES.join(' ')}   page: ${page}\n` +
           `[a] ambient: ${amb}   [b] palette: ${pals[pal]}   [c] light: ${cold ? 'cold' : 'warm'}   [ [ ] ] sprite: ${ids[sel]}   [r] canvas reference: ${reference ? 'on' : 'off'}   [m] reduced motion: ${art.stage.reducedMotion ? 'on' : 'off'}\n` +
           `atlas ${art.info.pages} pages (${art.info.pageSizes.join(', ')}), ${art.info.frames} frames, baked in ${art.info.bakeMs.toFixed(0)} ms   ` +
           `frame ${frameMs.toFixed(1)} ms (stage cpu ${cpuMs.toFixed(2)} ms)   sprites ${st.sprites}  decals ${st.decals}  lights ${st.lights}  fx ${st.fx}`;

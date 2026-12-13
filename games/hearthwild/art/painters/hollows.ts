@@ -18,8 +18,11 @@ import {
 const E = '#737a98';
 const D = '#262030';
 const VEIN = '#4d5270';
-const FROST = '#bfeee6';
-const SLIT = '#c8f2ea';
+const COLD_FROST = '#bfeee6';
+const COLD_SLIT = '#c8f2ea';
+// The light a Hollow is painted with: frost, or gold while `companion` paints a waking one.
+let FROST = COLD_FROST;
+let SLIT = COLD_SLIT;
 
 function pulse(t: number, o: PaintOpts): number {
   if (o.broken) return 0;
@@ -595,6 +598,18 @@ export function companion(species: string): Painter {
   if (!fn) throw new Error(`companion(): unknown species ${species}`);
   return (t, o) => {
     c.scale(COMPANION_SCALE, COMPANION_SCALE);
-    fn(t, o);
+    if (!o.warm) {
+      fn(t, o);
+      return;
+    }
+    // The ember is back (story plates): the same drawing with gold where the frost was.
+    FROST = '#ffd983';
+    SLIT = '#ffe9b0';
+    try {
+      fn(t, o);
+    } finally {
+      FROST = COLD_FROST;
+      SLIT = COLD_SLIT;
+    }
   };
 }
