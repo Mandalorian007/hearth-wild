@@ -1,0 +1,151 @@
+/**
+ * The expedition, played: a glade cleared, a fall, a walk home, a Warden and the Ringworks.
+ *
+ * The long fights are played by the rules bot (`?bot=1`, dev only), which holds the same
+ * controls a player does; the fall, the walk home and the first steps use the real keyboard.
+ */
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, stub } from './helpers';
+
+const expedition = (page: Page) => screen(page, 'expedition');
+const url = (query: string) => `${DEV_URL}?scene=expedition&${query}`;
+
+/** A number the scene publishes on its root (`data-flame`, `data-tx`, `data-hollows`…). */
+async function fact(page: Page, name: string): Promise<number> {
+  return Number(await expedition(page).getAttribute(`data-${name}`));
+}
+
+/**
+ * Press a polled game key for two frames, so the game's fixed step sees it.
+ * PM: after the merge with main, use `tap` from ./helpers instead (same behaviour).
+ */
+async function tap(page: Page, key: string): Promise<void> {
+  await page.keyboard.down(key);
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await page.keyboard.up(key);
+}
+
+test.describe('expedition', () => {
+  test('the HUD says where you are, what to do and what you carry', async ({ page }) => {
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    await expect(root).toHaveAttribute('data-destination', 'highDraught');
+    await expect(root).toHaveAttribute('data-stage', '1');
+    await expect(root).toHaveAttribute('data-status', 'active');
+    await expect(root.locator('.hw-objective')).toHaveCount(1);
+    await expect(root.locator('.hw-objective')).not.toBeEmpty();
+    await expect(root.locator('.hw-meter')).toBeVisible();
+    await expect(root.locator('.hwx-slot[data-act="strike"] .hw-key').first()).toBeVisible();
+    await expect(root.locator('.hwx-where')).toContainText('1');
+  });
+
+  test('the keyboard moves, strikes and sidesteps the traveller', async ({ page }) => {
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    await expect(expedition(page)).toBeVisible();
+    const x0 = await fact(page, 'tx');
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'tx')).toBeGreaterThan(x0 + 150);
+    await page.keyboard.up('KeyD');
+    const x1 = await fact(page, 'tx');
+    await tap(page, 'Space');
+    await expect.poll(() => fact(page, 'tx')).toBeGreaterThan(x1 + 60);
+    await tap(page, 'KeyJ');
+    await expect(expedition(page)).toHaveAttribute('data-status', 'active');
+    // The mouse aims: a click to the left of the traveller turns and strikes that way.
+    await page.mouse.move(120, 400);
+    await page.mouse.down();
+    await expect(expedition(page)).toHaveAttribute('data-face', 'left');
+    await page.mouse.up();
+    // Just right of the traveller (who stands left of the middle of the page).
+    await page.mouse.move(720, 400);
+    await page.mouse.down();
+    await expect(expedition(page)).toHaveAttribute('data-face', 'right');
+    await page.mouse.up();
+  });
+
+  test('High Draught glade 1 is cleared and the way leads on', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=highDraught&stage=1&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-bot', '1');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await shot(page, 'expedition-fight');
+    await expect.poll(() => fact(page, 'telegraphs'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await page.screenshot({ path: 'docs/design/screens/local/expedition-telegraph.png' });
+    await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 180_000 });
+    await shot(page, 'expedition-clear');
+    // Through the exit: the flow opens the next glade.
+    await expect(root).toHaveAttribute('data-stage', '2', { timeout: 60_000 });
+    await expect(root).toHaveAttribute('data-status', 'active');
+  });
+
+  test('standing in the cold too long is a fall, and you wake at the hearth', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=stormfield&stage=1&seed=5'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    // Walk into the blight and do nothing about it.
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await page.keyboard.up('KeyD');
+    await expect(root).toHaveAttribute('data-status', 'fell', { timeout: 200_000 });
+    await expect(root.locator('.hwx-banner')).toBeVisible();
+    await expect(stub(page, 'hearth')).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('the pause menu walks you home, after asking', async ({ page }) => {
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    await expect(expedition(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    const pause = panel(page, 'hw-pause-panel');
+    await pause.getByRole('button', { name: 'Walk home to the hearth' }).click();
+    const ask = page.locator('.tc-panel[data-confirm="retreat"]');
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Stay' }).click();
+    await expect(ask).toHaveCount(0);
+    await expect(expedition(page)).toBeVisible();
+
+    // Staying closes the question and the menu: you are back in the glade.
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Escape');
+    await expect(pause).toBeVisible();
+    await pause.getByRole('button', { name: 'Walk home to the hearth' }).click();
+    await page
+      .locator('.tc-panel[data-confirm="retreat"]')
+      .getByRole('button', { name: 'Walk home' })
+      .click();
+    await expect(stub(page, 'hearth')).toBeVisible();
+    await expect(expedition(page)).toHaveCount(0);
+  });
+
+  test('a Warden is met, named and has a ring to break', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 60_000 });
+    await expect(root.locator('.hwx-pip').first()).toBeVisible();
+    await expect.poll(() => fact(page, 'telegraphs'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await shot(page, 'expedition-warden');
+  });
+
+  test('the Ringworks loads with the Ringwright at its heart', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=ringworks&stage=2&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-destination', 'ringworks');
+    await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => fact(page, 'telegraphs'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await shot(page, 'ringworks');
+  });
+
+  test('the bot and the seed are dev tools: a production build ignores them', async ({ page }) => {
+    await boot(page, `${PREVIEW_URL}?scene=expedition&dest=highDraught&stage=1&bot=1`);
+    await expect(screen(page, 'title')).toBeVisible();
+    await expect(expedition(page)).toHaveCount(0);
+  });
+});

@@ -1,0 +1,467 @@
+/**
+ * The expedition HUD: the lantern flame, the pack, the blessing slots, the Warden's ring, one
+ * objective, one prompt. DOM over the canvas; every write is cached, so a quiet frame touches
+ * nothing.
+ */
+import { h } from '@thunderclap-engine/engine/ui';
+import { line } from '../../content/lines';
+import { RESOURCE_LABELS } from '../../content/lines/hearth';
+import { blessingName, regionName } from '../../content/lines/ui';
+import { STAGES } from '../../content/regions';
+import type { Action } from '../../game/actions';
+import type { GameCtx } from '../../game/ctx';
+import type { CombatState, Hollow } from '../../rules/combat';
+import type { ResourceId } from '../../rules/types';
+import {
+  chip,
+  keyGlyph,
+  keyLabel,
+  lanternMeter,
+  mountScreen,
+  objectiveChip,
+  padLabel,
+  promptChip,
+} from '../../ui/kit';
+import { ensureSceneStyles } from './styles';
+
+const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
+const STATUSES = ['rooted', 'soaked', 'burning', 'slowed', 'bramble', 'shield'] as const;
+
+/** The key for an action as plain text, for the device in the player's hands. */
+export function keyText(ctx: GameCtx, action: Action): string {
+  const pad = ctx.input.lastDevice === 'gamepad' ? padLabel(ctx, action) : null;
+  return pad ?? keyLabel(ctx, action) ?? padLabel(ctx, action) ?? '';
+}
+
+function setAttr(el: HTMLElement, name: string, on: boolean): void {
+  if (el.hasAttribute(name) !== on) el.toggleAttribute(name, on);
+}
+
+interface SlotEl {
+  root: HTMLElement;
+  tag: HTMLElement;
+  state: string;
+  cd: number;
+}
+
+export class Hud {
+  readonly root: HTMLElement;
+  private readonly screen: { dispose(): void };
+  private readonly meter = lanternMeter(line('ui.hud.flame'));
+  private readonly flameN = h('span', { class: 'hwx-flame-n' });
+  private readonly berries: HTMLElement;
+  private readonly tonics: HTMLElement;
+  private readonly berriesN = h('span', null, '0');
+  private readonly tonicsN = h('span', null, '0');
+  private readonly eatKey: HTMLElement;
+  private readonly statusEls: HTMLElement[] = [];
+  private readonly objective = objectiveChip('');
+  private readonly warden: HTMLElement;
+  private readonly wardenName = h('div', { class: 'hwx-warden-name' });
+  private readonly guard = h('div', { class: 'hwx-guard', role: 'meter' }, h('span'));
+  private readonly pips = h('div', { class: 'hwx-pips' });
+  private readonly light = h('span', null, '0');
+  private readonly loot = h('span', null, '');
+  private readonly carry: HTMLElement;
+  private readonly slots: SlotEl[] = [];
+  private readonly sidestep: SlotEl;
+  private readonly promptBox = h('div', { class: 'hwx-prompt' });
+  private readonly captionEl = h('div', { class: 'hwx-caption', 'data-hide': '' });
+  private readonly bannerEl = h('div', { class: 'hwx-banner', 'data-hide': '' });
+  private readonly veil = h('div', { class: 'hwx-veil' });
+  private readonly arrow = h('div', { class: 'hwx-arrow', 'data-hide': '', 'aria-hidden': 'true' });
+
+  // Caches of what is on screen.
+  private flameShown = -1;
+  private berriesShown = -1;
+  private tonicsShown = -1;
+  private nextShown = '';
+  private statusShown = 0;
+  private objectiveShown = '';
+  private leftShown = -1;
+  private deviceShown = '';
+  private promptText = '';
+  private arrowX = -1;
+  private arrowY = -1;
+  private arrowA = -99;
+  private guardShown = -1;
+  private phaseShown = -1;
+  private brokenShown = -1;
+  private wardenShown = false;
+  private lightShown = -1;
+  private lootShown = '';
+  private promptShown = '';
+  private captionT = 0;
+  private veilShown = -1;
+  private pulseT = 0;
+  private readonly data: Record<string, string | number> = {};
+
+  constructor(
+    private readonly ctx: GameCtx,
+    s: CombatState,
+  ) {
+    ensureSceneStyles();
+    const screen = mountScreen(ctx, 'expedition');
+    this.screen = screen;
+    this.root = screen.element;
+    const art = ctx.art;
+    const icon = (id: string, size: number): HTMLElement =>
+      art ? h('img', { src: art.iconUrl(id, size), alt: '' }) : h('span');
+
+    // Top left: the flame, the pack, what ails you.
+    this.berries = h('span', { class: 'hwx-item' }, icon('resource:berries', 80), this.berriesN);
+    this.tonics = h('span', { class: 'hwx-item' }, icon('resource:tonics', 80), this.tonicsN);
+    this.berries.title = line('expedition.pack.berries');
+    this.tonics.title = line('expedition.pack.tonics');
+    this.eatKey = keyGlyph(ctx, 'eat');
+    const pack = chip(h('span', { class: 'hwx-row' }, this.eatKey, this.berries, this.tonics));
+    pack.classList.add('hwx-pack');
+    pack.setAttribute('aria-label', line('ui.hud.pack'));
+    const statusRow = h('div', { class: 'hwx-row' });
+    for (const id of STATUSES) {
+      const el = chip(line(`expedition.status.${id}`));
+      el.classList.add('hwx-status');
+      if (id !== 'shield') el.dataset.harm = '';
+      el.dataset.hide = '';
+      el.dataset.status = id;
+      this.statusEls.push(el);
+      statusRow.append(el);
+    }
+    const tl = h(
+      'div',
+      { class: 'hwx-tl' },
+      h('div', { class: 'hwx-row' }, this.meter.element, this.flameN),
+      pack,
+      statusRow,
+    );
+
+    // Top centre: the one objective, and the Warden's ring when there is one.
+    this.warden = h(
+      'div',
+      { class: 'hwx-warden', 'data-hide': '' },
+      this.wardenName,
+      this.guard,
+      this.pips,
+    );
+    const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden);
+
+    // Top right: where you are and what you carry home.
+    const dest = s.stage.destination;
+    const total = STAGES[dest].length;
+    const where = chip(
+      `${line(regionName(dest))} · ${line(dest === 'ringworks' ? 'expedition.stage.ringworks' : 'expedition.stage', { stage: s.stage.index + 1, total })}`,
+      'dusk',
+    );
+    where.classList.add('hwx-where');
+    this.carry = chip(h('span', { class: 'hwx-row' }, icon('mote', 68), this.light, this.loot));
+    this.carry.classList.add('hwx-carry');
+    this.carry.setAttribute('aria-label', line('ui.hud.light'));
+    const tr = h('div', { class: 'hwx-tr' }, where, this.carry);
+
+    // Bottom: one prompt, a line of speech, and the hands.
+    const bar = h('div', { class: 'hwx-bar', role: 'group' });
+    bar.append(this.act('strike', line('expedition.action.strike')).root);
+    this.sidestep = this.act('sidestep', line('expedition.action.sidestep'));
+    bar.append(this.sidestep.root);
+    const slots = s.traveller.slots;
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const tag = h('span', { class: 'hwx-slot-tag', 'data-hide': '' });
+      const root = h(
+        'div',
+        { class: 'hwx-slot', 'data-kind': 'blessing', 'data-slot': String(i) },
+        slot ? icon(`blessing:${slot.blessing}`, 152) : h('span'),
+        h('span', { class: 'hwx-sweep' }),
+        tag,
+        keyGlyph(ctx, SLOT_ACTIONS[i]!),
+      );
+      root.title = slot ? line(blessingName(slot.blessing)) : line('expedition.slot.empty');
+      root.setAttribute('aria-label', root.title);
+      if (slot) root.dataset.blessing = slot.blessing;
+      bar.append(root);
+      this.slots.push({ root, tag, state: '', cd: -1 });
+    }
+    const bottom = h('div', { class: 'hwx-bottom' }, this.captionEl, this.promptBox, bar);
+
+    this.root.append(this.veil, this.arrow, tl, tc, tr, bottom, this.bannerEl);
+    this.root.dataset.destination = dest;
+    this.root.dataset.stage = String(s.stage.index + 1);
+    this.root.dataset.of = String(total);
+  }
+
+  private act(action: Action, word: string): SlotEl {
+    const root = h(
+      'div',
+      { class: 'hwx-slot', 'data-kind': 'act', 'data-act': action },
+      h('span', { class: 'hwx-slot-word' }, word),
+      h('span', { class: 'hwx-sweep' }),
+      keyGlyph(this.ctx, action),
+    );
+    return { root, tag: root, state: '', cd: -1 };
+  }
+
+  /** A `data-*` fact on the screen root (tests and tools read these). */
+  fact(name: string, value: string | number): void {
+    if (this.data[name] === value) return;
+    this.data[name] = value;
+    this.root.dataset[name] = typeof value === 'number' ? String(value) : value;
+  }
+
+  /** Bring every readout up to the sim. */
+  sync(s: CombatState, boss: Hollow | null, dt: number): void {
+    const t = s.traveller;
+    const flame = Math.max(0, Math.ceil(t.flame));
+    if (flame !== this.flameShown) {
+      this.flameShown = flame;
+      this.meter.set(t.flame / t.maxFlame);
+      this.flameN.textContent = `${flame} / ${Math.round(t.maxFlame)}`;
+    }
+    if (t.berries !== this.berriesShown) {
+      this.berriesShown = t.berries;
+      this.berriesN.textContent = String(t.berries);
+      setAttr(this.berries, 'data-none', t.berries === 0);
+    }
+    if (t.tonics !== this.tonicsShown) {
+      this.tonicsShown = t.tonics;
+      this.tonicsN.textContent = String(t.tonics);
+      setAttr(this.tonics, 'data-none', t.tonics === 0);
+    }
+    const next = t.nextEat ?? '';
+    if (next !== this.nextShown) {
+      this.nextShown = next;
+      setAttr(this.berries, 'data-next', next === 'berry');
+      setAttr(this.tonics, 'data-next', next === 'tonic');
+      setAttr(this.eatKey, 'data-hide', next === '');
+      this.eatKey.title =
+        next === 'tonic'
+          ? line('expedition.pack.drink')
+          : next === 'berry'
+            ? line('expedition.pack.eat')
+            : line('ui.hud.packEmpty');
+    }
+
+    const bits =
+      (t.rooted > 0 ? 1 : 0) |
+      (t.soaked > 0 ? 2 : 0) |
+      (t.burning > 0 ? 4 : 0) |
+      (t.slowed > 0 ? 8 : 0) |
+      (t.inBramble ? 16 : 0) |
+      (t.shieldHits > 0 ? 32 : 0);
+    if (bits !== this.statusShown) {
+      this.statusShown = bits;
+      for (let i = 0; i < this.statusEls.length; i++) {
+        setAttr(this.statusEls[i]!, 'data-hide', (bits & (1 << i)) === 0);
+      }
+    }
+
+    // The objective: one line, always.
+    const o = s.objective;
+    const device = this.ctx.input.lastDevice;
+    if (o.id !== this.objectiveShown || o.left !== this.leftShown || device !== this.deviceShown) {
+      this.objectiveShown = o.id;
+      this.leftShown = o.left;
+      this.deviceShown = device;
+      let text = line(`objective.${o.id}`, {
+        warden: o.warden ? line(`warden.${o.warden}.name`) : '',
+        key: keyText(this.ctx, 'interact'),
+      });
+      if (o.id === 'breakHollows' && o.left > 0) {
+        text = line('expedition.objective.left', { objective: text, left: o.left });
+      }
+      this.objective.set(text);
+      // The way on is the next thing to do, so it is gold (yours), not struck through.
+      if (o.id === 'wayOpen') this.objective.element.dataset.tone = 'lantern';
+      else delete this.objective.element.dataset.tone;
+      this.fact('objective', o.id);
+    }
+
+    // The Warden's ring.
+    const show = boss !== null && boss.boss !== null;
+    if (show !== this.wardenShown) {
+      this.wardenShown = show;
+      setAttr(this.warden, 'data-hide', !show);
+      if (boss?.boss) {
+        const id = boss.boss.warden;
+        this.wardenName.textContent = line(`warden.${id}.name`);
+        this.guard.setAttribute(
+          'aria-label',
+          id === 'ringwright'
+            ? line('ui.hud.ringwrightRing')
+            : line('ui.hud.wardenRing', { warden: line(`warden.${id}.name`) }),
+        );
+        this.pips.replaceChildren();
+        for (let i = 0; i < boss.boss.phases; i++)
+          this.pips.append(h('span', { class: 'hwx-pip' }));
+        this.phaseShown = -1;
+      }
+    }
+    if (boss?.boss) {
+      const quiet = boss.state === 'kneel';
+      const g = quiet ? 0 : Math.round((Math.max(0, boss.hp) / boss.maxHp) * 200);
+      if (g !== this.guardShown) {
+        this.guardShown = g;
+        this.guard.style.setProperty('--v', String(g / 200));
+        this.guard.setAttribute('aria-valuenow', String(Math.round(g / 2)));
+      }
+      const phase = quiet ? boss.boss.phases : boss.boss.phase;
+      if (phase !== this.phaseShown) {
+        this.phaseShown = phase;
+        const pips = this.pips.children;
+        for (let i = 0; i < pips.length; i++) {
+          setAttr(pips[i] as HTMLElement, 'data-broken', i < phase);
+          setAttr(pips[i] as HTMLElement, 'data-now', i === phase);
+        }
+        this.fact('phase', phase);
+      }
+      if (boss.boss.ringsBroken.length !== this.brokenShown) {
+        this.brokenShown = boss.boss.ringsBroken.length;
+        this.fact('rings', this.brokenShown);
+      }
+    }
+
+    if (t.light !== this.lightShown) {
+      this.lightShown = t.light;
+      this.light.textContent = String(t.light);
+    }
+
+    // Slots: ready, cooling (a sweep), dimmed, or active (Stone Skin while the shell holds).
+    for (let i = 0; i < this.slots.length; i++) {
+      const el = this.slots[i]!;
+      const slot = t.slots[i];
+      let state = 'empty';
+      let cd = 0;
+      if (slot) {
+        const up = slot.blessing === 'stoneSkin' && t.shieldHits > 0;
+        if (slot.dimmed) state = 'dimmed';
+        else if (up) state = 'active';
+        else if (slot.cooldown > 0) {
+          state = 'cooling';
+          cd = Math.ceil((slot.cooldown / Math.max(0.01, slot.cooldownMax)) * 48) / 48;
+        } else state = 'ready';
+      }
+      if (state !== el.state) {
+        el.state = state;
+        el.root.dataset.state = state;
+        const word =
+          state === 'dimmed'
+            ? line('ui.hud.blessingDimmed')
+            : state === 'active'
+              ? line('expedition.slot.active')
+              : '';
+        el.tag.textContent = word;
+        setAttr(el.tag, 'data-hide', word === '');
+      }
+      if (cd !== el.cd) {
+        el.cd = cd;
+        el.root.style.setProperty('--cd', String(cd));
+      }
+    }
+    const sc =
+      t.sidestepCooldown > 0
+        ? Math.ceil((t.sidestepCooldown / Math.max(0.01, t.sidestepCooldownMax)) * 24) / 24
+        : 0;
+    if (sc !== this.sidestep.cd) {
+      this.sidestep.cd = sc;
+      this.sidestep.root.style.setProperty('--cd', String(sc));
+    }
+
+    if (this.captionT > 0) {
+      this.captionT -= dt;
+      if (this.captionT <= 0) setAttr(this.captionEl, 'data-hide', true);
+    }
+    if (this.pulseT > 0) {
+      this.pulseT -= dt;
+      if (this.pulseT <= 0) setAttr(this.carry, 'data-pulse', false);
+    }
+  }
+
+  /** What was gathered: the pack line grows. */
+  gathered(loot: Partial<Record<ResourceId, number>>): void {
+    let text = '';
+    for (const id of Object.keys(loot) as ResourceId[]) {
+      const n = loot[id] ?? 0;
+      if (n > 0) text += ` · ${n} ${RESOURCE_LABELS[id].toLowerCase()}`;
+    }
+    if (text !== this.lootShown) {
+      this.lootShown = text;
+      this.loot.textContent = text;
+    }
+    this.pulse();
+  }
+
+  pulse(): void {
+    this.pulseT = 0.5;
+    setAttr(this.carry, 'data-pulse', true);
+  }
+
+  /** The one prompt chip; `null` clears it. `key` names the prompt for tests. */
+  prompt(
+    key: string | null,
+    action: Action | null = null,
+    text = '',
+    tone: 'parchment' | 'lantern' = 'parchment',
+  ): void {
+    const id = key ?? '';
+    if (id === this.promptShown && text === this.promptText) return;
+    this.promptShown = id;
+    this.promptText = text;
+    if (key === null) {
+      this.promptBox.replaceChildren();
+      delete this.root.dataset.prompt;
+      return;
+    }
+    const el = action ? promptChip(this.ctx, action, text, tone) : chip(text, tone);
+    el.setAttribute('role', 'status');
+    this.promptBox.replaceChildren(el);
+    this.root.dataset.prompt = key;
+  }
+
+  /** A line of speech at the foot of the page. */
+  caption(name: string, text: string, seconds: number): void {
+    this.captionEl.replaceChildren(h('b', null, name), text);
+    setAttr(this.captionEl, 'data-hide', false);
+    this.captionT = seconds;
+  }
+
+  get captionLeft(): number {
+    return this.captionT;
+  }
+
+  /** The big words across the page (a stage cleared, a ring broken, the fall). */
+  banner(title: string | null, body = ''): void {
+    if (title === null) {
+      setAttr(this.bannerEl, 'data-hide', true);
+      return;
+    }
+    this.bannerEl.replaceChildren(h('h2', null, title), ...(body ? [h('p', null, body)] : []));
+    this.bannerEl.setAttribute('role', 'status');
+    setAttr(this.bannerEl, 'data-hide', false);
+  }
+
+  /** Fade the page out (0..1). */
+  fade(u: number): void {
+    const v = Math.round(Math.max(0, Math.min(1, u)) * 40) / 40;
+    if (v === this.veilShown) return;
+    this.veilShown = v;
+    this.veil.style.opacity = String(v);
+  }
+
+  /** The gold arrow toward the way on when it is off the page; frame px, or hidden. */
+  point(show: boolean, x = 0, y = 0, angle = 0): void {
+    const qx = show ? Math.round(x / 4) : -1;
+    const qy = show ? Math.round(y / 4) : -1;
+    const qa = show ? Math.round(angle * 20) : -99;
+    if (qx === this.arrowX && qy === this.arrowY && qa === this.arrowA) return;
+    this.arrowX = qx;
+    this.arrowY = qy;
+    this.arrowA = qa;
+    setAttr(this.arrow, 'data-hide', !show);
+    if (show) {
+      this.arrow.style.transform = `translate(calc(${Math.round(x)} * var(--tc-unit, 1px)), calc(${Math.round(y)} * var(--tc-unit, 1px))) rotate(${angle.toFixed(2)}rad)`;
+    }
+  }
+
+  dispose(): void {
+    this.screen.dispose();
+  }
+}
