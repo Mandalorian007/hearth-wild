@@ -58,6 +58,10 @@ export const GAME_SFX = [
   // the hearth
   'buildKnock',
   'buildDone',
+  // you got something (ui/moment.ts): one motif, three sizes
+  'gotSmall',
+  'gotMedium',
+  'gotLarge',
   'gather',
   'gatherDone',
   'haulDrop',
@@ -797,6 +801,77 @@ const SFX: Record<SfxName, Recipe> = {
           [bell(hz(81), 1.2, 0.4), 0.35, 0.42],
         ]),
         WARM_ROOM,
+      ),
+  },
+
+  /**
+   * You got something (ui/moment.ts). One motif, the home chord climbing A, D, F sharp, in
+   * three sizes: a quick pair of plucks for a flourish, the whole climb with a bell on top for a
+   * thing in the hand, and the climb over a low home bell, answered a step higher, for the
+   * big ones.
+   */
+  gotSmall: {
+    bus: 'sfx',
+    level: 0.36,
+    render: () =>
+      room(
+        phrase(
+          [
+            [74, 0, 0.8],
+            [78, 0.09, 1],
+          ],
+          (f, i) => pluck(f, 0.9, 1.1, 0.4, 301 + i),
+        ),
+        WARM_ROOM,
+      ),
+  },
+  gotMedium: {
+    bus: 'sfx',
+    level: 0.36,
+    render: () =>
+      room(
+        mix([
+          [
+            phrase(
+              [
+                [69, 0, 0.8],
+                [74, 0.1, 0.9],
+                [78, 0.2, 1],
+              ],
+              (f, i) => pluck(f, 1.4, 1.3, 0.45, 305 + i),
+            ),
+            0.9,
+          ],
+          [bell(hz(74), 1.4, 0.5), 0.4, 0.2],
+        ]),
+        WARM_ROOM,
+      ),
+  },
+  gotLarge: {
+    bus: 'sfx',
+    level: 0.4,
+    render: () =>
+      room(
+        mix([
+          [bell(hz(50), 2.8, 1.1), 0.75, 0.2],
+          [
+            phrase(
+              [
+                [69, 0.2, 0.8],
+                [74, 0.32, 0.9],
+                [78, 0.44, 1],
+                [74, 0.72, 0.7],
+                [78, 0.86, 0.8],
+                [81, 1.0, 1],
+              ],
+              (f, i) => pluck(f, 1.8, 1.5, 0.45, 311 + i),
+            ),
+            0.9,
+          ],
+          [bell(hz(74), 2, 0.6), 0.4, 0.44],
+          [bell(hz(69), 2.2, 0.7), 0.35, 1.0],
+        ]),
+        { time: 1.6, mix: 0.26, damp: 0.5, tail: 1.2 },
       ),
   },
 
