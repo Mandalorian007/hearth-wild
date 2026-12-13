@@ -273,3 +273,10 @@ code as it is.
 - **Why:** Both cold reviews found berries barely beat an open hand (+14 against +9 to +12), the chip lagged the creature so offers at the edges lost berries, and a stick held from the Warden fight startled the creature on arrival. The player had asked for signals and timing, and berries are what the game tells them to stock.
 - **Source:** `docs/workstreams/meadow-r5.md`.
 
+## D-041 Touch: one gather rule, a keep-out for the corners, no carried input
+- **Date:** 2026-12-13
+- **Status:** Stands (adds to D-033 and D-034)
+- **Decision:** Tap to walk walks to a thing and then gathering is the same hold as with the stick; things that act on a press (store, sign) still act on arrival, and strikes stay automatic. A finger put down on the thing at hand while Use is live holds Use and is never a walk order. The touch layer owns the bottom corners and publishes them (`touchKeepOut`, `touchCovers`, CSS variables `--hw-touch-left-w/-h`, `--hw-touch-right-w/-h`); scenes keep signs, exits, arrows and prompts out of them. The stick scales with the buttons and the fixed stick rests inside the picture. Any scene change drops held movement and presses until the finger lifts. The touch layer takes no touch that starts on an open panel.
+- **Why:** The cold touch review found a finger held on Pick turned into a walk order, tap to walk gathered without the hold every other mode needs, the fixed stick sat on the dark side bar, the stage arrow landed under the stick in left-handed play, and a stick held through the Warden exit startled the meadow creature at once.
+- **Source:** `docs/workstreams/touch-r5.md`.
+
