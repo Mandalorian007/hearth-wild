@@ -661,6 +661,9 @@ export function inputMode(device: string): InputMode {
   return device === 'gamepad' ? 'pad' : 'keys';
 }
 
+/** After a finger lifts from a panel, how long its click is waited for before the hand changes. */
+const PRESS_SETTLE_MS = 400;
+
 /** An aside in brackets about clicking, with the space before it. */
 const CLICK_ASIDE = / ?\([^)]*\bclicks?\b[^)]*\)/;
 
@@ -1418,9 +1421,15 @@ export function installTouch(ctx: GameCtx): TouchControls {
     }
   };
 
+  // A press that began on a panel keeps the hand it began with until its click: changing hands
+  // shows or hides key chips, the tab row closes up, and the click would land on another tab.
+  let panelPress = false;
+  let pressTimer = 0;
+
   const syncMode = (): void => {
     const next = inputMode(input.lastDevice);
     if (next === mode && root.dataset.input === next) return;
+    if (panelPress && root.dataset.input === mode) return;
     mode = next;
     root.dataset.input = next;
     if (next !== 'touch') untap();
@@ -1428,16 +1437,42 @@ export function installTouch(ctx: GameCtx): TouchControls {
   };
   offs.push(input.on('device', syncMode));
 
+  /** The press on a panel is over (its click came, or never will): take up the hand now. */
+  const settlePress = (): void => {
+    if (pressTimer) window.clearTimeout(pressTimer);
+    pressTimer = 0;
+    if (!panelPress) return;
+    panelPress = false;
+    syncMode();
+  };
+  /** A lifted finger's click follows in a moment; a drag or a scroll never sends one. */
+  const pressLifted = (): void => {
+    if (!panelPress) return;
+    if (pressTimer) window.clearTimeout(pressTimer);
+    pressTimer = window.setTimeout(settlePress, PRESS_SETTLE_MS);
+  };
+  offs.push(settlePress);
+
   // A finger anywhere (a menu button, a panel) is touch; a mouse press anywhere is not.
   on(
     doc,
     'pointerdown',
     (e: PointerEvent) => {
+      const t = e.target;
+      if (t instanceof Node && ui.layers.panels.contains(t)) {
+        if (pressTimer) window.clearTimeout(pressTimer);
+        pressTimer = 0;
+        panelPress = true;
+      } else settlePress();
       if (e.pointerType === 'touch' || e.pointerType === 'pen') input.lastDevice = 'touch';
       else if (e.pointerType === 'mouse') input.lastDevice = 'mouse';
     },
     true,
   );
+  on(doc, 'pointerup', pressLifted, true);
+  on(doc, 'pointercancel', pressLifted, true);
+  // By the capture phase the click has its target: the row may move now.
+  on(doc, 'click', settlePress, true);
   // No long-press menu, no text selection and no pinch while a finger is the hand in use. A
   // touch that starts on an open panel is the panel's: none of this touches it.
   const panelsLayer = ui.layers.panels;

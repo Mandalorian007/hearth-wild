@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ActionSource } from '@thunderclap-engine/engine/input';
 import { createFixedClock } from '@thunderclap-engine/engine/testing';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameCtx } from '../game/ctx';
 import { installTouch, type TouchControls, touchCovers, touchKeepOut } from './touch';
 
@@ -74,9 +74,22 @@ async function rig(move: 'float' | 'fixed' | 'tap'): Promise<Rig> {
     touchHaptics: false,
   };
   let source: ActionSource | null = null;
+  // The engine's input, as far as the hand goes: setting the device tells who listens.
+  const heard: (() => void)[] = [];
+  let device = 'touch';
   const input = {
-    lastDevice: 'touch',
-    on: () => () => {},
+    get lastDevice(): string {
+      return device;
+    },
+    set lastDevice(d: string) {
+      if (d === device) return;
+      device = d;
+      for (const fn of heard) fn();
+    },
+    on(_name: string, fn: () => void) {
+      heard.push(fn);
+      return () => {};
+    },
     addActionSource(s: ActionSource) {
       source = s;
       return () => {};
@@ -417,5 +430,46 @@ describe('the touch layer', () => {
     r.frame();
     expect(moving(r)).toBe(0);
     f.up();
+  });
+
+  it('keeps the hand a press on a panel began with until its click, so no tab moves under it', async () => {
+    const r = await rig('float');
+    const tab = document.createElement('button');
+    r.panels.append(tab);
+    r.ctx.input.lastDevice = 'keyboard';
+    expect(r.root.dataset.input).toBe('keys');
+    // A finger comes down on a tab: the row is as the eye saw it until the click has its target.
+    const f = finger(tab, 300, 60);
+    expect(r.ctx.input.lastDevice).toBe('touch');
+    expect(r.root.dataset.input).toBe('keys');
+    f.up();
+    expect(r.root.dataset.input).toBe('keys');
+    let seen = '';
+    tab.addEventListener('click', () => {
+      seen = r.root.dataset.input ?? '';
+    });
+    tab.click();
+    expect(seen).toBe('touch');
+    expect(r.root.dataset.input).toBe('touch');
+
+    // A press that never clicks (a scroll) changes hands a moment after the finger lifts.
+    r.ctx.input.lastDevice = 'keyboard';
+    expect(r.root.dataset.input).toBe('keys');
+    vi.useFakeTimers();
+    try {
+      const g = finger(tab, 300, 60);
+      g.up();
+      expect(r.root.dataset.input).toBe('keys');
+      vi.advanceTimersByTime(500);
+      expect(r.root.dataset.input).toBe('touch');
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // On the field nothing waits: a finger there is touch at once.
+    r.ctx.input.lastDevice = 'keyboard';
+    const h = finger(pad(r), 200, 250);
+    expect(r.root.dataset.input).toBe('touch');
+    h.up();
   });
 });
