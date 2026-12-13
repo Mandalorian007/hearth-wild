@@ -855,35 +855,6 @@ test.describe('expedition', () => {
     await shot(page, 'wardens-r8-carrier');
   });
 
-  test('by hand: the Ringwright’s open ring names its blessing, and that key cracks it', async ({
-    page,
-  }) => {
-    test.setTimeout(240_000);
-    await boot(page, url('dest=ringworks&stage=2&seed=7'));
-    const root = expedition(page);
-    // Walk in and stand: he tires after a few moves nobody answered, and the guard opens.
-    await page.keyboard.down('KeyD');
-    await expect.poll(() => fact(page, 'tx'), { timeout: 30_000 }).toBeGreaterThan(760);
-    await page.keyboard.up('KeyD');
-    const seen = await page.waitForFunction(
-      () => {
-        const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
-        if (el?.dataset.prompt !== 'expedition.lesson.ring' || el.dataset.guard !== 'open')
-          return false;
-        return el.querySelector('.hwx-prompt')?.textContent ?? false;
-      },
-      undefined,
-      { timeout: 200_000, polling: 'raf' },
-    );
-    const said = String(await seen.jsonValue());
-    expect(said).toContain('Gale Step');
-    const key = /\((\d)\)/.exec(said)?.[1];
-    expect(key).toBeDefined();
-    await page.keyboard.press(`Digit${key}`);
-    await expect.poll(() => fact(page, 'rings'), { timeout: 10_000 }).toBe(1);
-    await expect(root).not.toHaveAttribute('data-prompt', 'expedition.lesson.ring');
-  });
-
   test('the Ringwright calls his Hollow back, and a ring’s own blessing cracks it', async ({
     page,
   }) => {

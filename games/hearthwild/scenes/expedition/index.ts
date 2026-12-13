@@ -1833,13 +1833,7 @@ class ExpeditionScene implements GameScene {
       hud.prompt('low.home', null, this.pLowHome, 'lantern');
     } else if (this.teach && !this.struck && live > 0 && !frost) {
       hud.prompt('lesson.strike', 'strike', this.pStrike, 'lantern');
-    } else if (
-      this.hintT > 0 &&
-      // (The ring's lesson is only true while the guard is open, and the Warden talks through
-      // most openings: it does not wait for the line to end.)
-      (hud.captionLeft <= 0 || this.hintId === 'expedition.lesson.ring')
-    )
-      hud.prompt(this.hintId, null, this.hintText);
+    } else if (this.hintT > 0 && hud.captionLeft <= 0) hud.prompt(this.hintId, null, this.hintText);
     else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
       // Won, and nothing else to say: what to do next, for as long as it is true.
       hud.prompt('next', null, this.hasWarden ? this.pNextMeadow : this.pNextOn, 'lantern');

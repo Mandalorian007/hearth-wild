@@ -72,7 +72,7 @@ or less; `ringAnswer` casts the ring's blessing in an opening.
   wick.
 - **Crowding.** The Warden's name tag hides while its speech plate stands over it; the goal tag
   hides under the Warden's caption; the ring lesson goes when the guard shuts, since "cast it
-  now" is only true while it is open.
+  now" is only true while it is open (see "Known gaps").
 
 ### Each Warden in one line
 
@@ -179,7 +179,7 @@ each road's cost under the ceiling on the new glades. Gale is unchanged.
   names the key; the answer goes when its frost has landed; which openings count as answering.
 - e2e (`tests/e2e/expedition.spec.ts`): one test per Warden (the first move's answer is shown
   with its frost, its blow fells its own Hollow, an answered move is not explained again);
-  Sluice's carrier; the Ringwright's ring lesson, ring answer and call; and at 667×375 the
+  Sluice's carrier; the Ringwright's ring answer and call; and at 667×375 the
   answer names the Sidestep button and covers no control and not the Warden strip.
 
 ## Shared files (road-r8a is in the same folders): every hunk
@@ -258,4 +258,22 @@ B and C have landed.
 
 ## Gates
 
-GATES
+- `pnpm check`: green on the merged tree (67 files, 1583 unit tests; typecheck, lint,
+  boundaries, public check).
+- `pnpm build`: green (check-dist ok) on the merged tree, before the last two scene-only edits.
+- e2e, by `-g`, once each on the final code or the commit before it: the seven "says its answer
+  once, and its blow fells its own Hollow" tests, Sluice's carrier, "the Ringwright calls his
+  Hollow back", the phone answer test, and r7's "Warden ringwright: rounds, lines and
+  openings": all pass. The whole `expedition.spec.ts` ran twice before the post-merge tuning
+  (106 passed, 6 failed, all six mine and since fixed); it was not re-run whole afterwards, by
+  the PM's rule.
+
+Known gaps in the proof:
+
+- **The ring lesson has no e2e.** It waits under the Warden's line like every hint (one voice
+  at a time, which r7's test enforces), and it is dropped when the guard shuts. With the bot it
+  is answered within a frame, and standing still by hand it never showed in 200 s; I did not
+  find out why before handing back. It was seen in capture frames before the "drop it when the
+  guard shuts" change. Treat "the ring lesson reaches a player" as unproven.
+- r7's other six "Warden <name>: rounds, lines and openings" tests last ran green before the
+  post-merge tuning and the last two scene edits.
