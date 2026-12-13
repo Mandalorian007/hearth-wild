@@ -73,6 +73,13 @@ export interface Traveller {
   sidestepY: number;
   sidestepCooldown: number;
   sidestepCooldownMax: number;
+  /**
+   * A press kept: a blessing slot (or -1) or a sidestep pressed in the middle of a sidestep or a
+   * dash, and the seconds it is still kept. It is taken on the first step the traveller is free.
+   */
+  keptBlessing: number;
+  keptSidestep: boolean;
+  keptT: number;
   /** Gale Step: seconds of dash left and direction. */
   dashT: number;
   dashX: number;
