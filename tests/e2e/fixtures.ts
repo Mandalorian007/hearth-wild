@@ -19,9 +19,11 @@ export function allowErrors(page: Page, ...substrings: string[]): void {
 /**
  * A thing won is shown as a moment that waits for a press (ui/moment.ts). Most specs are about
  * something else, so by default the page takes each one as soon as it can be taken. A spec about
- * the moments themselves keeps them: `test.use({ takeMoments: false })`.
+ * the moments themselves keeps them: `test.use({ takeMoments: false })`; the moment's own dev
+ * room (`?scene=moment`) is always left alone.
  */
 function takeMomentsScript(): void {
+  if (location.search.includes('scene=moment')) return;
   setInterval(() => {
     const go = document.querySelector<HTMLElement>('.hw-moment[data-armed] [data-role="take"]');
     go?.click();

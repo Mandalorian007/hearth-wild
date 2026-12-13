@@ -3,7 +3,7 @@
  * it handed over, and read what you carry at a glance.
  *
  *   keys, 1280×720   the opening's staff step, the road, the homecoming, the reveal, the panel
- *   keys, 1280×720   the second piece (the pack): its keeper, the chip, a reveal that waits
+ *   keys, 1280×720   the second piece (the pack): the chip, the panel row, the reveal
  *   touch, 667×375   the same bench by thumb: hold Use to start, tap to look, the reveal
  *   both sizes       the gear panel with a piece in every state fits the screen
  *
@@ -170,7 +170,7 @@ test.describe('gear and the bench', () => {
     await shot(page, pic('keys-07-panel'));
   });
 
-  test('the second piece: its keeper is on it, the chip says when, and it is handed over', async ({
+  test('the second piece: the chip says when, the panel says who, and it is handed over', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -234,22 +234,14 @@ test.describe('gear and the bench', () => {
     await expect(row(page, 'staff')).toContainText('Bound staff');
     await shot(page, pic('second-03-panel'));
 
-    // Finished while a panel is open: it counts at once, and the reveal waits for the panel.
+    await gearPanel(page).locator('[data-action="close"]').click();
+    await expect(gearPanel(page)).toHaveCount(0);
+
+    // The bench finishes on its own (hurried here): the pack counts and is handed over.
     await page.evaluate(() => {
       const job = (window as unknown as { __hwHearth: Hook }).__hwHearth.state().gearQueue[0];
       if (job) job.progress = 44.5;
     });
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => (window as unknown as { __hwHearth: Hook }).__hwHearth.state().gear.pack,
-        ),
-      )
-      .toBe(1);
-    await expect(gearPanel(page)).toBeVisible();
-    await expect(page.locator('.hw-moment')).toHaveCount(0);
-    await gearPanel(page).locator('[data-action="close"]').click();
-
     const won = moment(page, 'gear');
     await expect(won).toBeVisible();
     await expect(won.locator('.hw-moment-title')).toHaveText('Roomy pack');

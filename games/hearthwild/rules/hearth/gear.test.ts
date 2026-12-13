@@ -46,6 +46,7 @@ import {
   gearStartable,
   gearWhen,
   hearthRank,
+  ledgerRows,
   openSlots,
   warmthProgress,
 } from './selectors';
@@ -345,6 +346,23 @@ describe('gear', () => {
     k.activity = 'craft';
     expect(craftHelpers(state, bed.uid)).toBe(0.5);
     expect(craftSecondsLeft(state, bed.uid)).toBe(GEAR_DEFS.cloak[1]!.effort / (BENCH.rate + 0.5));
+  });
+
+  it('names the piece its maker is on, and never a piece it is not making', () => {
+    const state = home(['tumblemoss'], { fibre: 6, berries: 20 });
+    nestAll(state);
+    build(state, 'gardenBed');
+    runTo(state, 0);
+    queueUpgrade(state, 'cloak');
+    const k = keeperOf(state, 'tumblemoss')!;
+    k.activity = 'craft';
+    expect(ledgerRows(state)[0]?.doing).toEqual({
+      id: 'doing.crafting',
+      params: { gear: 'cloak', level: 1 },
+    });
+    // The piece is done and the keeper has not turned away yet: no piece is named.
+    state.gearQueue.length = 0;
+    expect(ledgerRows(state)[0]?.doing.id).toBe('doing.idle');
   });
 
   it('calls its maker at once, though its usual work is nearly as pressing', () => {

@@ -129,7 +129,10 @@ function doingOf(state: HearthState, k: KeeperState): LineRef {
       return ref('doing.raising', { building: site?.kind ?? 'nest' });
     case 'craft': {
       const job = state.gearQueue.find((j) => GEAR_DEFS[j.gear][j.toLevel - 1]!.maker === k.id);
-      return ref('doing.crafting', { gear: job?.gear ?? 'staff', level: job?.toLevel ?? 1 });
+      // The piece was just finished and the keeper has not turned to other work yet: never
+      // name a piece it is not making.
+      if (!job) return ref('doing.idle');
+      return ref('doing.crafting', { gear: job.gear, level: job.toLevel });
     }
     case 'supper':
       return ref('doing.supper');

@@ -124,7 +124,7 @@ Verified in a browser (e2e and screenshots read cold, `docs/design/screens/local
 - The opening's staff step by keys at 1280×720 and by touch at 667×375: chip, marker, the hold,
   the chip while it is made, the road, the homecoming, the keeper moment then the gear moment.
 - The second piece (the roomy pack, Twigjack's): prompt, the hint that names the cost, the chip,
-  the panel row while it is made, a reveal that waits for an open panel, the panel afterwards.
+  the panel row while it is made, the reveal (6, was 4), the panel afterwards.
 - The gear panel with a piece in every state at both sizes: every row above the pinned foot, no
   scrolling.
 
