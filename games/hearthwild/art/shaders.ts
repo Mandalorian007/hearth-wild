@@ -78,6 +78,7 @@ ${pick}
  * 3 cone      telegraph; params.x = half angle, params.y = direction, params.z = progress
  * 4 capsule   telegraph; params.z = progress
  * 5 vignette  params.x = inner radius, params.y = outer radius (px)
+ * 6 rect      params.x = feather (px, inward), params.y = corner radius (px)
  */
 export const DECAL_WGSL = /* wgsl */ `
 const INK_C = vec3f(0.0232, 0.0152, 0.0296);
@@ -148,6 +149,11 @@ fn tele(d: f32, inside_prog: f32) -> f32 {
     let dx = abs(p.x) - hx;
     let d = length(vec2f(max(dx, 0.0), p.y)) - half.y;
     a = tele(d, step(in.local.x, in.params.z));
+  } else if (kind == 6) {
+    let r = min(in.params.y, min(half.x, half.y));
+    let q = abs(p) - (half - vec2f(r));
+    let d = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - r;
+    a = 1.0 - smoothstep(-max(in.params.x, 1.0), 0.0, d);
   } else {
     let r = length(p);
     a = clamp((r - in.params.x) / max(in.params.y - in.params.x, 1.0), 0.0, 1.0);

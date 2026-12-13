@@ -217,6 +217,12 @@ const CSS = `
 .tc-overlay .hwx-banner p { font-size: 32px; margin: 0; max-width: 1100px; }
 @keyframes hwx-rise { 0% { opacity: 0; transform: translateY(18px); } 100% { opacity: 1; transform: none; } }
 
+.tc-overlay .hwx-chill { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 0.2s linear; box-shadow: inset 0 0 150px 40px ${PALETTE.frost}; }
+.tc-overlay .hwx-lamps { display: inline-flex; gap: 10px; margin-left: 16px; vertical-align: middle; }
+.tc-overlay .hwx-lamps[data-hide] { display: none; }
+.tc-overlay .hwx-lamps i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--hw-ink); background: transparent; box-sizing: border-box; }
+.tc-overlay .hwx-lamps i[data-hide] { display: none; }
+.tc-overlay .hwx-lamps i[data-lit] { background: var(--hw-glow); box-shadow: 0 0 8px var(--hw-glow); }
 .tc-overlay .hwx-veil { position: absolute; inset: 0; background: ${PALETTE.page}; opacity: 0; }
 
 /* Low flame: the dark closes in. Dusk, not frost. */
