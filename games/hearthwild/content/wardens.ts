@@ -346,7 +346,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'ringwright',
     region: null,
     element: null,
-    guard: 2800,
+    guard: 2600,
     power: 1.6,
     radius: 28,
     speed: 140,

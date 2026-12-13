@@ -13,9 +13,11 @@ import { WARDEN_DEFS } from '../../content/wardens';
 import {
   type BandShape,
   type CombatState,
+  companionMood,
   type Hazard,
   type Hollow,
   isHarm,
+  pointInShape,
   type Shape,
   type Telegraph,
   type WardenGuard,
@@ -99,6 +101,8 @@ const BRAMBLE_CANE = '#7a5d44';
 const BRAMBLE_STEP = 110;
 /** Arrowheads down a Warden's dash lane. */
 const RUSH_HEADS = 4;
+/** The small countdown ring in the middle of a Warden's lane or fan (world px). */
+const CLOCK_R = 40;
 const fract = (v: number): number => v - Math.floor(v);
 const BRAMBLE_CULL_X = 1100;
 const BRAMBLE_CULL_Y = 680;
@@ -433,6 +437,8 @@ export class StageDraw {
       else {
         const bold = boldFrost(tg.attack);
         this.telegraph(stage, tg.shape, u, bold);
+        if (bold && tg.attack !== 'charge') this.clock(stage, tg.shape, u);
+        if (bold && tg.damage > 0) this.lure(stage, tg.shape);
         if ((tg.attack === 'wardenDash' || tg.attack === 'charge') && tg.shape.kind === 'band')
           this.rush(stage, tg.shape, u);
         if (tg.order) this.orderPips(stage, tg.shape, tg.order);
@@ -718,6 +724,13 @@ export class StageDraw {
       // The bold ring is the Warden's to wear. A Hollow's eye is a thin cold circle, and the
       // companion only has the glow.
       if (sh.hr > 0) stage.fx.ring(hx, hy, hr, hr, FROST, (h.boss ? 2.2 : 1) * U, h.boss ? 1 : 0.7);
+      if (h.boss && (h.state === 'windup' || h.state === 'channel')) {
+        // Winding up: frost gathers into the ring hand, closing as the blow comes.
+        const p = Math.min(1, h.stateT / Math.max(0.05, h.stateDuration));
+        const gr = hr + (1 - p) * 90 * scale;
+        stage.fx.ring(hx, hy, gr, gr, FROST, (1.5 + p * 2.5) * U, 0.35 + 0.6 * p);
+        stage.fx.dab(hx, hy, hr * (1.7 + p), hr * (1.7 + p), FROST, 0.25 + 0.3 * p, 1, 1);
+      }
     }
     // What the next strike will hit: a small pale mark. Not gold: gold over an enemy reads as
     // 'safe', and the Warden's gold name is the one gold thing a Hollow wears.
@@ -735,6 +748,24 @@ export class StageDraw {
       // Lit by a wick: swings do nothing until the wick is snuffed.
       const r = Math.max(h.radius + 16, tall * 0.42);
       stage.fx.ring(x, y - tall * 0.45, r, r * 1.1, FROST, 1.6 * U, 0.75);
+    }
+    if (h.boss && this.guard === 'closed') {
+      // Closed: a dark band round the body itself, the same bars as the strip. A swing that
+      // knocks on it makes it jump.
+      const r = Math.min(120, Math.max(h.radius + 16, tall * 0.42)) + m.flash * 8;
+      stage.fx.ring(x, y - tall * 0.45, r, r * 1.1, INK, 6 * U, 0.8);
+      stage.fx.ring(x, y - tall * 0.45, r, r * 1.1, SHUT_EDGE, (1.8 + m.flash * 3) * U, 0.95);
+    }
+    if (h.carries) {
+      // It carries the Warden's cold wick: a frost flame over its head, and a thread of frost
+      // to the Warden it shuts.
+      const wy = y - tall - 34 - lift;
+      const flick = calm ? 0 : Math.sin(time * 11 + h.id) * 3;
+      stage.fx.dab(x, wy, 20, 28 + flick, FROST, 0.35, 1, 1);
+      stage.fx.dab(x, wy + 4, 9, 15 + flick, FROST, 1, 1, 1);
+      stage.fx.ring(x, wy, 24, 24, FROST, 1.6 * U, 0.8);
+      const w = this.warden();
+      if (w) stage.fx.streak(x, wy, w.x, w.y - 120, 3, FROST, 0.3);
     }
     if (h.plated) stage.ground.ring(x, y, h.radius + 10, (h.radius + 10) * 0.6, INK, 2.4 * U);
     if (h.boss && h.boss.shell > 0) {
@@ -824,6 +855,44 @@ export class StageDraw {
     const r = h.radius + 24;
     stage.ground.ring(x, y, r + 8, (r + 8) * 0.42, SHUT_EDGE, 4 * U, 0, 0, 0, 0.95);
     stage.ground.ring(x, y, r, r * 0.42, INK, 7 * U, 0, 0, 0, 0.95);
+  }
+
+  /**
+   * A Warden's blow counts down where the eye already is: a frost edge that runs out as the
+   * blow comes, empty when it lands. Round the whole of a ring; a small clock in the middle
+   * of a lane or a fan.
+   */
+  private clock(stage: Stage, shape: Shape, u: number): void {
+    let x = shape.x;
+    let y = shape.y;
+    let r = CLOCK_R;
+    if (shape.kind === 'circle') r = shape.r + 14;
+    else if (shape.kind === 'cone') {
+      x += Math.cos(shape.dir) * shape.r * 0.6;
+      y += Math.sin(shape.dir) * shape.r * 0.6;
+    } else {
+      x += shape.dx * shape.len * 0.5;
+      y += shape.dy * shape.len * 0.5;
+      r = Math.min(CLOCK_R, shape.half * 0.8);
+    }
+    stage.ground.ring(x, y, r, r, INK, 9 * U, 0, 0, 0, 0.55);
+    stage.ground.ring(x, y, r, r, FROST, 5 * U, 0, 0, 0, 1, Math.max(0.01, 1 - u));
+  }
+
+  /**
+   * A Warden's own Hollow standing in the Warden's frost: the blow will throw it, and that
+   * opens the guard. Gold dashes under it, the same mark as the bramble a lash will catch in.
+   */
+  private lure(stage: Stage, shape: Shape): void {
+    if (companionMood(this.s) !== 'free') return;
+    for (const h of this.s.hollows) {
+      if (!h.companion || h.broken) continue;
+      if (h.state === 'still' || h.state === 'rising' || h.state === 'stagger') continue;
+      if (!pointInShape(shape, h.x, h.y)) continue;
+      const r = h.radius + 20;
+      stage.ground.ring(h.x, h.y, r, r * 0.6, INK, 7 * U, 0, 0, 0, 0.5);
+      stage.ground.ring(h.x, h.y, r, r * 0.6, GOLD, 3.2 * U, 6 * U, 5 * U, 0, 0.95);
+    }
   }
 
   /** The Warden on this ground, once it has risen. */

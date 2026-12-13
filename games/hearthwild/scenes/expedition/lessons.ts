@@ -28,6 +28,20 @@ export function hurtLesson(source: AttackId | 'burning'): string | null {
   return NAMED_BLOWS.has(source) ? `expedition.hurt.${source}` : null;
 }
 
+/**
+ * What to do about a Warden's move, said while its frost is on the ground the first time it
+ * is used, and again each time until that move has been answered once. Null for anything that
+ * is not a Warden's blow.
+ */
+export function answerLesson(attack: AttackId): string | null {
+  return attack !== 'charge' && NAMED_BLOWS.has(attack) ? `expedition.answer.${attack}` : null;
+}
+
+/** An opening that was earned by answering the move (not by the Warden tiring or a Hollow going down). */
+export function answersMove(cause: string): boolean {
+  return cause !== 'tired' && cause !== 'companion' && cause !== 'wick';
+}
+
 /** The slice of the fight a lesson's staleness is read from. */
 interface Standing {
   status: string;
@@ -62,11 +76,17 @@ export function hintStale(id: string, s: Standing): boolean {
     id.startsWith('hint.') ||
     id.startsWith('twist.') ||
     id.startsWith('expedition.hurt.') ||
+    id.startsWith('expedition.answer.') ||
     id.startsWith('expedition.lesson.');
   if (!lesson) return false;
   if (s.status !== 'active') return id !== 'hint.eat';
   if (id === 'hint.sidestep') {
     for (const tg of s.telegraphs) if (tg.attack !== 'gust') return false;
+    return true;
+  }
+  if (id.startsWith('expedition.answer.')) {
+    // An answer is about the frost on the ground: it goes when that frost has landed.
+    for (const tg of s.telegraphs) if (id.endsWith(`.${tg.attack}`)) return false;
     return true;
   }
   const about = ABOUT[id];

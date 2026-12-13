@@ -746,10 +746,13 @@ export function answerRing(s: CombatState, element: ElementId): void {
   if (!w || !b || !isLive(w) || !wardenOpen(w) || w.shielded || b.shell > 0) return;
   const phase = WARDEN_DEFS[b.warden].phases[b.phase]!;
   if (phase.ring !== element || b.phase >= b.phases - 1) return;
+  // One ring an opening: the reel after a ring cracks is not an opening for the next.
+  if ((b.quiet ?? 0) > 0) return;
   const floor = phase.until * w.maxHp;
   const dealt = w.hp - floor;
   if (dealt <= 0) return;
   w.hp = floor;
+  b.openFor = 0;
   emit(s, { type: 'ringAnswered', warden: b.warden, element });
   emit(s, { type: 'hit', id: w.id, x: w.x, y: w.y, amount: dealt, source: 'strike', heavy: true });
   nextPhase(s, w);

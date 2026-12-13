@@ -32,6 +32,7 @@ import {
   createCombat,
   type Hollow,
   MAX_STEP,
+  pointInShape,
   stepCombat,
   wardenGuard,
 } from '../../rules/combat';
@@ -39,7 +40,15 @@ import { type BlessingId, KEEPER_OF_BLESSING, type ResourceId } from '../../rule
 import { drawnTall, StageDraw, spriteOf, type View } from './draw';
 import { FX, FxPool } from './fx';
 import { Hud, keyText } from './hud';
-import { blessingPressNote, flameLow, gatherOffered, hintStale, hurtLesson } from './lessons';
+import {
+  answerLesson,
+  answersMove,
+  blessingPressNote,
+  flameLow,
+  gatherOffered,
+  hintStale,
+  hurtLesson,
+} from './lessons';
 import { bankedSoFar, fall, openRun, resultOf, stageCleared } from './run-seam';
 
 /** The screen root, carrying the pick hook the touch layer may call. */
@@ -85,6 +94,22 @@ const WARDEN_LESSON: Partial<Record<keyof typeof WARDEN_DEFS, string>> = {
 /** A lesson that stopped being true stays this long, then goes. */
 const STALE_SECONDS = 0.4;
 const CHARGE_LESSON = 'expedition.lesson.charge';
+/**
+ * Each Warden move has a sound of its own: the telegraph tone at its own pitch, and a second
+ * voice under it (all from sounds the game already has).
+ */
+const MOVE_SOUND: Readonly<Record<string, readonly [number, string, number]>> = {
+  wardenDash: [1.3, 'sidestep', 0.6],
+  rootPatch: [0.7, 'move', 0.5],
+  lash: [1.1, 'strike3', 0.7],
+  wave: [0.55, 'tideWall', 0.6],
+  wardenSlam: [0.45, 'stoneSkin', 0.5],
+  boulder: [0.6, 'stoneSkin', 0.9],
+  flameCone: [0.9, 'kilnBreath', 0.6],
+  ember: [1.2, 'kilnBreath', 1.1],
+  chain: [1.5, 'chip', 0.7],
+  bolt: [1.7, 'chip', 1.2],
+};
 const LOW_SECONDS = 8;
 /** A tap of strike is kept this long, so mashing swings as well as holding does. */
 const STRIKE_KEEP = 0.32;
@@ -198,6 +223,16 @@ class ExpeditionScene implements GameScene {
   private sayMoved = false;
   private pDown = '';
   private pRefuses = '';
+  private pStands = '';
+  private pLured = '';
+  private pThrown = '';
+  private pCarries = '';
+  /** Warden moves answered once in this fight (their answers are not shown again), and the last one begun. */
+  private answered = '';
+  private lastMove = '';
+  private caught = 0;
+  private called = 0;
+  private ringsAnswered = 0;
   private stepped = false;
   /** Lessons already given in this glade, and the one waiting for the prompt to be free. */
   private taught = '';
@@ -785,12 +820,25 @@ class ExpeditionScene implements GameScene {
         ctx.sfx('telegraph', { pan: this.pan(e.x), gain: 0.25, rate: 0.6 });
         break;
       case 'telegraphStart':
-        ctx.sfx('telegraph', { gain: e.heavy ? 0.9 : 0.5, rate: e.heavy ? 0.8 : 1 });
+        if (s.wardenId >= 0 && MOVE_SOUND[e.attack]) {
+          const snd = MOVE_SOUND[e.attack]!;
+          ctx.sfx('telegraph', { gain: 0.9, rate: snd[0] });
+          ctx.sfx(snd[1] as Parameters<typeof ctx.sfx>[0], { gain: 0.45, rate: snd[2] });
+        } else ctx.sfx('telegraph', { gain: e.heavy ? 0.9 : 0.5, rate: e.heavy ? 0.8 : 1 });
         // The first frost the player ever sees: say what it is while it is on the ground.
         if (e.attack === 'charge' && !this.taught.includes(CHARGE_LESSON)) {
           // The lesson before the first Warden: named while its lane is on the ground.
           this.taught += `${CHARGE_LESSON} `;
           this.hint(CHARGE_LESSON, this.hintLine(CHARGE_LESSON), 10);
+        } else if (s.wardenId >= 0 && answerLesson(e.attack)) {
+          // A Warden's move: what to do about it, with its frost, until it is answered once.
+          const id = answerLesson(e.attack)!;
+          this.lastMove = e.attack;
+          if (!this.answered.includes(`${e.attack} `)) {
+            if (this.hintId !== id || this.hintT <= 0) this.hint(id, this.hintLine(id), 10);
+            this.hud.fact('answer', e.attack);
+          } else if (companionMood(s) === 'free' && this.companionUp())
+            this.teachOnce('expedition.lesson.lure');
         } else if (this.teach && !this.stepped && this.hintId !== 'hint.sidestep') {
           this.hint('hint.sidestep', this.hintLine('hint.sidestep'), 12);
         } else if (s.twist === 'gusts' && s.stage.index === 0 && e.attack === 'gust') {
@@ -934,9 +982,45 @@ class ExpeditionScene implements GameScene {
         this.opens += 1;
         this.hud.fact('opens', this.opens);
         this.hud.fact('opened', e.cause);
+        if (answersMove(e.cause) && this.lastMove && !this.answered.includes(`${this.lastMove} `)) {
+          this.answered += `${this.lastMove} `;
+          this.hud.fact('answered', this.answered.trim());
+          this.hud.fact('answer', '');
+        }
+        this.ringLesson();
+        break;
+      }
+      case 'companionCaught': {
+        // Its own blow threw its Hollow: frost off the Hollow, a crack, and the page says why
+        // the guard is suddenly wide.
+        fx.add(FX.cold, e.x, e.y - 50, 0.5);
+        fx.add(FX.land, e.x, e.y, 0.5, 90);
+        ctx.sfx('broken', { pan: this.pan(e.x), rate: 1.3, gain: 0.8 });
+        this.stop(0.08);
+        this.caught += 1;
+        this.hud.fact('caught', this.caught);
+        this.teachOnce('expedition.lesson.caught');
+        break;
+      }
+      case 'companionCalled': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.rise, h.x, h.y, 0.8, 90);
+        ctx.sfx('telegraph', { gain: 0.6, rate: 0.5 });
+        this.called += 1;
+        this.hud.fact('called', this.called);
+        if (e.carries) this.teachOnce('expedition.lesson.carrier');
+        break;
+      }
+      case 'ringAnswered': {
+        const h = this.hollow(s.wardenId);
+        if (h) fx.add(FX.flare, h.x, h.y - 90, 0.6, 160);
+        ctx.sfx('trustUp', { rate: 1.5 });
+        this.ringsAnswered += 1;
+        this.hud.fact('ringsAnswered', this.ringsAnswered);
         break;
       }
       case 'wardenClosed': {
+        this.ringHintOff();
         const h = this.hollow(e.id);
         if (h && h.state !== 'kneel') {
           fx.add(FX.shut, h.x, h.y, 0.3, h.radius + 16);
@@ -945,6 +1029,7 @@ class ExpeditionScene implements GameScene {
         break;
       }
       case 'wardenPhase': {
+        this.ringHintOff();
         const h = this.hollow(s.wardenId);
         // A round is won: warm light off the Warden, never a frost ring (frost is a blow coming,
         // and none comes until its line has been read).
@@ -957,6 +1042,8 @@ class ExpeditionScene implements GameScene {
         ctx.sfx('rankUp', { gain: 0.5 });
         this.stop(0.12);
         this.shake(0.6);
+        // A round whose Hollow carries the wick says so, called back or still standing.
+        for (const o of s.hollows) if (o.carries) this.teachOnce('expedition.lesson.carrier');
         break;
       }
       case 'ringBroken': {
@@ -1129,7 +1216,8 @@ class ExpeditionScene implements GameScene {
     const w = this.s.wardenId >= 0 ? this.hollow(this.s.wardenId) : null;
     if (w) {
       const tall = drawnTall(w);
-      if (this.inBand(w.x, w.y - tall / 2, w.radius + 40, tall / 2, y0, y1)) return 1;
+      // Its gold name stands over its head: a line never covers that either.
+      if (this.inBand(w.x, w.y - tall / 2 - 50, w.radius + 40, tall / 2 + 50, y0, y1)) return 1;
     }
     return 0;
   }
@@ -1174,6 +1262,10 @@ class ExpeditionScene implements GameScene {
       const name = line(`companion.${warden}.name`);
       this.pDown = line('expedition.companion.down', { name });
       this.pRefuses = line('expedition.companion.refuses', { name });
+      this.pStands = line('expedition.companion.stands', { name });
+      this.pLured = line('expedition.companion.lured', { name });
+      this.pThrown = line('expedition.companion.thrown', { name });
+      this.pCarries = line('expedition.companion.carries', { name });
       this.hud.downName(this.pDown);
       // Its way of fighting, said once as the fight opens (where the glade has no words for it).
       const lesson = WARDEN_LESSON[warden];
@@ -1217,7 +1309,12 @@ class ExpeditionScene implements GameScene {
 
   private hintLine(id: string): string {
     let action: Action = 'interact';
-    if (id === 'hint.sidestep' || id === CHARGE_LESSON || id.startsWith('expedition.hurt.'))
+    if (
+      id === 'hint.sidestep' ||
+      id === CHARGE_LESSON ||
+      id.startsWith('expedition.hurt.') ||
+      id.startsWith('expedition.answer.')
+    )
       action = 'sidestep';
     else if (id === 'hint.eat') action = 'eat';
     else if (id === 'hint.bramble') {
@@ -1227,6 +1324,54 @@ class ExpeditionScene implements GameScene {
       action = gale;
     }
     return line(id, { key: keyText(this.ctx, action) });
+  }
+
+  /** A companion of the Warden's stands and can be struck or thrown. */
+  private companionUp(): boolean {
+    for (const h of this.s.hollows) {
+      if (h.companion && !h.broken && h.state !== 'still' && h.state !== 'rising') return true;
+    }
+    return false;
+  }
+
+  /** A companion standing in a Warden's blow that is on the ground now (the blow will throw it). */
+  private lured(h: Hollow): boolean {
+    if (h.state === 'stagger' || h.state === 'rising') return false;
+    for (const tg of this.s.telegraphs) {
+      if (tg.t < 0 || tg.damage <= 0 || !answerLesson(tg.attack)) continue;
+      if (pointInShape(tg.shape, h.x, h.y)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * The Ringwright's guard is open on a ring whose blessing is in hand and ready: say which key
+   * cracks it, each opening until the first ring has been cracked that way.
+   */
+  private ringLesson(): void {
+    const s = this.s;
+    const w = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
+    const b = w?.boss;
+    if (!b || this.ringsAnswered > 0 || b.phase >= b.phases - 1) return;
+    const ring = WARDEN_DEFS[b.warden].phases[b.phase]?.ring;
+    if (!ring) return;
+    const slots = s.traveller.slots;
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      if (!slot || slot.cooldown > 0 || BLESSING_META[slot.blessing].element !== ring) continue;
+      const action = SLOT_ACTIONS[i];
+      if (!action) return;
+      const name = line(`blessing.${slot.blessing}.name`);
+      const text = line('expedition.lesson.ring', { name, key: keyText(this.ctx, action) });
+      this.hint('expedition.lesson.ring', text, 5);
+      return;
+    }
+  }
+
+  /** "Cast it now" is only true while that ring's guard is open: it goes when the guard shuts. */
+  private ringHintOff(): void {
+    if (this.hintId === 'expedition.lesson.ring' && this.hintT > STALE_SECONDS)
+      this.hintT = STALE_SECONDS;
   }
 
   /** The key that casts `blessing`, or null when it is not carried. */
@@ -1453,23 +1598,49 @@ class ExpeditionScene implements GameScene {
     // The Warden wears its name in gold while its ring holds: that one is the goal.
     if (boss?.boss && boss.state !== 'kneel' && s.status === 'active' && this.phase === 'play') {
       const tall = drawnTall(boss);
-      hud.goal(
-        true,
-        Math.max(150, Math.min(VIEW_W - 150, boss.x - this.camX)),
-        Math.max(250, Math.min(VIEW_H - 330, boss.y - this.camY - tall - 78)),
-      );
+      const gx = Math.max(150, Math.min(VIEW_W - 150, boss.x - this.camX));
+      const gy = Math.max(250, Math.min(VIEW_H - 330, boss.y - this.camY - tall - 78));
+      // Its line, standing at the top, carries its name too: the tag gives way under the plate.
+      const under =
+        hud.captionLeft > 0 &&
+        this.sayAtTop &&
+        gy > SAY_TOP - 60 &&
+        gy < SAY_BOTTOM + 30 &&
+        Math.abs(gx - VIEW_W / 2) < SAY_HALF + 120;
+      hud.goal(!under, gx, gy);
     } else hud.goal(false);
     // A stilled companion says it is out of the fight, for as long as the fight lasts.
     let down: Hollow | null = null;
     if (s.status === 'active' && this.phase === 'play') {
       // The same plain grey word says a companion that will not strike: it is no threat either.
-      const refuses = companionMood(s) === 'refuses';
+      const mood = companionMood(s);
+      const refuses = mood === 'refuses';
+      let lured = 0;
       for (const h of s.hollows) {
-        if (h.companion && (h.state === 'still' || (refuses && !h.broken))) {
+        if (!h.companion) continue;
+        if (h.state === 'still' || (refuses && !h.broken)) {
           down = h;
           hud.downName(h.state === 'still' ? this.pDown : this.pRefuses);
+        } else if (mood === 'free' && !h.broken && h.state !== 'rising') {
+          // Standing, it wears its name; and says so when the Warden's frost is on it, when
+          // it has been thrown, and when it carries the wick.
+          const inFrost = this.lured(h);
+          if (inFrost) lured = 1;
+          const text = inFrost
+            ? this.pLured
+            : h.state === 'stagger'
+              ? this.pThrown
+              : h.carries
+                ? this.pCarries
+                : this.pStands;
+          // On a phone the plain name is left off: only what changes the fight is said.
+          if (text !== this.pStands || (hud.keep.lw <= 0 && hud.keep.rw <= 0)) {
+            down = h;
+            hud.downName(text);
+          }
         }
       }
+      hud.fact('lured', lured);
     }
     // A line gives way once if the fight comes under it (it does not go back and forth).
     if (!this.sayMoved && hud.captionLeft > 0 && this.sayTop() !== this.sayAtTop) {

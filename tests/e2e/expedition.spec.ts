@@ -756,6 +756,96 @@ test.describe('expedition', () => {
     await expect(screen(page, 'hearth')).toBeAttached({ timeout: 15_000 });
   });
 
+  // Each Warden's move is named with its frost the first time, with the way out of it, and
+  // its Hollow is part of the duel: the Warden's own blow throws it down and opens the guard.
+  for (const [dest, stage] of [
+    ['highDraught', 3],
+    ['greenwake', 3],
+    ['lowFens', 3],
+    ['shalefall', 3],
+    ['cinderSteps', 3],
+    ['stormfield', 3],
+    ['ringworks', 2],
+  ] as const) {
+    test(`${dest}: the Warden's move says its answer once, and its blow fells its own Hollow`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      await boot(page, url(`dest=${dest}&stage=${stage}&bot=1&seed=7`));
+      const root = expedition(page);
+      await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 60_000 });
+      // The first move: its frost is on the ground and the prompt names the way out of it.
+      const first = await page.waitForFunction(
+        () => {
+          const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+          const a = el?.dataset.answer ?? '';
+          const said = el?.querySelector('.hwx-prompt')?.textContent ?? '';
+          const ok =
+            a !== '' &&
+            el?.dataset.prompt === `expedition.answer.${a}` &&
+            Number(el.dataset.telegraphs) > 0 &&
+            said.length > 12;
+          return ok ? a : false;
+        },
+        undefined,
+        { timeout: 120_000, polling: 'raf' },
+      );
+      const move = String(await first.jsonValue());
+      if (dest === 'shalefall') await shot(page, 'wardens-r8-answer');
+      // The Warden's own blow lands on its Hollow: thrown down, and the guard opens for it.
+      await expect.poll(() => fact(page, 'caught'), { timeout: 240_000 }).toBeGreaterThan(0);
+      // Once a move has been answered it is on the list, and its answer is not said again.
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+          const done = (el?.dataset.answered ?? '').split(' ').filter(Boolean);
+          if (done.length === 0) return el?.dataset.status !== 'active';
+          for (const a of done) {
+            if (el?.dataset.answer === a) throw new Error(`${a} is answered and still asked`);
+            if (el?.dataset.prompt === `expedition.answer.${a}`)
+              throw new Error(`the answer to ${a} is said again`);
+          }
+          const w = window as unknown as { __after?: number };
+          w.__after = (w.__after ?? 0) + 1;
+          return w.__after > 600 || el?.dataset.status !== 'active';
+        },
+        undefined,
+        { timeout: 240_000, polling: 'raf' },
+      );
+      expect(move.length).toBeGreaterThan(0);
+    });
+  }
+
+  test('Sluice’s Hollow carries the cold wick in the last round, and the page says so', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await boot(page, url('dest=lowFens&stage=3&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-phase', '2', { timeout: 240_000 });
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.lesson.carrier', {
+      timeout: 60_000,
+    });
+    await expect(root.locator('.hwx-prompt')).toContainText('carries the cold wick');
+    await shot(page, 'wardens-r8-carrier');
+  });
+
+  test('the Ringwright calls his Hollow back, and a ring’s own blessing cracks it', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await boot(page, url('dest=ringworks&stage=2&bot=1&seed=7'));
+    const root = expedition(page);
+    // The first opening: the ring is named with the blessing that cracks it and its key.
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.lesson.ring', {
+      timeout: 200_000,
+    });
+    await expect(root.locator('.hwx-prompt')).toContainText('Gale Step');
+    await shot(page, 'wardens-r8-ring');
+    await expect.poll(() => fact(page, 'ringsAnswered'), { timeout: 200_000 }).toBeGreaterThan(0);
+    await expect.poll(() => fact(page, 'called'), { timeout: 240_000 }).toBeGreaterThan(0);
+  });
+
   test('the bot and the seed are dev tools: a production build ignores them', async ({ page }) => {
     await boot(page, `${PREVIEW_URL}?scene=expedition&dest=highDraught&stage=1&bot=1`);
     await expect(screen(page, 'title')).toBeVisible();
@@ -765,6 +855,45 @@ test.describe('expedition', () => {
 
 test.describe('expedition on a small phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
+
+  test('a Warden move’s answer names the button and stands clear of the controls', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=shalefall&stage=3&bot=1&seed=7'));
+    const root = expedition(page);
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+        const a = el?.dataset.answer ?? '';
+        return a !== '' && el?.dataset.prompt === `expedition.answer.${a}`;
+      },
+      undefined,
+      { timeout: 120_000, polling: 'raf' },
+    );
+    const prompt = root.locator('.hwx-prompt');
+    await expect(prompt).toContainText('(Sidestep)');
+    const hit = await page.evaluate(() => {
+      const a = document.querySelector('.hwx-prompt')?.getBoundingClientRect();
+      if (!a || a.width === 0) return ['no prompt'];
+      const over: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>(
+        '.hw-tb, .hw-touch-stick, .hwx-warden',
+      )) {
+        if (el.offsetParent === null) continue;
+        const b = el.getBoundingClientRect();
+        if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top)
+          over.push(el.dataset.touch ?? el.className);
+      }
+      if (a.left < 0 || a.right > window.innerWidth || a.bottom > window.innerHeight)
+        over.push('off the page');
+      return over;
+    });
+    expect(hit).toEqual([]);
+    await shot(page, 'wardens-r8-answer-667');
+    // Its Hollow is in the duel on a phone too.
+    await expect.poll(() => fact(page, 'caught'), { timeout: 200_000 }).toBeGreaterThan(0);
+  });
 
   test('the arrow to the way on never hides under pause or a blessing', async ({ page }) => {
     // Four blessings on the smallest phone: pause sits right on top of the buttons' corner, so

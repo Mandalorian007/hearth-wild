@@ -14,7 +14,7 @@ import {
   WARDEN_RULES,
   type WardenId,
 } from '../../content/wardens';
-import { addHazard, damageHollow, spawnHollow, spawnWarden } from './core';
+import { addHazard, answerRing, damageHollow, spawnHollow, spawnWarden } from './core';
 import {
   companionMood,
   wardenAct,
@@ -757,6 +757,10 @@ describe('the Ringwright', () => {
     expect(ofType(ev, 'ringBroken')[0]!.element).toBe('wind');
     expect(w.boss!.phase).toBe(1);
     expect(w.hp).toBeCloseTo(floor);
+    // One ring an opening: while it reels from that crack, the next ring's blessing is only a blessing.
+    expect(w.state).toBe('stagger');
+    answerRing(s, WARDEN_DEFS.ringwright.phases[1]!.ring!);
+    expect(w.boss!.phase).toBe(1);
   });
 
   it('only stolen rings crack so: a Warden’s own ring, and the last act, do not', () => {
