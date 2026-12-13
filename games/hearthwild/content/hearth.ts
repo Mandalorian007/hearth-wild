@@ -45,6 +45,14 @@ export const HEARTH = {
   handCarry: 12,
   /** Effort per second the traveller adds while holding E at a building site. */
   travellerBuildRate: 2,
+  /** Effort per second the traveller adds while holding E at a bench where gear is being made. */
+  travellerCraftRate: 1,
+  /** Seconds one pick by hand takes; holding the key starts the next one. */
+  pickSeconds: 0.45,
+  /** How near a wild node the traveller must stand to pick from it, in world px. */
+  pickReach: 150,
+  /** Fewer berries than this in the pack and the hearth says so before the road. */
+  fewBerries: 3,
   /** Grubble on the building job raises plans this many times faster. */
   builderMult: 3,
   /** A hungry or unrested keeper works at this pace. */

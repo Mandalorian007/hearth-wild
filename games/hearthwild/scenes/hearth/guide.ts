@@ -5,20 +5,28 @@
  * The first visit runs the fixed beat sheet (game-design §6); after that the goal is whatever
  * the hearth most needs from the traveller before the road.
  */
+import { HEARTH } from '../../content/hearth';
+import { JOB_DEFS } from '../../content/keepers';
 import {
   blessingStatus,
+  gearRows,
   type HearthState,
   ledgerRows,
   nestOf,
   openSlots,
+  packCapacity,
+  packRoom,
   planCost,
   planLock,
   underWork,
+  waitingTotal,
 } from '../../rules/hearth';
 import {
   BLESSING_OF_KEEPER,
   type BlessingId,
   type BuildingId,
+  type GearId,
+  JOBS_OF_KEEPER,
   type KeeperId,
   RESOURCES,
   type ResourceId,
@@ -46,7 +54,12 @@ export type Goal =
   | { step: 'fillPack' }
   | { step: 'pickForPack' }
   | { step: 'openLedger' }
-  | { step: 'takeRoad' }
+  | { step: 'buildWork'; building: BuildingId; keeper: KeeperId }
+  | { step: 'makeGear'; gear: GearId; level: number; at: BuildingId }
+  | { step: 'helpRaise'; building: BuildingId; uid: number }
+  | { step: 'haul'; uid: number }
+  | { step: 'takeRoad'; working: boolean }
+  | { step: 'rest' }
   | { step: 'stay' };
 
 export type GoalStep = Goal['step'];
@@ -106,8 +119,69 @@ function planWantingHands(state: HearthState): { kind: BuildingId; uid: number }
   return null;
 }
 
-/** What the nest plan still lacks, or null when the store can pay for it. */
-function shortFor(state: HearthState, kind: BuildingId): { res: ResourceId; short: number } | null {
+/** A plan a keeper is already raising: hands still make it go faster. */
+function planBeingRaised(state: HearthState): { kind: BuildingId; uid: number } | null {
+  for (const b of state.buildings) {
+    if (!b.built && underWork(b)) return { kind: b.kind, uid: b.uid };
+  }
+  return null;
+}
+
+/** How many berries and tonics the road wants in the pack: a few, or what the pack holds. */
+export function packWanted(state: HearthState): number {
+  return Math.min(HEARTH.fewBerries, packCapacity(state));
+}
+
+/** The pack is lighter than the road wants. */
+export function packLight(state: HearthState): boolean {
+  return state.pack.berries + state.pack.tonics < packWanted(state);
+}
+
+/** Anything is going up or being made, so there is work that carries on. */
+export function workUnderWay(state: HearthState): boolean {
+  if (state.keepers.length === 0) return false;
+  return state.gearQueue.length > 0 || state.buildings.some((b) => underWork(b));
+}
+
+/**
+ * The work building the hearth lacks: a place one of the keepers at home could work, with
+ * none standing or going up, whose plan can be set down now. `short` says what the store
+ * still lacks for it (null when it can be paid for).
+ */
+export function workPlanLacking(state: HearthState): {
+  building: BuildingId;
+  keeper: KeeperId;
+  short: { res: ResourceId; short: number } | null;
+} | null {
+  for (const k of state.keepers) {
+    for (const job of JOBS_OF_KEEPER[k.id]) {
+      const site = JOB_DEFS[job].site;
+      if (!site || state.buildings.some((b) => b.kind === site)) continue;
+      if (!state.plans.includes(site) || planLock(state, site) !== null) continue;
+      return { building: site, keeper: k.id, short: shortFor(state, site) };
+    }
+  }
+  return null;
+}
+
+/** Gear the hearth can make right now: paid for, its maker and bench at home. */
+export function gearToMake(
+  state: HearthState,
+): { gear: GearId; level: number; at: BuildingId } | null {
+  for (const row of gearRows(state)) {
+    const next = row.next;
+    if (next?.affordable && next.locked === null) {
+      return { gear: row.gear, level: next.level, at: next.at };
+    }
+  }
+  return null;
+}
+
+/** What a plan still lacks, or null when the store can pay for it. */
+export function shortFor(
+  state: HearthState,
+  kind: BuildingId,
+): { res: ResourceId; short: number } | null {
   const cost = planCost(state, kind);
   for (const res of RESOURCES) {
     const need = cost[res] ?? 0;
@@ -115,6 +189,9 @@ function shortFor(state: HearthState, kind: BuildingId): { res: ResourceId; shor
   }
   return null;
 }
+
+/** Goods waiting at a worksite before the chip asks the traveller to carry them. */
+const HAUL_WORTH = 4;
 
 /** The goal once the first visit is behind the traveller. */
 export function nextGoal(state: HearthState, view: GuideView): Goal {
@@ -137,18 +214,46 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     return view.atHearthstone ? { step: 'carryBlessing', blessing } : { step: 'chooseBlessing' };
   }
 
-  if (view.roadAhead && state.pack.berries + state.pack.tonics === 0) {
-    if (state.stock.berries + state.stock.tonics > 0) return { step: 'fillPack' };
-    if (state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
-      return { step: 'pickForPack' };
-    }
-  }
-
   if (!view.ledgerSeen && ledgerRows(state).some((r) => r.fix !== null)) {
     return { step: 'openLedger' };
   }
 
-  return view.roadAhead ? { step: 'takeRoad' } : { step: 'stay' };
+  // What the road will want: a place for each keeper to work, and gear, while they can be had.
+  const work = workPlanLacking(state);
+  if (work && !work.short) {
+    return { step: 'buildWork', building: work.building, keeper: work.keeper };
+  }
+  const gear = gearToMake(state);
+  if (gear) return { step: 'makeGear', ...gear };
+
+  // Something to do while work is under way: lend a hand, carry, gather for the next plan.
+  const raising = planBeingRaised(state);
+  if (raising) return { step: 'helpRaise', building: raising.kind, uid: raising.uid };
+
+  for (const b of state.buildings) {
+    if (b.built && b.kind !== 'storeShelf' && waitingTotal(b) >= HAUL_WORTH) {
+      return { step: 'haul', uid: b.uid };
+    }
+  }
+
+  // A fuller pack before setting out: from the store while it has food, else a few by hand.
+  if (view.roadAhead && packRoom(state) > 0) {
+    if (state.stock.berries + state.stock.tonics > 0) return { step: 'fillPack' };
+    if (packLight(state) && state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
+      return { step: 'pickForPack' };
+    }
+  }
+
+  if (work?.short) {
+    const { res, short } = work.short;
+    if (state.nodes.some((n) => n.res === res && n.amount >= 1)) {
+      return { step: 'gatherFor', building: work.building, res, short };
+    }
+  }
+
+  const working = workUnderWay(state);
+  if (view.roadAhead) return { step: 'takeRoad', working };
+  return state.keepers.length > 0 ? { step: 'rest' } : { step: 'stay' };
 }
 
 /** Two goals say the same thing (so the chip is not rewritten every tick). */

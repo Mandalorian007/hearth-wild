@@ -8,7 +8,10 @@ export const HEARTH_SCENE = {
   'hearthScene.thing.reeds': 'Reeds',
 
   // ── Prompts beside the thing they are about ────────────────────────────────────────
-  'hearthScene.prompt.gather': 'Press {key} to gather {what}',
+  'hearthScene.prompt.gather': 'Press {key} to gather {what}. Hold to keep gathering',
+  'hearthScene.prompt.packFull': 'Pack full. Press {key} to pick for the store',
+  'hearthScene.prompt.topUp': 'Press {key} to fill your pack from the store',
+  'hearthScene.prompt.craft': 'Hold {key} to help {keeper} make your gear',
   'hearthScene.prompt.haul': 'Press {key} to carry {goods} to the store',
   'hearthScene.prompt.keeper': 'Press {key} to greet {keeper}',
   'hearthScene.prompt.bench': 'Press {key} to ask for gear',
@@ -18,8 +21,28 @@ export const HEARTH_SCENE = {
   'hearthScene.prompt.signTurnBack': 'Press {key} to turn back the last page and choose again',
   'hearthScene.prompt.signDone': 'Every road is walked. The hearth is yours',
 
+  // ── A second line above the prompt ─────────────────────────────────────────────────
+  'hearthScene.hint.away': 'Work at the hearth carries on while you are away',
+  'hearthScene.hint.few': 'Only {goods} in your pack. Berries heal you out there',
+  'hearthScene.hint.none': 'Your pack is empty. Berries heal you out there',
+  'hearthScene.hint.helping': 'Your hands make the work go faster',
+
+  // ── Leaving with a light pack ──────────────────────────────────────────────────────
+  'hearthScene.few.title': 'A light pack',
+  'hearthScene.few.body': 'Only {goods} in your pack. They heal you out there.',
+  'hearthScene.few.bodyNone': 'Your pack is empty. Berries heal you out there.',
+  'hearthScene.few.go': 'Set out anyway',
+  'hearthScene.few.stay': 'Pick more',
+
   // ── Objectives the tutorial copy does not cover ────────────────────────────────────
   'hearthScene.objective.gatherFor': 'Gather {goods} for the {building}',
+  'hearthScene.objective.pickForPack': 'Pick berries for your pack. They heal you out there',
+  'hearthScene.objective.buildWork': '{keeper} could work a {building}. Open your plans',
+  'hearthScene.objective.makeGear': 'Have your {gear} made at the {building}',
+  'hearthScene.objective.helpRaise': 'Lend a hand: the {building} goes up faster',
+  'hearthScene.objective.haul': 'Carry the waiting goods to the store',
+  'hearthScene.objective.roadWork': 'Set out: work carries on while you are away',
+  'hearthScene.objective.rest': 'Rest at the hearthstone until morning',
   'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
   'hearthScene.objective.told': 'The story is told. The hearth is yours',
   'hearthScene.objective.nightHollow': 'A Hollow is at the edge of the light. Strike it',
@@ -33,8 +56,12 @@ export const HEARTH_SCENE = {
   // ── Small notices ──────────────────────────────────────────────────────────────────
   'hearthScene.toast.stored': '{goods} to the store',
   'hearthScene.toast.packed': '{goods} into your pack',
-  'hearthScene.toast.light': 'The hearth took back {light} light.',
+  'hearthScene.toast.both': '{packed} into your pack, {stored} to the store',
+  'hearthScene.toast.level': 'The hearth grew warmer. It is hearth level {rank} now.',
+  'hearthScene.toast.toppedUp': '{goods} from the store into your pack',
+  'hearthScene.toast.light': 'The hearth took back {light} light. Light makes the hearth warmer.',
   'hearthScene.toast.dusk': 'Dusk. The keepers come in for supper.',
+  'hearthScene.toast.duskAlone': 'Dusk. Night comes next.',
   'hearthScene.toast.night': 'Night. The keepers sleep.',
   'hearthScene.toast.hollowNear':
     'A Hollow came for the light. Strike it and the hearth takes its light back.',
@@ -44,7 +71,13 @@ export const HEARTH_SCENE = {
   // ── Buttons and labels ─────────────────────────────────────────────────────────────
   'hearthScene.button.ledger': 'Ledger',
   'hearthScene.button.plans': 'Plans',
-  'hearthScene.hud.warmth': 'Warmth {have} of {need}',
+  'hearthScene.hud.level': 'Hearth level {rank}',
+  'hearthScene.hud.warmth': 'Warmth {have} of {need} for level {next}',
+  'hearthScene.hud.warmthWhy':
+    'Light you bring home and what you build warm the hearth. Light brought home: {light}.',
+  'hearthScene.hud.store': 'In the store',
+  'hearthScene.hud.heals': 'heals you',
+  'hearthScene.hud.packAria': 'Your pack: {count} of {max}. Berries heal you in the blight',
   'hearthScene.hud.warmthTop': 'As warm as a hearth gets',
   'hearthScene.hud.packCount': 'Pack {count} of {max}',
   'hearthScene.hud.keepers': 'Keepers',
@@ -52,6 +85,18 @@ export const HEARTH_SCENE = {
   'hearthScene.hud.waiting': '+{n} waiting',
 
   // ── Panels ─────────────────────────────────────────────────────────────────────────
+  'hearthScene.note.keeper':
+    '{keeper} is a keeper now. It lives and works here, and lends you a blessing.',
+  'hearthScene.plans.where': 'Gather it in the meadow by hand, or bring it home from the glades.',
+  'hearthScene.keeper.jobNeeds':
+    '{job} needs a {building}. Until one stands, there is none of that work.',
+  'hearthScene.keeper.hauling':
+    'Hauling carries goods from worksites to the store. What lies in the meadow is yours to gather.',
+  'hearthScene.hearthstone.bench': 'Waiting here, not carried',
+  'hearthScene.hearthstone.light': 'Light brought home so far: {light}',
+  'hearthScene.hearthstone.needsLevel': 'Needs hearth level {rank}',
+  'hearthScene.morning.gather':
+    'The {building} plan still needs {goods}. Gather by hand in the meadow, or bring it home from the glades.',
   'hearthScene.plans.takeUp': 'Take it back up',
   'hearthScene.plans.none': 'Nothing is going up.',
   'hearthScene.plans.level': 'Level {level}',
@@ -91,6 +136,9 @@ export type HearthSceneLineId = keyof typeof HEARTH_SCENE;
 /** The action whose glyph stands for `{key}` in each prompt. */
 export const HEARTH_SCENE_KEYS = {
   'hearthScene.prompt.gather': 'interact',
+  'hearthScene.prompt.packFull': 'interact',
+  'hearthScene.prompt.topUp': 'interact',
+  'hearthScene.prompt.craft': 'interact',
   'hearthScene.prompt.haul': 'interact',
   'hearthScene.prompt.keeper': 'interact',
   'hearthScene.prompt.bench': 'interact',

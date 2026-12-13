@@ -98,6 +98,8 @@ export class HearthHud {
   private readonly ledgerBtn: HTMLButtonElement;
   private readonly pack = chip('', 'parchment');
   private readonly packText = h('span', null, '');
+  private readonly packHeal = h('small', { class: 'hw-hearth-heal' });
+  private readonly stockLabel = h('span', { class: 'hw-hearth-stock-label' });
 
   private objectiveKey = '';
   private countKey = '';
@@ -163,7 +165,13 @@ export class HearthHud {
 
     const bag = iconImg(ctx, 'resource:berries', 34);
     if (bag) this.pack.append(bag);
-    this.pack.append(this.packText);
+    // Berries are what mends you out there: the pack says so, with a warm mark.
+    this.packHeal.append(
+      h('i', { 'aria-hidden': 'true' }, '+'),
+      h('span', null, line('hearthScene.hud.heals')),
+    );
+    this.pack.append(h('span', { class: 'hw-hearth-pack-words' }, this.packText, this.packHeal));
+    this.stockLabel.textContent = line('hearthScene.hud.store');
     root.append(h('div', { class: 'hw-hearth-pack' }, this.pack));
   }
 
@@ -231,6 +239,8 @@ export class HearthHud {
     const first = this.stockKey === '';
     this.stockKey = key;
     this.stock.textContent = '';
+    // These are the store's goods; the pack has its own chip.
+    if (chips.length > 0) this.stock.append(this.stockLabel);
     for (const c of chips) {
       const name = RESOURCE_LABELS[c.res];
       const el = chip('', 'parchment');
@@ -270,12 +280,13 @@ export class HearthHud {
     if (key === this.rankKey) return;
     const rose = this.rankKey !== '' && !this.rankKey.startsWith(`${rank}/`);
     this.rankKey = key;
-    this.rankTitle.textContent = line('ui.hud.hearthRank', { rank });
+    this.rankTitle.textContent = line('hearthScene.hud.level', { rank });
     this.rankMeter.set(next === null ? 1 : (warmth - from) / Math.max(1, next - from));
     this.rankSub.textContent =
       next === null
         ? line('hearthScene.hud.warmthTop')
-        : `${line('hearthScene.hud.warmth', { have: warmth, need: next })} · ${line('ui.hud.light')} ${light}`;
+        : line('hearthScene.hud.warmth', { have: warmth, need: next, next: rank + 1 });
+    this.rankBox.title = line('hearthScene.hud.warmthWhy', { light });
     if (rose) {
       delete this.rankBox.dataset.bump;
       void this.rankBox.offsetWidth;
@@ -289,6 +300,8 @@ export class HearthHud {
     if (key === this.keeperKey) return;
     this.keeperKey = key;
     this.keepers.textContent = '';
+    // A full house takes less room, so the list never reaches the prompt.
+    this.keepers.toggleAttribute('data-many', rows.length >= 4);
     for (const r of rows) {
       const b = h(
         'button',
@@ -345,8 +358,9 @@ export class HearthHud {
     this.prompt.style.setProperty('--hold', String(v));
   }
 
-  setPack(count: number, max: number): void {
-    const key = `${count}/${max}`;
+  setPack(berries: number, tonics: number, max: number): void {
+    const count = berries + tonics;
+    const key = `${berries}+${tonics}/${max}`;
     if (key === this.packKey) return;
     const more = this.packKey !== '' && count > this.packN;
     this.packKey = key;
@@ -359,6 +373,8 @@ export class HearthHud {
     this.packText.textContent =
       count === 0 ? line('ui.hud.packEmpty') : line('hearthScene.hud.packCount', { count, max });
     this.pack.toggleAttribute('data-empty', count === 0);
+    this.pack.dataset.berries = String(berries);
+    this.pack.setAttribute('aria-label', line('hearthScene.hud.packAria', { count, max }));
   }
 
   /** Glow the button the objective is asking for ('plans', 'ledger' or ''). */

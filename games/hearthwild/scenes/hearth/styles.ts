@@ -69,13 +69,14 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-hearth-rank {
   display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
-  background: rgba(42, 33, 48, 0.78); border: 3px solid var(--hw-ink);
-  border-radius: var(--hw-wobble-soft); padding: 10px 18px 12px;
+  background: var(--hw-paper); border: 3px solid var(--hw-ink); color: var(--hw-ink);
+  border-radius: var(--hw-wobble-soft); padding: 8px 18px 10px;
+  box-shadow: 2px 3px 0 var(--hw-ink-soft);
 }
 .tc-overlay .hw-hearth-rank .hw-meter-track { width: 240px; height: 22px; }
 .tc-overlay .hw-hearth-rank .hw-flame { width: 26px; height: 36px; }
-.tc-overlay .hw-hearth-rank-title { font-size: 28px; font-weight: 700; color: var(--hw-glow); }
-.tc-overlay .hw-hearth-rank-sub { font-size: 21px; color: var(--hw-text); opacity: 0.9; }
+.tc-overlay .hw-hearth-rank-title { font-size: 28px; font-weight: 700; color: var(--hw-ink); }
+.tc-overlay .hw-hearth-rank-sub { font-size: 21px; color: var(--hw-ink); font-weight: 600; }
 .tc-overlay .hw-hearth-rank[data-bump] { animation: hw-hearth-glow 1400ms ease-out; }
 @keyframes hw-hearth-glow {
   0% { box-shadow: 0 0 0 rgba(255, 217, 131, 0); }
@@ -95,6 +96,15 @@ const CSS = /* css */ `
 .tc-overlay .hw-hearth-keeper:hover { background: var(--hw-parchment-hi); }
 .tc-overlay .hw-hearth-keeper b { display: block; font-size: 23px; line-height: 1.15; }
 .tc-overlay .hw-hearth-keeper span { display: block; font-size: 19px; line-height: 1.15; opacity: 0.85; }
+/* A full house: one line each, so the list stays clear of the prompt at the foot. */
+.tc-overlay .hw-hearth-keepers[data-many] { gap: 5px; }
+.tc-overlay .hw-hearth-keepers[data-many] .hw-hearth-keeper { padding: 1px 14px 1px 4px; min-width: 0; max-width: 470px; }
+.tc-overlay .hw-hearth-keepers[data-many] .hw-hearth-keeper img { width: 34px; height: 34px; }
+.tc-overlay .hw-hearth-keepers[data-many] .hw-hearth-keeper div { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.tc-overlay .hw-hearth-keepers[data-many] .hw-hearth-keeper b { font-size: 20px; flex: none; }
+.tc-overlay .hw-hearth-keepers[data-many] .hw-hearth-keeper span {
+  font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .tc-overlay .hw-hearth-keeper[data-care] { border-left: 10px solid #b0563a; }
 .tc-overlay .hw-hearth-keeper[data-care] span { opacity: 1; font-weight: 600; color: #7c3320; }
 
@@ -132,6 +142,14 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-hearth-pack { position: absolute; right: 28px; bottom: 30px; }
 .tc-overlay .hw-hearth-pack .hw-chip { gap: 10px; }
+.tc-overlay .hw-hearth-pack-words { display: flex; flex-direction: column; line-height: 1.1; }
+.tc-overlay .hw-hearth-heal { display: flex; align-items: center; gap: 7px; font-size: 19px; font-weight: 600; color: #7c3320; }
+.tc-overlay .hw-hearth-heal i {
+  font-style: normal; font-weight: 800; font-size: 18px; line-height: 1; width: 22px; height: 22px;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+  background: var(--hw-lantern); border: 2px solid var(--hw-ink); color: var(--hw-ink);
+}
+.tc-overlay .hw-hearth-stock-label { align-self: center; font-size: 20px; font-weight: 700; color: var(--hw-text); text-shadow: 0 2px 0 rgba(42, 33, 48, 0.8); }
 .tc-overlay .hw-hearth-pack .hw-chip[data-empty] { opacity: 0.85; border-style: dashed; }
 .tc-overlay .hw-hearth-pack .hw-chip[data-bump] { animation: hw-hearth-bump 420ms ease-out; }
 .tc-overlay[data-reduced-motion] .hw-hearth * { animation: none !important; }
@@ -152,6 +170,7 @@ const CSS = /* css */ `
 .tc-overlay .hw-home-panel .hw-lead { font-size: 26px; opacity: 0.85; margin-bottom: 16px; }
 .tc-overlay .hw-home-panel .hw-dim { opacity: 0.72; font-size: 23px; }
 .tc-overlay .hw-home-panel .hw-why { font-size: 23px; color: #7c3320; font-weight: 600; }
+.tc-overlay .hw-home-panel .hw-advice { font-size: 23px; color: #5a4326; font-weight: 600; }
 .tc-overlay .hw-home-panel .hw-good { font-size: 23px; color: #46602f; font-weight: 600; }
 .tc-overlay .hw-home-panel .tc-button { min-height: 54px; padding: 4px 24px; font-size: 25px; }
 .tc-overlay .hw-home-panel img { display: block; flex: none; }
@@ -203,6 +222,12 @@ const CSS = /* css */ `
 .tc-overlay .hw-ledger td:first-child { font-weight: 700; }
 .tc-overlay .hw-who { display: flex; align-items: center; gap: 10px; }
 .tc-overlay .hw-ledger .hw-seg .tc-button { min-height: 46px; padding: 2px 14px; font-size: 21px; }
+.tc-overlay .hw-ledger td .hw-dim { font-size: 19px; margin: 6px 0 0; max-width: 430px; }
+/* The chosen job is gold: yours, like every other choice made here. */
+.tc-overlay .hw-home-panel .hw-seg .tc-button[aria-pressed="true"] {
+  background: linear-gradient(168deg, var(--hw-glow) 0%, var(--hw-lantern) 70%);
+  color: var(--hw-ink); border-color: var(--hw-ink); font-weight: 700;
+}
 .tc-overlay .hw-slots { display: grid; grid-template-columns: repeat(4, minmax(250px, 1fr)); gap: 12px; }
 .tc-overlay .hw-slot {
   display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-height: 120px;

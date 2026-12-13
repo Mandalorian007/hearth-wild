@@ -95,16 +95,16 @@ describe('stepHearth', () => {
 });
 
 describe('wild nodes', () => {
-  it('are picked by hand into the store and regrow over days', () => {
+  it('are picked by hand, pack first and then the store, and regrow over days', () => {
     const state = createHearth(1);
     const node = state.nodes.find((n) => n.res === 'berries')!;
     const def = WILD_NODES[node.id]!;
     const first = gatherByHand(state, node.id);
-    expect(first).toEqual({ ok: true, res: 'berries', n: HEARTH.handGather });
-    expect(state.stock.berries).toBe(HEARTH.handGather);
+    expect(first).toMatchObject({ ok: true, res: 'berries', n: HEARTH.handGather });
+    expect(state.pack.berries).toBe(HEARTH.handGather);
     while (gatherByHand(state, node.id).ok) {}
     expect(node.amount).toBe(0);
-    expect(state.stock.berries).toBe(def.max);
+    expect(state.pack.berries + state.stock.berries).toBe(def.max);
     const again = gatherByHand(state, node.id);
     expect(again.ok).toBe(false);
     if (!again.ok) expect(again.reason).toBe('no.nothingToGather');

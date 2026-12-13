@@ -445,10 +445,10 @@ function haulStep(state: HearthState, k: KeeperState, work: number): void {
 }
 
 /** Finish a gear step: the traveller's gear goes up a level. */
-function finishGear(state: HearthState, k: KeeperState, job: GearJob): void {
+export function finishGear(state: HearthState, keeper: KeeperId, job: GearJob): void {
   state.gearQueue.splice(state.gearQueue.indexOf(job), 1);
   state.gear[job.gear] = job.toLevel;
-  state.events.push({ type: 'gearFinished', gear: job.gear, level: job.toLevel, keeper: k.id });
+  state.events.push({ type: 'gearFinished', gear: job.gear, level: job.toLevel, keeper });
   refreshRank(state);
 }
 
@@ -516,7 +516,7 @@ export function applyTask(state: HearthState, k: KeeperState, dt: number, watere
     if (gear) {
       gear.job.progress += work;
       const def = GEAR_DEFS[gear.job.gear][gear.job.toLevel - 1]!;
-      if (gear.job.progress >= def.effort) finishGear(state, k, gear.job);
+      if (gear.job.progress >= def.effort) finishGear(state, k.id, gear.job);
     }
   } else {
     useful = false;

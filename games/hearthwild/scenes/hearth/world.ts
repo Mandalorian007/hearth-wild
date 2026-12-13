@@ -12,6 +12,7 @@ import { JOB_DEFS } from '../../content/keepers';
 import {
   type BuildingState,
   buildingOf,
+  craftAt,
   dayFraction,
   type HearthState,
   type KeeperState,
@@ -50,7 +51,8 @@ export const WALK = {
 
 export const HERO_RADIUS = TRAVELLER.radius;
 const STONE_RADIUS = 66;
-const NODE_RADIUS = 34;
+/** A wild node's solid part: a box about its sprite, which stands on the cell's lower half. */
+const NODE_BOX = { hw: 46, up: 26, down: 40 } as const;
 const SIGN_RADIUS = 22;
 
 export interface Vec {
@@ -133,9 +135,12 @@ function pushFromRect(p: Vec, x0: number, y0: number, x1: number, y1: number, r:
 /** How far a raised building's solid part sits inside its footprint. */
 const SOLID = { side: 26, top: 56, bottom: 34 } as const;
 
+/** A plan going up is solid a little further forward, so whoever helps stands in front of it. */
+const SITE_BOTTOM = 6;
+
 /**
- * Keep the traveller out of solid things and inside the meadow. Raised buildings, the
- * hearthstone, wild nodes and the road sign are solid; plans and keepers are not. Moves `p`.
+ * Keep the traveller out of solid things and inside the meadow. Buildings (raised or going
+ * up), the hearthstone, wild nodes and the road sign are solid; keepers are not. Moves `p`.
  */
 export function resolveWalk(p: Vec, state: HearthState): Vec {
   const r = HERO_RADIUS;
@@ -145,19 +150,20 @@ export function resolveWalk(p: Vec, state: HearthState): Vec {
     const nodes = state.nodes;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i]!;
-      pushFromCircle(p, nodeX(n), nodeY(n), NODE_RADIUS + r);
+      const nx = nodeX(n);
+      const ny = nodeY(n);
+      pushFromRect(p, nx - NODE_BOX.hw, ny - NODE_BOX.up, nx + NODE_BOX.hw, ny + NODE_BOX.down, r);
     }
     const buildings = state.buildings;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i]!;
-      if (!b.built) continue;
       const def = BUILDING_DEFS[b.kind];
       pushFromRect(
         p,
         b.x * CELL + SOLID.side,
         b.y * CELL + SOLID.top,
         (b.x + def.w) * CELL - SOLID.side,
-        (b.y + def.h) * CELL - SOLID.bottom,
+        (b.y + def.h) * CELL - (b.built ? SOLID.bottom : SITE_BOTTOM),
         r,
       );
     }
@@ -175,7 +181,7 @@ export function resolveWalk(p: Vec, state: HearthState): Vec {
 // ── Things the traveller can use ─────────────────────────────────────────────────────────
 
 export type SpotKind =
-  'hearthstone' | 'store' | 'node' | 'site' | 'haul' | 'bench' | 'keeper' | 'sign';
+  'hearthstone' | 'store' | 'node' | 'site' | 'haul' | 'bench' | 'craft' | 'keeper' | 'sign';
 
 /** Something within reach of E. `id` is a building uid, a node id or a keeper's index. */
 export interface Spot {
@@ -195,7 +201,8 @@ const newSpot = (): Spot => ({ kind: 'sign', id: -1, x: 0, y: 0, hw: 0, hh: 0, r
 const REACH = {
   hearthstone: 190,
   building: 95,
-  node: TRAVELLER.gather.reach + NODE_RADIUS,
+  /** From the node's box, so standing beside it anywhere is near enough. */
+  node: HEARTH.pickReach - NODE_BOX.hw,
   keeper: 105,
   sign: 130,
 } as const;
@@ -230,13 +237,18 @@ export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out:
   const nodes = state.nodes;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!;
-    put(out, n++, 'node', node.id, nodeX(node), nodeY(node)).reach = REACH.node;
+    const s = put(out, n++, 'node', node.id, nodeX(node), nodeY(node) + 7);
+    s.hw = NODE_BOX.hw;
+    s.hh = (NODE_BOX.up + NODE_BOX.down) / 2;
+    s.reach = REACH.node;
   }
   const buildings = state.buildings;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i]!;
-    const kind = spotKindOf(b);
+    let kind = spotKindOf(b);
     if (!kind) continue;
+    // Gear in the making here: hands can help, as with a building going up.
+    if (kind === 'bench' && craftAt(state, b.uid)) kind = 'craft';
     const def = BUILDING_DEFS[b.kind];
     const s = put(out, n++, kind, b.uid, (b.x + def.w / 2) * CELL, (b.y + def.h / 2) * CELL);
     s.hw = (def.w * CELL) / 2 - SOLID.side;
@@ -334,6 +346,13 @@ export function keeperSpot(state: HearthState, k: KeeperState, index: number, ou
     if (b) {
       const def = BUILDING_DEFS[b.kind];
       const lane = (index % 3) - 1;
+      if (!b.built) {
+        // Raising a plan: stand at its side, so what goes up is not hidden behind the builder.
+        const side = index % 2 === 0 ? -1 : 1;
+        out.x = (b.x + def.w / 2) * CELL + side * ((def.w * CELL) / 2 + 12 + (index >> 1) * 40);
+        out.y = (b.y + def.h) * CELL - 20;
+        return out;
+      }
       out.x = (b.x + def.w / 2) * CELL + lane * 52;
       out.y = (b.y + def.h) * CELL + (t.place === 'nest' ? -18 : 12 + Math.abs(lane) * 10);
       return out;
@@ -443,6 +462,41 @@ export function hollowSpot(state: HearthState, out: Vec): Vec {
   const r = warmRadius(state) + 130;
   out.x = Math.max(WALK.x0, Math.min(WALK.x1, Math.cos(a) * r));
   out.y = Math.max(WALK.y0, Math.min(MEADOW.y1 - 40, Math.sin(a) * r * 0.8));
+  return out;
+}
+
+/**
+ * Where the first Hollow stands: outside the hearthstone's circle, on the diagonal nearest
+ * the traveller that is not on top of them. Cold light stays out of the warm.
+ */
+export function firstHollowSpot(state: HearthState, heroX: number, heroY: number, out: Vec): Vec {
+  const r = warmRadius(state) + 120;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + (i * Math.PI) / 2;
+    const x = Math.max(WALK.x0, Math.min(WALK.x1, Math.cos(a) * r));
+    const y = Math.max(WALK.y0, Math.min(MEADOW.y1 - 40, Math.sin(a) * r));
+    const d = Math.hypot(x - heroX, y - heroY);
+    if (i === 0 || (d >= 380 && d < bestD)) {
+      if (d >= 380) bestD = d;
+      out.x = x;
+      out.y = y;
+    }
+  }
+  return out;
+}
+
+/** Where to stand to strike a Hollow at (x, y): a step toward the hearthstone, in the warm. */
+export function strikeStand(x: number, y: number, out: Vec): Vec {
+  const d = Math.hypot(x, y);
+  const back = 122;
+  if (d < back + 1) {
+    out.x = x;
+    out.y = y + back;
+    return out;
+  }
+  out.x = x - (x / d) * back;
+  out.y = y - (y / d) * back;
   return out;
 }
 

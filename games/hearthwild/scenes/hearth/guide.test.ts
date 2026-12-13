@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { addKeeper, canPlace, createHearth, helpBuild, placePlan } from '../../rules/hearth';
-import { berriesWanted, type GuideView, nextGoal, sameGoal } from './guide';
+import {
+  berriesWanted,
+  type GuideView,
+  nextGoal,
+  packLight,
+  sameGoal,
+  workPlanLacking,
+  workUnderWay,
+} from './guide';
 
 const view = (over: Partial<GuideView> = {}): GuideView => ({
   placing: null,
@@ -26,7 +34,18 @@ describe('what to do next', () => {
   it('points to the road when the pack is ready and nobody is home yet', () => {
     const state = createHearth(1);
     state.pack.berries = 4;
-    expect(nextGoal(state, view()).step).toBe('takeRoad');
+    expect(nextGoal(state, view())).toEqual({ step: 'takeRoad', working: false });
+  });
+
+  it('asks for more berries while the pack is light, and never once it holds a few', () => {
+    const state = createHearth(1);
+    state.pack.berries = 2;
+    expect(packLight(state)).toBe(true);
+    expect(nextGoal(state, view()).step).toBe('pickForPack');
+    state.stock.berries = 5;
+    expect(nextGoal(state, view()).step).toBe('fillPack');
+    state.pack.berries = 3;
+    expect(packLight(state)).toBe(false);
   });
 
   it('says to stay when there is no road left', () => {
@@ -62,6 +81,31 @@ describe('what to do next', () => {
     expect(state.buildings.find((b) => b.uid === uid)?.built).toBe(true);
     const after = nextGoal(state, view());
     expect(['openPlans', 'placePlan', 'raisePlan']).not.toContain(after.step);
+  });
+
+  it('always has something to do once a keeper is home', () => {
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    state.pack.berries = 4;
+    const steps = new Set<string>();
+    for (const roadAhead of [true, false]) {
+      for (const atHearthstone of [true, false]) {
+        steps.add(nextGoal(state, view({ roadAhead, atHearthstone })).step);
+      }
+    }
+    expect(steps.has('stay')).toBe(false);
+  });
+
+  it('asks for the work building a keeper lacks, or the goods it wants', () => {
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    const lacking = workPlanLacking(state);
+    if (lacking) {
+      expect(state.buildings.some((b) => b.kind === lacking.building)).toBe(false);
+      if (lacking.short) expect(lacking.short.short).toBeGreaterThan(0);
+    }
+    expect(workPlanLacking(createHearth(1))).toBeNull();
+    expect(workUnderWay(createHearth(1))).toBe(false);
   });
 });
 
