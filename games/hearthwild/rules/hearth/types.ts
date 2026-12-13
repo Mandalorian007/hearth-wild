@@ -1,9 +1,9 @@
 /** Hearth sim state, events and results (contract C2). Plain JSON-serialisable data only. */
-import type { GearId } from '../../content/gear';
 import type { HearthLineId, LineParams } from '../../content/lines/hearth';
 import type {
   BlessingId,
   BuildingId,
+  GearId,
   JobId,
   KeeperId,
   ResourceId,
@@ -53,6 +53,11 @@ export interface KeeperState {
   fed: boolean;
   /** Slept in a nest last night. False = Tired: half pace, blessing dimmed. */
   rested: boolean;
+  /**
+   * Set each dawn: hungry or tired, but a mending bench stands, so its blessing is whole
+   * again until it next goes without. Pace and learning stay slowed. Absent in old saves.
+   */
+  mended?: boolean;
   /** Good work days so far; thresholds give mastery and the blessing's tier. */
   skill: number;
   /** The job it is pinned to, or null for Auto. */
@@ -247,7 +252,10 @@ export interface BlessingStatus {
   /** Tier as carried: one lower (never below I) while dimmed. */
   effectiveTier: Tier;
   dimmed: boolean;
+  /** Why the keeper is uncared for. Still set when the mending bench keeps the blessing whole. */
   reason: 'hungry' | 'tired' | null;
+  /** The keeper is hungry or tired, but the mending bench made the blessing whole at dawn. */
+  mended: boolean;
 }
 
 export interface LineRef {

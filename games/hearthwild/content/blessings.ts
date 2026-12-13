@@ -36,7 +36,7 @@ export const TRAVELLER = {
   /** A tonic is chosen over a berry when at least this much flame is missing. */
   tonicWhenMissing: 60,
   /** Flame returned by each Hollow broken. */
-  flamePerBreak: 4,
+  flamePerBreak: 3,
   /** Hold-to-gather time at a node, and how close you must stand. */
   gather: { hold: 0.5, reach: 90 },
   /** Hold-to-return-the-ring time (Cinder Steps), and reach. */

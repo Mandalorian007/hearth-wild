@@ -116,7 +116,7 @@ export function spawnHollow(
     state: 'rising',
     stateT: 0,
     stateDuration: HOLLOW_RULES.rise,
-    pause: range(s.rng, 0.2, def.pause[1]),
+    pause: range(s.rng, 0.2, def.pause[1]) * scale.pause,
     spin: range(s.rng, 0, 1) < 0.5 ? -1 : 1,
     toX: x,
     toY: y,

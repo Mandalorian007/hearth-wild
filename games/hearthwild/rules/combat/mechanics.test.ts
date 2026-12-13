@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { BLESSING_META, STATUS, TRAVELLER } from '../../content/blessings';
-import { HOLLOW_DEFS, HOLLOW_KINDS, HOLLOW_RULES, TWIST_RULES } from '../../content/enemies';
+import { BLESSING_META, STATUS, STONE_SKIN, TRAVELLER } from '../../content/blessings';
+import {
+  HOLLOW_DEFS,
+  HOLLOW_KINDS,
+  HOLLOW_RULES,
+  HOLLOW_SCALE,
+  TWIST_RULES,
+} from '../../content/enemies';
 import { STAGES } from '../../content/regions';
 import { WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
 import { addTelegraph, damageHollow, spawnWarden } from './core';
@@ -223,8 +229,10 @@ describe('Hollows', () => {
       const ev = runUntil(s, 'telegraphLand', 3);
       expect(s.time - t0).toBeCloseTo(def.windup, 1);
       expect(ofType(ev, 'telegraphLand')[0]!.hit).toBe(true);
-      expect(ofType(ev, 'hurt')[0]!.amount).toBe(def.damage);
-      expect(s.traveller.flame).toBe(100 - def.damage);
+      // A region scales what its Hollows hit for (the first one hits softest).
+      const damage = Math.round(def.damage * HOLLOW_SCALE[s.stage.destination].damage);
+      expect(ofType(ev, 'hurt')[0]!.amount).toBe(damage);
+      expect(s.traveller.flame).toBe(100 - damage);
     },
   );
 
@@ -546,6 +554,13 @@ describe('Wardens', () => {
       expect(s.traveller.echo).toBe(BLESSING_META[id].keeper);
       // On cooldown: a second press does nothing.
       expect(ofType(run(s, 0.5, {}, { blessing: 0 }), 'blessingCast')).toHaveLength(0);
+      // Stone Skin starts to come back only once its shell has cracked or faded.
+      if (id === 'stoneSkin') {
+        run(s, 3);
+        expect(slot.cooldown).toBeGreaterThan(BLESSING_META[id].cooldown - 0.6);
+        run(s, STONE_SKIN.seconds);
+        expect(s.traveller.shieldHits).toBe(0);
+      }
       run(s, BLESSING_META[id].cooldown);
       expect(slot.cooldown).toBe(0);
       expect(s.traveller.echo).toBeNull();

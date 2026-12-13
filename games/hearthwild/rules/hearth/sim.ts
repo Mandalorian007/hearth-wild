@@ -38,6 +38,7 @@ function onDusk(state: HearthState): void {
       state.events.push({ type: 'ate', keeper: k.id, berries: appetite });
     } else {
       k.fed = false;
+      k.mended = false;
       state.events.push({ type: 'wentHungry', keeper: k.id });
     }
   }
@@ -129,6 +130,7 @@ function onDawn(state: HearthState): void {
   state.nightShift = null;
   state.hollow = null;
   const trough = firstBuilt(state, 'trough') ? TROUGH_SKILL_MULT : 1;
+  const bench = firstBuilt(state, 'mendingBench') !== null;
   for (const k of state.keepers) {
     if (k.workedToday >= SKILL.minWorkSeconds) {
       const before = tierOfSkill(k.skill);
@@ -143,6 +145,8 @@ function onDawn(state: HearthState): void {
     k.workedToday = 0;
     k.rested = nestOf(state, k.id) !== null;
     if (!k.rested) state.events.push({ type: 'sleptRough', keeper: k.id });
+    // The mending bench: a blessing dimmed by hunger or a night on the ground is whole at dawn.
+    k.mended = bench && (!k.fed || !k.rested);
   }
   state.events.push({ type: 'dawn', day: state.day });
   refreshRank(state);

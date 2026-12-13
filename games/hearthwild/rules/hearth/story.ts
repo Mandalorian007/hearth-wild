@@ -4,14 +4,15 @@
  * table in docs/workstreams/rules-hearth.md both come from here.
  */
 import { GEAR } from '../../content/gear';
-import { AWAY_DAYS, EXPECTED_REGION_LIGHT, EXPECTED_REGION_LOOT } from '../../content/hearth';
+import { AWAY_DAYS } from '../../content/hearth';
+import { REGION_LIGHT, regionLoot } from '../../content/regions';
 import {
   BLESSING_OF_KEEPER,
   type BlessingId,
+  type DestinationId,
   KEEPER_OF_REGION,
   type KeeperId,
   REGIONS,
-  type RegionId,
   type Stock,
   type Tier,
 } from '../types';
@@ -31,7 +32,7 @@ import {
 } from './actions';
 import { createHearth, underWork, waitingTotal, warmth } from './core';
 import { simulateAway } from './report';
-import { availablePlans, blessingStatus, expeditionKit, suggestSpot } from './selectors';
+import { availablePlans, blessingStatus, suggestSpot } from './selectors';
 import { stepHearth } from './sim';
 import type { HearthEvent, HearthState, HomecomingReport, PlanRow } from './types';
 
@@ -41,7 +42,7 @@ export type StoryStyle = 'ideal' | 'neglectful';
 /** The hearth as the traveller finds it on one homecoming, before doing anything. */
 export interface Homecoming {
   /** The region just cleared, or 'ringworks' for the finale. */
-  from: RegionId | 'ringworks';
+  from: DestinationId;
   day: number;
   rank: number;
   warmth: number;
@@ -57,9 +58,22 @@ export interface Homecoming {
   stockBefore: Stock;
 }
 
+/** What one expedition brings back: Light, goods, and what is left in the pack. */
+export interface Haul {
+  light: number;
+  loot: Partial<Stock>;
+  berries: number;
+  tonics: number;
+  /** The lantern guttered: one day passes instead of two, and the traveller sets out again. */
+  fell?: boolean;
+}
+
 export interface Story {
   state: HearthState;
+  /** One per destination, at the moment the traveller walks in having cleared it. */
   homecomings: Homecoming[];
+  /** Times the traveller woke at the hearthstone after falling (only with `expedition`). */
+  falls: number;
   /** Every event of the playthrough, in order. */
   events: HearthEvent[];
   /** Lowest count any resource in the store ever reached (must never be below 0). */
@@ -75,12 +89,37 @@ export interface StoryOptions {
   stopAfter?: number;
   /** Resume from this state instead of a new hearth, at homecoming index `resumeAt`. */
   resume?: { state: HearthState; at: number };
+  /**
+   * Play the expedition for real (rules/campaign.ts hands the kit to the combat bot). Called
+   * with the hearth as the traveller leaves it. Without it the road pays the nominal yield
+   * of `content/regions.ts` and the whole pack is eaten.
+   */
+  expedition?: (to: DestinationId, state: HearthState) => Haul;
 }
 
-const ROAD: readonly (RegionId | 'ringworks')[] = [...REGIONS, 'ringworks'];
+/** Most times the scripted traveller sets out again for one destination after falling. */
+const MAX_TRIES = 6;
+
+const ROAD: readonly DestinationId[] = [...REGIONS, 'ringworks'];
+
+/** The road with no fight played: every node gathered, the usual Light, the pack eaten. */
+function nominalHaul(to: DestinationId): Haul {
+  return { light: REGION_LIGHT[to], loot: regionLoot(to), berries: 0, tonics: 0 };
+}
+
+/** "A hearth at dusk": the tutorial has every traveller pick berries for the road. */
+function tutorial(state: HearthState): void {
+  for (const n of state.nodes) {
+    if (n.res === 'berries') while (gatherByHand(state, n.id).ok) {}
+  }
+  fillPack(state);
+}
 
 /** Home time the scripted traveller spends pottering after chores, before leaving again. */
 const POTTER_SECONDS = 90;
+
+/** Longest the ideal traveller waits at home for queued gear before the finale: one day. */
+const LAST_WAIT_SECONDS = 300;
 
 /** Wood the scripted traveller keeps back for the next keeper's building. */
 const WOOD_RESERVE = 14;
@@ -138,11 +177,12 @@ function pack(state: HearthState): void {
 /**
  * Play the hearth through the whole game. `ideal` builds what each keeper needs, nests
  * everyone, helps raise plans, upgrades and packs before leaving. `neglectful` brings
- * keepers, loot and Light home and otherwise never lifts a finger.
+ * keepers, loot and Light home, picks its blessings and fills its pack from whatever the
+ * store holds, and otherwise never lifts a finger.
  */
 export function playStory(style: StoryStyle, seed: number, options: StoryOptions = {}): Story {
   const state = options.resume?.state ?? createHearth(seed);
-  const story: Story = { state, homecomings: [], events: [], lowestStock: 0 };
+  const story: Story = { state, homecomings: [], falls: 0, events: [], lowestStock: 0 };
   const watch = () => {
     for (const n of Object.values(state.stock)) {
       if (n < story.lowestStock) story.lowestStock = n;
@@ -158,16 +198,42 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
 
   const first = options.resume?.at ?? 0;
   const last = Math.min(ROAD.length, options.stopAfter ?? ROAD.length);
+  const atHome = (next: DestinationId | undefined) => {
+    if (style === 'ideal') {
+      chores(state, step);
+      step(POTTER_SECONDS);
+      chores(state, step);
+      // Before the last page the attentive traveller waits for whatever is still being made.
+      if (next === 'ringworks') {
+        for (let t = 0; t < LAST_WAIT_SECONDS && state.gearQueue.length > 0; t++) step(1);
+        chores(state, step);
+      }
+    } else {
+      step(POTTER_SECONDS);
+    }
+    pack(state);
+  };
+  if (!options.resume) tutorial(state);
   for (let i = first; i < last; i++) {
     const from = ROAD[i]!;
-    // Out on the road: the pack is used up, Light and loot come back.
-    expeditionKit(state);
-    setPack(state, 0, 0);
-    addLight(state, EXPECTED_REGION_LIGHT);
-    if (from !== 'ringworks') addLoot(state, EXPECTED_REGION_LOOT[from]);
-    const stockBefore = { ...state.stock };
-    const report = simulateAway(state, AWAY_DAYS.expedition);
-    for (const e of report.events) story.events.push(e);
+    // Out on the road: food is eaten, Light and loot come back.
+    let haul: Haul;
+    let stockBefore: Stock;
+    let report: HomecomingReport;
+    for (let tries = 1; ; tries++) {
+      haul = options.expedition?.(from, state) ?? nominalHaul(from);
+      setPack(state, haul.berries, haul.tonics);
+      addLight(state, haul.light);
+      addLoot(state, haul.loot);
+      stockBefore = { ...state.stock };
+      report = simulateAway(state, haul.fell ? AWAY_DAYS.fell : AWAY_DAYS.expedition);
+      for (const e of report.events) story.events.push(e);
+      if (!haul.fell || tries >= MAX_TRIES) break;
+      // The lantern guttered: wake at the hearthstone, see to home, set out again.
+      story.falls++;
+      watch();
+      atHome(from);
+    }
 
     const tiers: Partial<Record<KeeperId, Tier>> = {};
     const dimmed: KeeperId[] = [];
@@ -194,14 +260,7 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
     watch();
 
     if (from !== 'ringworks') addKeeper(state, KEEPER_OF_REGION[from]);
-    if (style === 'ideal') {
-      chores(state, step);
-      step(POTTER_SECONDS);
-      chores(state, step);
-      pack(state);
-    } else {
-      step(POTTER_SECONDS);
-    }
+    atHome(ROAD[i + 1]);
   }
   return story;
 }
