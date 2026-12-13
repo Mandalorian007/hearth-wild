@@ -13,6 +13,7 @@ export const LINES = {
   'befriend.prompt.setDown': 'It is curious. {key} to set a berry down',
   'befriend.prompt.setDownHand': 'It is curious. {key} to show an open hand',
   'befriend.prompt.stepBack': 'It will not eat from the hand. Step back out of the ring.',
+  'befriend.prompt.stepBackHand': 'It is shy of a hand so close. Step back out of the ring.',
   'befriend.prompt.wary': 'It is looking away. Stand still and wait.',
   'befriend.prompt.turning': 'It is turning back to you. Not yet.',
   'befriend.prompt.startled': 'It startled. Stand still and let it settle.',
@@ -29,20 +30,33 @@ export const LINES = {
   'befriend.mood.glad': 'Glad',
   'befriend.mood.friends': 'Friends',
 
-  // ---- why trust just moved ----
+  // ---- the pack, and the row of berries ----
+  'befriend.pack.berries': 'Berries to offer',
+  'befriend.pack.none': 'No berries',
+  'befriend.streak.label': 'In a row',
+  'befriend.streak.aria': 'Berries it took in a row: {n}. Each one in a row is worth more.',
+
+  // ---- why trust just moved: every number here is what the bar just did ----
   'befriend.why.glad': 'A berry, well timed. Trust +{n}',
-  'befriend.why.streak': '{streak} berries in a row. Trust +{n}',
+  'befriend.why.streak': '{streak} berries in a row: each is worth more. Trust +{n}',
   'befriend.why.hand': 'An open hand. Trust +{n}. A berry is worth three.',
   'befriend.why.early': 'It has not looked at you yet. Nothing was given.',
   'befriend.why.notYet': 'Not yet. Nothing was given. Wait for it to look.',
-  'befriend.why.grudging': 'It was not looking. The berry is gone. Trust +{n}',
-  'befriend.why.grudgingHand': 'It was not looking. Trust +{n}',
+  // A mistimed offer: nothing is taken, nothing is earned, and the line never shows a number.
+  'befriend.why.kept': 'It was not looking. You kept the berry. Once more and it startles.',
+  'befriend.why.keptHand': 'It was not looking. Once more and it startles.',
+  'befriend.why.snatched': 'It snatched the berry and turned away. Step back sooner. Trust +{n}',
+  'befriend.why.snatchedFlat': 'It snatched the berry and turned away. Step back sooner.',
+  'befriend.why.snatchedHand': 'It turned away from your hand. Step back sooner.',
   'befriend.why.rushed': 'You walked while it looked away. Trust −{n}',
-  'befriend.why.pushed': 'You pushed it. Trust −{n}',
-  'befriend.why.shied': 'Too soon. Trust −{n}',
-  'befriend.why.noLoss': 'It startled. There was no trust to lose yet.',
+  'befriend.why.pushed': 'You offered twice while it looked away. Trust −{n}',
+  'befriend.why.shied': 'It is still startled. Trust −{n}',
+  'befriend.why.noLoss': 'It startled. No trust was lost.',
+  // With nothing just said: what standing here is doing. No number, and never beside a press.
   'befriend.why.patience': 'Standing still. Trust is growing.',
+  'befriend.why.hushed': 'You reached too soon. Trust waits until it looks back.',
   'befriend.why.usedTo': 'It is getting used to you.',
+  'befriend.why.noBerries': 'No berries in your pack. An open hand works too. It takes longer.',
   'befriend.why.taught': 'It was not looking, so you kept the berry. Offer when it looks at you.',
   'befriend.why.taughtHand': 'It was not looking. Offer when it looks at you.',
   'befriend.why.taughtStartled': 'It is startled, so you kept the berry. Let it settle first.',
@@ -64,7 +78,7 @@ export const LINES = {
 
   // ---- friends ----
   'befriend.done': 'It trusts you.',
-  // The plate says what happened: startles, then berries, then mistimed hands, then the time.
+  // The plate says what happened: startles, then berries, then mistimed offers, then the time.
   'befriend.tally.clean': 'You read it well. Not one startle.',
   'befriend.tally.noStartle': 'Not one startle.',
   'befriend.tally.startle': 'One startle on the way. It forgave you.',
@@ -72,12 +86,12 @@ export const LINES = {
   'befriend.tally.berries': '{n} berries given.',
   'befriend.tally.berry': 'One berry given.',
   'befriend.tally.none': 'No berries given.',
-  'befriend.tally.berryWasted': 'One berry given, and wasted: it was not looking.',
-  'befriend.tally.oneWasted': '{n} berries given, one wasted on a look away.',
-  'befriend.tally.someWasted': '{n} berries given, {w} wasted on looks away.',
-  'befriend.tally.allWasted': '{n} berries given, all wasted on looks away.',
-  'befriend.tally.mistimed': 'One open hand came at the wrong moment.',
-  'befriend.tally.mistimeds': '{n} open hands came at the wrong moment.',
+  'befriend.tally.berryWasted': 'One berry given, and snatched: you stood too close.',
+  'befriend.tally.oneWasted': '{n} berries given, one snatched from under your feet.',
+  'befriend.tally.someWasted': '{n} berries given, {w} snatched from under your feet.',
+  'befriend.tally.allWasted': '{n} berries given, all snatched from under your feet.',
+  'befriend.tally.mistimed': 'One offer came at the wrong moment.',
+  'befriend.tally.mistimeds': '{n} offers came at the wrong moment.',
   'befriend.tally.waited': 'You only waited, and that was enough.',
   'befriend.tally.time': 'Friends in {n} seconds.',
   'befriend.plate.twigjack': 'Twigjack — will haul for the hearth. Lends Gale Step.',

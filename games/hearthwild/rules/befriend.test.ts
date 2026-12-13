@@ -197,21 +197,98 @@ describe('offering', () => {
     );
   });
 
-  it('a berry pushed at a wary creature is spent for little, and breaks the streak', () => {
+  it('a berry pushed at a wary creature is not taken: the berry is kept and nothing is earned', () => {
     for (const keeper of KEEPERS) {
-      const t = BEFRIEND[keeper];
-      expect(t.grudging).toBeLessThan(t.good / 2);
       const s = createBefriend(keeper, 6, 4);
       toWaryBack(s);
       s.streak = 2;
       const before = s.trust;
       const ev = offer(s, 130);
-      expect(ev).toContainEqual({ type: 'grudging', gain: t.grudging, hand: false });
-      expect(s.berries).toBe(3);
-      expect(s.wasted).toBe(1);
-      expect(s.streak).toBe(0);
-      expect(s.trust - before).toBeLessThan(t.grudging + 0.01);
+      expect(ev).toEqual([{ type: 'kept', hand: false }]);
+      expect(s.berries).toBe(4);
+      expect(s.berriesSpent).toBe(0);
+      expect(s.wasted).toBe(0);
+      expect(s.mistimed).toBe(1);
+      expect(s.pushed).toBe(true);
+      // Not a berry given, so the row of berries given is as it was.
+      expect(s.streak).toBe(2);
+      // Trust did not move on the press, not even by the trickle.
+      expect(s.trust).toBe(before);
       expect(s.mood).toBe('wary');
+    }
+  });
+
+  it('with an empty pack a push at a wary creature is an empty hand, and earns nothing', () => {
+    const s = createBefriend('twigjack', 6, 0);
+    toWaryBack(s);
+    const before = s.trust;
+    expect(offer(s)).toEqual([{ type: 'kept', hand: true }]);
+    expect(s.trust).toBe(before);
+    expect(s.mistimed).toBe(1);
+  });
+
+  it('a press that is not taken stills the trickle until the look ends', () => {
+    for (const keeper of KEEPERS) {
+      const s = createBefriend(keeper, 6, 4);
+      toWaryBack(s);
+      // Standing still, trust creeps.
+      const a = s.trust;
+      stepBefriend(s, input(), DT);
+      expect(s.trust).toBeGreaterThan(a);
+      expect(s.hushed).toBe(false);
+      offer(s);
+      expect(s.hushed).toBe(true);
+      const b = s.trust;
+      const pct = trustPercent(s);
+      // For the rest of this look, standing still earns nothing: the bar cannot tick up.
+      while (s.mood === 'wary' && !takes(s)) {
+        stepBefriend(s, input(), DT);
+        if (s.mood === 'wary') {
+          expect(s.trust, keeper).toBe(b);
+          expect(trustPercent(s), keeper).toBe(pct);
+        }
+      }
+      // The next wary look, with no press, earns again.
+      toMood(s, 'curious');
+      run(s, input(), (x) => x.mood === 'wary' && x.late === 0);
+      expect(s.hushed).toBe(false);
+      const c = s.trust;
+      stepBefriend(s, input(), DT);
+      expect(s.trust).toBeGreaterThan(c);
+    }
+  });
+
+  it('a press out of reach, or while it turns back, stills the trickle too', () => {
+    const far = createBefriend('twigjack', 6, 4);
+    toWaryBack(far);
+    const a = far.trust;
+    expect(offer(far, 9999)).toEqual([{ type: 'tooFar' }]);
+    expect(far.trust).toBe(a);
+    const turning = createBefriend('twigjack', 6, 4);
+    toWaryBack(turning);
+    run(turning, input(), (x) => x.turning);
+    const b = turning.trust;
+    expect(offer(turning)).toEqual([{ type: 'early', why: 'turning' }]);
+    expect(turning.trust).toBe(b);
+  });
+
+  it('no press of any kind, at any moment, raises trust unless it is taken gladly', () => {
+    for (const keeper of KEEPERS) {
+      for (const berries of [0, 3]) {
+        const s = createBefriend(keeper, 31, berries);
+        const inp = input();
+        let step = 0;
+        // Short of the line where it simply gets used to you.
+        while (!s.done && s.elapsed < BEFRIEND_RULES.usedFrom) {
+          inp.offer = step % 11 === 0;
+          const before = s.trust;
+          const ev = stepBefriend(s, inp, DT);
+          if (inp.offer && !ev.some((e) => e.type === 'glad' || e.type === 'laid')) {
+            expect(s.trust, `${keeper} ${s.elapsed}`).toBeLessThanOrEqual(before);
+          }
+          step += 1;
+        }
+      }
     }
   });
 
@@ -228,18 +305,15 @@ describe('offering', () => {
       expect(s.offers).toBe(0);
       expect(s.pushed).toBe(false);
       expect(s.mood).toBe('wary');
-      // Standing still through the step earned its patience and nothing else moved.
-      expect(s.trust - before).toBeLessThanOrEqual(BEFRIEND[keeper].patience * DT + 1e-9);
+      // Nothing moved on the press.
+      expect(s.trust).toBe(before);
       // The lesson is given once: the next push is the real thing.
       expect(s.lesson).toBe(false);
       const next = offer(s, 130);
       expect(next.some((e) => e.type === 'taught')).toBe(false);
-      expect(next).toContainEqual({
-        type: 'grudging',
-        gain: BEFRIEND[keeper].grudging,
-        hand: false,
-      });
-      expect(s.berries).toBe(3);
+      expect(next).toEqual([{ type: 'kept', hand: false }]);
+      expect(s.pushed).toBe(true);
+      expect(s.berries).toBe(4);
     }
   });
 
@@ -273,12 +347,13 @@ describe('offering', () => {
     expect(s.berries).toBe(4);
   });
 
-  it('later meadows charge from the first push (no lesson)', () => {
+  it('later meadows count the first push (no lesson): the next one startles', () => {
     const s = createBefriend('twigjack', 6, 4);
     s.looks = 1; // past its first look: a press before that is free
     expect(s.lesson).toBe(false);
-    expect(offer(s).some((e) => e.type === 'grudging')).toBe(true);
-    expect(s.berries).toBe(3);
+    expect(offer(s)).toEqual([{ type: 'kept', hand: false }]);
+    expect(s.pushed).toBe(true);
+    expect(s.berries).toBe(4);
   });
 
   it('a second push in the same wary look startles it: trust slips, no berry is taken', () => {
@@ -293,7 +368,8 @@ describe('offering', () => {
     expect(hit?.type === 'startle' && hit.loss).toBeCloseTo(Math.min(before, t.slip), 2);
     expect(s.mood).toBe('startled');
     expect(s.trust).toBeLessThan(before);
-    expect(s.berries).toBe(3);
+    expect(s.berries).toBe(4);
+    expect(s.streak).toBe(0);
     expect(s.startles).toBe(1);
   });
 
@@ -344,9 +420,11 @@ describe('offering', () => {
     expect(ev).toContainEqual({
       type: 'glad',
       gain: t.good * BEFRIEND_RULES.openHand,
-      streak: 1,
+      streak: 0,
       hand: true,
     });
+    // An open hand is not a berry in the row.
+    expect(s.streak).toBe(0);
     expect(s.berriesSpent).toBe(0);
     expect(s.berries).toBe(0);
     expect(s.gladHand).toBe(true);
@@ -416,7 +494,10 @@ describe('one look, one truth', () => {
         if (s.done) break;
         expect(v.look).toBe(s.mood);
         expect(v.faces).toBe(s.mood !== 'wary');
-        expect(v.thought === 'berry').toBe(s.mood === 'curious');
+        // It thinks of a berry only while there is one to give; with none, of an open hand.
+        const berry = s.laid ? !s.laidHand : s.berries > 0;
+        expect(v.thought === 'berry').toBe(s.mood === 'curious' && berry);
+        expect(v.thought === 'hand').toBe(s.mood === 'curious' && !berry);
         expect(v.thought === 'heart').toBe(s.mood === 'glad');
         expect(v.open).toBe(s.mood === 'curious' && !s.laid);
         // Whatever shows an open window, an offer is taken.
@@ -497,7 +578,26 @@ describe('one look, one truth', () => {
     }
   });
 
-  it('the grace is short: past it, a berry pushed at its back is wasted', () => {
+  it('with nothing in the pack it never thinks of a berry', () => {
+    const v = createBefriendView();
+    for (const keeper of KEEPERS) {
+      const s = createBefriend(keeper, 21, 0);
+      const inp = input();
+      let step = 0;
+      let hands = 0;
+      while (!s.done && s.elapsed < 60) {
+        inp.offer = step % 37 === 0;
+        stepBefriend(s, inp, DT);
+        viewBefriend(s, v);
+        step += 1;
+        expect(v.thought, keeper).not.toBe('berry');
+        if (v.thought === 'hand') hands += 1;
+      }
+      expect(hands, keeper).toBeGreaterThan(0);
+    }
+  });
+
+  it('the grace is short: past it, a berry pushed at its back is not taken', () => {
     const s = createBefriend('twigjack', 8, 3);
     toMood(s, 'curious');
     run(s, input(), (x) => x.mood === 'wary');
@@ -505,8 +605,8 @@ describe('one look, one truth', () => {
     expect(BEFRIEND_RULES.grace).toBeGreaterThanOrEqual(0.1);
     expect(BEFRIEND_RULES.grace).toBeLessThanOrEqual(0.2);
     expect(s.moodLen - s.moodFor).toBeLessThan(BEFRIEND_RULES.grace + 2 * DT);
-    expect(offer(s).some((e) => e.type === 'grudging')).toBe(true);
-    expect(s.wasted).toBe(1);
+    expect(offer(s)).toEqual([{ type: 'kept', hand: false }]);
+    expect(s.berries).toBe(3);
   });
 
   it('no grace after it chewed or startled: only a curious look running out leaves one', () => {
@@ -565,19 +665,25 @@ describe('before it is time', () => {
     }
   });
 
-  it('counts what went wrong, for the plate: wasted berries, mistimed hands', () => {
+  it('counts what went wrong, for the plate: mistimed offers, and berries snatched', () => {
     const s = createBefriend('twigjack', 6, 1);
     toWaryBack(s);
     offer(s);
-    expect(s.wasted).toBe(1);
-    expect(s.mistimed).toBe(0);
-    // The pack is empty now: an open hand at its back on the next wary look.
+    expect(s.wasted).toBe(0);
+    expect(s.mistimed).toBe(1);
     toWaryBack(s);
     offer(s);
-    expect(s.wasted).toBe(1);
-    expect(s.mistimed).toBe(1);
-    expect(runBefriend('twigjack', 3, ATTENTIVE, 4).wasted).toBe(0);
-    expect(runBefriend('twigjack', 3, CLUMSY, 4).wasted).toBeGreaterThan(0);
+    expect(s.mistimed).toBe(2);
+    expect(s.berries).toBe(1);
+    expect(runBefriend('twigjack', 3, ATTENTIVE, 4).mistimed).toBe(0);
+    expect(runBefriend('twigjack', 3, CLUMSY, 4).mistimed).toBeGreaterThan(0);
+    // Only the one that will not eat from the hand can waste a berry: left underfoot.
+    for (const keeper of KEEPERS) {
+      if (BEFRIEND[keeper].quirk === 'setDown') continue;
+      for (const policy of [CLUMSY, HAMMER, MASHER]) {
+        expect(runBefriend(keeper, 3, policy, 4).wasted, keeper).toBe(0);
+      }
+    }
   });
 });
 
@@ -804,13 +910,17 @@ describe('whole meadows', () => {
     }
   });
 
-  it('reading well costs fewer berries than pushing them', () => {
+  it('pushing costs time and startles, never a berry: every berry that left the pack was eaten', () => {
     for (const keeper of KEEPERS) {
       const a = stats(keeper, ATTENTIVE, 99);
       const c = stats(keeper, CLUMSY, 99);
-      const spent = (x: typeof a) => x.runs.reduce((n, r) => n + r.berriesSpent, 0);
-      expect(spent(a) * 2, keeper).toBeLessThan(spent(c));
       expect(a.mean, keeper).toBeLessThan(c.mean);
+      for (const policy of [CLUMSY, HAMMER, MASHER]) {
+        for (const r of stats(keeper, policy, 3).runs) {
+          // Taken gladly, or (set down and) snatched: no berry goes anywhere else.
+          expect(r.berriesSpent, keeper).toBeLessThanOrEqual(r.wellTimed + r.wasted);
+        }
+      }
     }
   });
 

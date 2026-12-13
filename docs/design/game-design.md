@@ -33,7 +33,7 @@ Gathering is one hold everywhere (D-033) and befriending is a read-the-creature 
 | Lantern strike | J or left mouse | X | Strike |
 | Sidestep (dodge) | Space | B | Step |
 | Blessings 1–4 | 1 2 3 4 | LB, RB, LT, RT | one button per carried blessing |
-| Use / hold to work or offer | E | A | Use |
+| Use / hold to work; tap to offer in the meadow | E | A | Use |
 | Eat from pack (on the road) | Q | Y | Eat |
 | Plans (at home) | B | Y (D-015) | Plans |
 | Keeper ledger (at home) | Tab | Select/View | Ledger |
@@ -114,13 +114,14 @@ From the pause menu the traveller can walk home at any time and keeps what they 
 
 After a Warden breaks, the freed creature waits in a quiet meadow version of the region (warm palette). No fight, nothing thrown.
 
-- Walk near (within 420 px); prompt: **"Hold E to offer a berry"**. Holding sets the lantern down and crouches.
+- It opens with the creature looking away and one prompt: **"It has not seen you yet. Stand still and watch it."** Nothing is offered by holding: the only press is a tap of Use, and only one prompt shows at a time. When it looks, walk into the gold ring; there the prompt is **"It is curious. E to offer a berry"** (or "an open hand" with an empty pack). On touch the Use button is dim paper until that prompt shows, then gold.
+- **Arriving with no berries is said at once**: "No berries in your pack. An open hand works too. It takes longer." The pack chip says "No berries", the creature thinks of an open hand and not a berry, and the traveller's held-out hand is drawn empty. A berry is never drawn that the pack does not hold.
 - **Read it.** The creature turns between two looks on a seeded clock: *looking away* (wary) and *curious*. Each turn has a visible tell first. The look shows in a thought bubble (dots, or a berry), a mood chip beside the trust bar, an arc that times the look, and, for creatures drawn side-on, which way it faces.
-- **Offer on the curious look.** Tap Use within the reach ring while it is curious: it is glad, trust jumps and a streak builds. The look and the offer window are one truth (pose, bubble, chip and ring read the same state each frame), with 150 ms of grace at each edge in the player's favour. A press before its first look, or while it is turning back, is a free "not yet"; input held into the meadow is ignored until released. An offer at the wrong moment wastes the berry and can startle it; in a first meadow the first one is free and says why. A line under the bar says why trust moved, every time.
-- **Mind your feet.** Walking toward it while it looks away startles it; standing still is safe and trust grows slowly on its own.
-- **Berries are the pack's, and worth it.** Each offer spends one berry carried from the road. A first well-timed berry is worth about three open hands (twigjack 16 trust points against 5), and only berries grow with the streak; a berry gets the big response (hearts, glow, chime), a hand a small nod. With none left you offer an open hand, which works, slowly. Nothing at the hearth depends on how the meadow went.
-- **It cannot be failed.** A floor under trust rises from 20 s and reaches full at 100 s, so patience alone makes a friend. Attentive play takes about 30 s with plenty of berries, 30 to 39 s with 4, about 65 s with 2 and 84 to 93 s with none; careless play 95 to 100 s (rules sim, 60 seeds; no person has been timed). The end card tells the truth: startles, berries given and wasted, mistimed offers, seconds.
-- **Each keeper has a temperament** (`content/befriend.ts`): how long it looks away, how easily it startles, how close you must stand. Grubble wants the berry set down, not held out.
+- **Offer on the curious look.** Tap Use within the reach ring while it is curious: it is glad, trust jumps and a streak builds (three labelled pips, "In a row": berries it took one after another; each is worth more than the last). The look and the offer window are one truth (pose, bubble, chip and ring read the same state each frame), with 150 ms of grace at each edge in the player's favour. A press before its first look, or while it is turning back, is a free "not yet"; input held into the meadow is ignored until released. An offer while it looks away is not taken: the traveller keeps the berry, trust does not move, and the line says "Once more and it startles"; a second one in the same look startles it and trust slips (in a first meadow the first one of all only says why). A berry leaves the pack only when the creature takes it. A line under the bar says why trust moved, every time, and it is kept true: any number in it is what the bar just moved by, and the line goes as soon as what it is about is over (nothing says "it was not looking" under a curious creature).
+- **Mind your feet.** Walking toward it while it looks away startles it; standing still is safe and trust grows slowly on its own, shown as the bar creeping and a line with no number in it. A press that is not taken stops that growth until the look ends, so no press at its back is ever followed by a gain.
+- **Berries are the pack's, and worth it.** Each berry it takes is one carried from the road. A first well-timed berry is worth about three open hands (twigjack 16 trust points against 5), and only berries grow with the streak; a berry gets the big response (hearts, glow, chime), a hand a small nod. With none left you offer an open hand, which works, slowly. Nothing at the hearth depends on how the meadow went.
+- **It cannot be failed.** A floor under trust rises from 20 s and reaches full at 100 s, so patience alone makes a friend. Attentive play takes 30 to 39 s with 4 berries, 75 to 79 s with 1 and 84 to 90 s with none; careless play (walking at its back, or pressing without looking) rides the floor to about 100 s and gives away at most a berry or so (rules sim, 60 seeds; no person has been timed). The end card tells the truth: startles, berries given, offers at the wrong moment, seconds.
+- **Each keeper has a temperament** (`content/befriend.ts`): how long it looks away, how easily it startles, how close you must stand. Grubble wants the berry set down, not held out: set it down and step back; stay underfoot and it snatches the berry as it turns away, for little or nothing.
 - Success: hearts, the creature's ember glows its element colour, a naming plate ("Twigjack — will haul for the hearth. Lends Gale Step."), and it follows you home.
 - Walking home before the creature trusts you leaves it waiting: the region stays unfreed, the Warden stays broken, and the next trip there opens on the meadow with no fight (D-020).
 
@@ -209,7 +210,7 @@ Every beat introduces **one** idea, with one on-screen prompt, at the moment it 
 | The High Draught 1 | Expedition | Telegraphs + sidestep | "Break the Hollows" |
 | The High Draught 2 | | Eat from pack; Flits | |
 | Warden Gale | | A Warden; breaking a ring | "Break Warden Gale's ring" |
-| Making a friend | Meadow | Trust ring: hold, let go when it startles | "Hold E to offer a berry" |
+| Making a friend | Meadow | Read it: stand still while it looks away, tap Use when it is curious | "It is curious. E to offer a berry" |
 | Home with Twigjack | Hearth | Build (the nest), then the hearthstone: carry Gale Step | "Twigjack needs a nest. Open plans (B)" → "Choose your blessing at the hearthstone" |
 | The Greenwake | Expedition | Using a blessing (a gap only Gale Step crosses quickly; Flit swarms) | |
 | Home with Tumblemoss | Hearth | Garden bed; the ledger; the first homecoming report | |
