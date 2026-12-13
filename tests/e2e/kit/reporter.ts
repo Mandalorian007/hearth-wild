@@ -75,16 +75,29 @@ export function reason(err: TestError | undefined): string {
   return one(parts.filter(Boolean).join(' | '));
 }
 
-function sourceLine(err: TestError | undefined, root: string): string {
-  const loc = err?.location;
-  if (!loc) return '';
+/** `file:line  source` for a place in the code. */
+function lineAt(file: string, line: number, root: string): string {
   let src = '';
   try {
-    src = (readFileSync(loc.file, 'utf8').split('\n')[loc.line - 1] ?? '').trim();
+    src = (readFileSync(file, 'utf8').split('\n')[line - 1] ?? '').trim();
   } catch {
     // The file moved since the run: the place alone will do.
   }
-  return `${relative(root, loc.file)}:${loc.line}${src ? `  ${one(src, 140)}` : ''}`;
+  return `${relative(root, file)}:${line}${src ? `  ${one(src, 140)}` : ''}`;
+}
+
+/**
+ * The line of the spec that failed. When the error was thrown inside a helper, the spec's own
+ * line (from the stack) comes first and the helper's after it.
+ */
+function sourceLine(err: TestError | undefined, root: string): string {
+  const loc = err?.location;
+  if (!loc) return '';
+  const thrown = lineAt(loc.file, loc.line, root);
+  if (/\.spec\.ts$/.test(loc.file)) return thrown;
+  const m = /\(?([^\s()]+\.spec\.ts):(\d+):\d+\)?/.exec(clean(err?.stack ?? ''));
+  if (!m) return thrown;
+  return `${lineAt(m[1] as string, Number(m[2]), root)}  (thrown in ${relative(root, loc.file)}:${loc.line})`;
 }
 
 const note = (r: TestResult, t: TestCase, type: string): string =>
@@ -200,7 +213,7 @@ export function sayRun(s: Summary, label = 'browser suite'): string {
       `game speed: median ${s.pace.toFixed(2)}x of real time; ${s.slow} test${s.slow === 1 ? '' : 's'} under 0.8x`,
     );
   lines.push(`machine before: ${s.machineBefore}`, `machine after:  ${s.machineAfter}`);
-  if (!s.quiet)
-    lines.push('The machine was not quiet: read failures above as suspects, not as a verdict.');
+  if (!s.quiet && s.failures.length > 0)
+    lines.push('The machine was not quiet: read the failures above as suspects, not as a verdict.');
   return lines.join('\n');
 }

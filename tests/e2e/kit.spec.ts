@@ -84,14 +84,14 @@ test.describe('kit: fingers', () => {
 });
 
 test.describe('kit: waiting and pressing', () => {
-  /** A toy "place": a counter of key presses and a prompt that comes up after 30 frames. */
+  /** A toy "place": a counter of key presses and a prompt that comes up after 5 frames. */
   const PLACE = `<div class="hw-screen" data-screen="toy" data-step="start" data-presses="0" style="width:400px;height:300px">
       <div class="hw-prompt" hidden>Press E</div></div><script>
     const root = document.querySelector('.hw-screen'); let n = 0, frame = 0, held = false, saw = false;
     addEventListener('keydown', (e) => { if (e.key === 'e' && !e.repeat) held = true; });
     addEventListener('keyup', (e) => { if (e.key === 'e') held = false; });
     const tick = () => { frame++;
-      if (frame === 30) { root.querySelector('.hw-prompt').hidden = false; root.dataset.prompt = 'use'; }
+      if (frame === 5) { root.querySelector('.hw-prompt').hidden = false; root.dataset.prompt = 'use'; }
       // Input is read once a frame, as the game reads it: a press counts on the frame it is seen down.
       if (held && !saw) { n++; root.dataset.presses = String(n); if (root.dataset.prompt) root.dataset.step = 'used'; }
       saw = held; requestAnimationFrame(tick); };
@@ -123,6 +123,7 @@ test.describe('kit: waiting and pressing', () => {
 
   test('a wait that fails says what it waited for and where things stood', async ({ page }) => {
     await toy(page, PLACE);
+    await until(page, 'the prompt', async () => (await facts(page)).prompt !== '');
     const err = await until(page, 'the toy to turn blue', () => false, { game: 0.5 }).catch(
       (e: Error) => e,
     );
@@ -190,10 +191,13 @@ test.describe('kit: pages and walking', () => {
       const root = document.querySelector('.hw-screen'); const held = new Set(); let x = 0, y = 0;
       addEventListener('keydown', (e) => held.add(e.key)); addEventListener('keyup', (e) => held.delete(e.key));
       const blocked = (px, py) => px > 140 && px < 160 && Math.abs(py) < 60;
-      const tick = () => { const nx = x + (held.has('d') ? 4 : 0) - (held.has('a') ? 4 : 0);
-        const ny = y + (held.has('s') ? 4 : 0) - (held.has('w') ? 4 : 0);
+      // 240 px a second by the clock, as the game moves: not so many px a frame.
+      let last = performance.now();
+      const tick = (t) => { const d = Math.min((t - last) / 1000, 0.25) * 240; last = t;
+        const nx = x + (held.has('d') ? d : 0) - (held.has('a') ? d : 0);
+        const ny = y + (held.has('s') ? d : 0) - (held.has('w') ? d : 0);
         if (!blocked(nx, y)) x = nx; if (!blocked(x, ny)) y = ny;
-        root.dataset.hero = x + ',' + y; root.dataset.held = [...held].join('');
+        root.dataset.hero = Math.round(x) + ',' + Math.round(y); root.dataset.held = [...held].join('');
         if (Math.hypot(300 - x, 0 - y) < 50) root.dataset.prompt = 'marker'; else delete root.dataset.prompt;
         requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
@@ -201,11 +205,11 @@ test.describe('kit: pages and walking', () => {
     );
     await walkTo(page, 'goal', (d) => d.prompt === 'marker');
     await until(page, 'every key to be let go', async () => (await facts(page)).data.held === '');
-    const stuck = await walkTo(page, [150, 0], (d) => d.hero === '150,0', {
+    const inWall = await walkTo(page, [150, 0], (d) => d.hero === '150,0', {
       game: 1.5,
       must: false,
     });
-    expect(stuck).toBe(false);
+    expect(inWall).toBe(false);
     expect((await facts(page)).data.held).toBe('');
   });
 });

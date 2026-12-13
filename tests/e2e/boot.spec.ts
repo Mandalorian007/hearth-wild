@@ -69,7 +69,11 @@ test.describe('boot and title', () => {
     const built = await page.locator('#app').getAttribute('data-version');
     expect(built).toMatch(version);
     await boot(page, DEV_URL);
-    expect(await page.locator('#app').getAttribute('data-version')).toBe(built);
+    const dev = (await page.locator('#app').getAttribute('data-version')) ?? '';
+    expect(dev).toMatch(version);
+    // The same release. The commit may differ: dist/ is reused across commits that do not
+    // change the game (playwright.config.ts refuses a dist/ whose game has changed).
+    expect(dev.split('+')[0]).toBe(built?.split('+')[0]);
   });
 
   test('the dev server exposes the ctx and jumps to scenes', async ({ page }) => {
