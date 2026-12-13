@@ -330,6 +330,8 @@ export class Befriending {
     this.root.dataset.keeper = keeper;
     this.root.dataset.region = this.params.region;
     this.root.dataset.quirk = this.t.quirk;
+    // Where the creature sits, in world px (a test, or a tool, can walk to it).
+    this.root.dataset.seat = `${Math.round(this.host.seat.x)},${Math.round(this.host.seat.y)}`;
     this.mood.classList.add('hwm-mood');
     this.bar.setAttribute('aria-label', line('ui.befriend.trust'));
     const art = ctx.art;
