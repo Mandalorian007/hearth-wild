@@ -36,7 +36,7 @@ import {
   KEEPER_OF_REGION,
 } from '../../rules/types';
 import { button, chip, keyGlyph, mountScreen, type Screen } from '../../ui/kit';
-import { dimmedCarried, dimmedChip, dimmedNote } from './carry';
+import { dimmedCarried, dimmedChip, dimmedNote, emptySlotChip } from './carry';
 import { lockedReason, ROAD_POINTS as MAP_POINTS } from './road';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
@@ -555,7 +555,6 @@ class MapScene implements GameScene {
       row.append(none);
     }
     // Empty slots say so once, after the blessings that are set.
-    const empties = kit.loadout.filter((slot) => !slot).length;
     const dimmed = dimmedCarried(hearth);
     for (const slot of kit.loadout) {
       if (!slot) continue;
@@ -574,13 +573,12 @@ class MapScene implements GameScene {
       if (icon) c.prepend(icon);
       row.append(c);
     }
-    if (empties > 0) {
-      const empty = chip(
-        empties === 1
-          ? journeyLine('journey.map.carry.emptySlot')
-          : journeyLine('journey.map.carry.emptySlots', { n: empties }),
-      );
+    const open = kit.loadout.length > 0 ? emptySlotChip(hearth) : null;
+    if (open) {
+      const empty = chip(journeyLine(open.id, open.params));
       empty.dataset.empty = '';
+      empty.dataset.slot =
+        open.id.endsWith('openSlot') || open.id.endsWith('openSlots') ? 'open' : 'unset';
       row.append(empty);
     }
     const packed = kit.berries + kit.tonics;

@@ -215,20 +215,37 @@ const keys = (...labels: string[]): HTMLElement =>
   h('span', { class: 'hw-keys' }, ...labels.map(key));
 
 function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
-  const kb = (a: Action): string => keyboardLabel(ctx, a) ?? '';
-  const pad = (a: Action): string => padLabel(ctx, a) ?? '';
-  // On touch the button carries its name: the same round gold glyph the prompts use.
-  const touch = (a: Action): HTMLElement =>
-    h(
-      'span',
-      { class: 'hw-keys' },
-      h('kbd', { class: 'hw-key', 'data-for': 'touch' }, touchLabel(a) ?? ''),
-    );
   type Cell = Node | string;
+  // A glyph is only drawn with a name in it. An action nothing does in this place (Eat at the
+  // hearth, Plans on the road) says so in words: an empty key cap says nothing.
+  const none = line('shell.notHere');
+  const kb = (...actions: Action[]): Cell => {
+    const names = actions.map((a) => keyboardLabel(ctx, a)).filter((n): n is string => !!n);
+    return names.length > 0 ? keys(...names) : none;
+  };
+  // Each pad glyph carries its action, so the kit names it again in the pad's own words
+  // (Cross, Circle) once a pad is in hand.
+  const pad = (...actions: Action[]): Cell => {
+    const caps: HTMLElement[] = [];
+    for (const a of actions) {
+      const name = padLabel(ctx, a);
+      if (name) caps.push(h('kbd', { class: 'hw-key', 'data-pad-act': a }, name));
+    }
+    return caps.length > 0 ? h('span', { class: 'hw-keys' }, ...caps) : none;
+  };
+  // On touch the button carries its name: the same round gold glyph the prompts use. The Use
+  // button is the one that does not: it shows what it will do here ("Gather"), so words say so.
+  const touch = (a: Action): Cell => {
+    if (a === 'interact') return line('shell.touchUse');
+    const name = touchLabel(a);
+    return name
+      ? h('span', { class: 'hw-keys' }, h('kbd', { class: 'hw-key', 'data-for': 'touch' }, name))
+      : none;
+  };
   const both = (label: string, a: Action): [string, Cell, Cell, Cell] => [
     label,
-    keys(kb(a)),
-    keys(pad(a)),
+    kb(a),
+    pad(a),
     touch(a),
   ];
   const withWords = (glyphs: HTMLElement, words: string): HTMLElement =>
@@ -248,17 +265,12 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
     both(line('shell.how.interact'), 'interact'),
     [
       line('shell.how.strike'),
-      withWords(keys(kb('strike')), line('shell.how.strike.keys')),
-      keys(pad('strike')),
+      withWords(keys(keyboardLabel(ctx, 'strike') ?? ''), line('shell.how.strike.keys')),
+      pad('strike'),
       touch('strike'),
     ],
     both(line('shell.how.sidestep'), 'sidestep'),
-    [
-      line('shell.how.blessings'),
-      keys(...blessings.map(kb)),
-      keys(...blessings.map(pad)),
-      line('touch.how.blessings'),
-    ],
+    [line('shell.how.blessings'), kb(...blessings), pad(...blessings), line('touch.how.blessings')],
     both(line('shell.how.eat'), 'eat'),
     both(line('shell.how.build'), 'build'),
     both(line('shell.how.ledger'), 'ledger'),
@@ -335,6 +347,19 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
   );
 }
 
+/** Standard-mapping index of a pad's Start button. */
+const PAD_START = 9;
+
+/** Start is down on any pad. Read straight from the pad: the panel stack owns it under a panel. */
+function startHeld(): boolean {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return false;
+  const pads = navigator.getGamepads();
+  for (let i = 0; i < pads.length; i++) {
+    if (pads[i]?.buttons[PAD_START]?.pressed) return true;
+  }
+  return false;
+}
+
 export function createPanels(ctx: GameCtx): Panels {
   const pauseListeners = new Set<() => void>();
   /** The questions of the scenes on the road, newest last (see `Panels.walkHome`). */
@@ -348,6 +373,8 @@ export function createPanels(ctx: GameCtx): Panels {
   // first (on the overlay root, before the stack's document listener) so Up/Down always moves
   // between rows, the way a menu reads.
   ctx.ui.root.addEventListener('keydown', (e) => {
+    // A key the top panel's press guard refused, or an arrow that scrolled its page instead.
+    if (e.defaultPrevented) return;
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const open = ctx.ui.root.querySelectorAll<HTMLElement>('.tc-panel');
@@ -450,9 +477,22 @@ export function createPanels(ctx: GameCtx): Panels {
         ctx.flow.toTitle();
       }),
     );
+    // Start closes the menu it opened, as Esc does. The press that opened it is still down when
+    // the menu appears: it has to be let go before a press counts. (The same press cannot open
+    // the menu again either: `game/ctx.ts` reads nothing until Pause has been let go.)
+    let startArmed = false;
     const scene: Scene<GameCtx, Frame> = {
       name: 'pause',
       transparent: true,
+      update() {
+        if (closing) return;
+        if (!startHeld()) startArmed = true;
+        else if (startArmed) {
+          startArmed = false;
+          // Only the menu itself: over Settings or a question, Start does nothing.
+          if (handle && ctx.ui.stack.top === handle) finish();
+        }
+      },
       enter() {
         handle = openPanel(ctx, {
           title: line('shell.pause.title'),

@@ -11,6 +11,10 @@ export const SHELL_LINES = {
   'shell.howToPlay': 'How to play',
   'shell.settings': 'Settings',
   'shell.close': 'Close',
+  // How to play, where no key or button does a thing in the place the player is in.
+  'shell.notHere': 'Not in this place',
+  // How to play, the touch column: the Use button shows what it will do, not the word "Use".
+  'shell.touchUse': 'The gold button. It names what it does here: Gather, Talk, Open.',
   'shell.back': 'Back',
   'shell.panel.more': 'More below',
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SKILL } from '../../content/keepers';
 import { journeyLine } from '../../content/lines/journey';
 import { addKeeper, createHearth, type HearthState } from '../../rules/hearth';
-import { dimmedCarried, dimmedChip, dimmedNote } from './carry';
+import { dimmedCarried, dimmedChip, dimmedNote, emptySlotChip } from './carry';
 
 /** A hearth with Twigjack home (and Kilnback when `two`), their blessings in the slots. */
 function hearth(two = false): HearthState {
@@ -86,5 +86,48 @@ describe('what the map says about a dimmed blessing', () => {
     if (!k) throw new Error('no keeper');
     k.mended = true;
     expect(dimmedCarried(state)).toEqual([]);
+  });
+});
+
+describe('what the map says about a slot with no blessing in it', () => {
+  const chipText = (state: HearthState): string => {
+    const c = emptySlotChip(state);
+    return c ? journeyLine(c.id, c.params) : '';
+  };
+
+  it('says nothing when every open slot is set', () => {
+    const state = hearth(true);
+    expect(emptySlotChip(state)).toBeNull();
+  });
+
+  it('says what will fill a slot when no other blessing exists yet', () => {
+    // One keeper, its blessing carried, a second slot open: nothing at home can go in it.
+    const state = hearth();
+    expect(chipText(state)).toBe(
+      'An open slot. The next keeper you bring home lends a blessing for it.',
+    );
+    state.slots = 3;
+    state.loadout = ['galeStep', null, null];
+    expect(chipText(state)).toBe(
+      '2 open slots. Each keeper you bring home lends a blessing for one.',
+    );
+  });
+
+  it('names the blessing that is waiting at home for the slot', () => {
+    const state = hearth();
+    addKeeper(state, 'kilnback');
+    state.loadout = ['galeStep', null];
+    expect(chipText(state)).toBe('An empty slot. Set Kiln Breath in it at the hearthstone.');
+    state.loadout = [null, null];
+    expect(chipText(state)).toBe('2 empty slots. Set blessings in them at the hearthstone.');
+  });
+});
+
+describe('the map says what a fall costs', () => {
+  it('does not read as a quicker way home', () => {
+    const said = journeyLine('journey.map.away', { today: 2, back: 4, fell: 3 });
+    expect(said).toBe(
+      'It is Day 2. You come home on Day 4, or Day 3 if you fall. A fall starts its stage again.',
+    );
   });
 });

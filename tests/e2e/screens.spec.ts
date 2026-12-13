@@ -202,6 +202,13 @@ for (const size of SIZES) {
         await expect(report.locator('[data-role="resume"]')).toHaveText(
           'Stages you cleared stay cleared. Stage 2 of 3 starts again from its beginning.',
         );
+        // What a fall costs, and where Warmth stands and what moves it.
+        await expect(report.locator('[data-role="days"]')).toContainText(
+          'A fall ends the road a day early. You keep what you gathered.',
+        );
+        await expect(report.locator('[data-role="warmth"]')).toContainText(
+          /^Warmth \d+ of \d+ for Hearth level \d+\. /,
+        );
         await shotAndCheck(page, `homecoming-fell-${tag}`);
         await action(page, 'close-homecoming').click();
 

@@ -5,9 +5,42 @@
  */
 import type { JourneyLineId } from '../../content/lines/journey';
 import { blessingStatus, type HearthState } from '../../rules/hearth';
-import { type BlessingId, KEEPER_OF_BLESSING, type KeeperId } from '../../rules/types';
+import {
+  BLESSING_OF_KEEPER,
+  type BlessingId,
+  KEEPER_OF_BLESSING,
+  type KeeperId,
+} from '../../rules/types';
 
 const ROMAN = ['', 'I', 'II', 'III'] as const;
+
+/**
+ * What the map says about the slots with no blessing in them. A slot a blessing at home could
+ * fill says which blessing to set; a slot nothing can fill yet (every keeper's blessing is
+ * already carried) says what will fill it. Null when every open slot is set.
+ */
+export function emptySlotChip(
+  state: HearthState,
+): { id: JourneyLineId; params: Record<string, string | number> } | null {
+  const slots = state.loadout.slice(0, state.slots);
+  while (slots.length < state.slots) slots.push(null);
+  const empties = slots.filter((b) => !b).length;
+  if (empties === 0) return null;
+  const waiting: BlessingId[] = [];
+  for (const k of state.keepers) {
+    const blessing = BLESSING_OF_KEEPER[k.id];
+    if (!slots.includes(blessing)) waiting.push(blessing);
+  }
+  const first = waiting[0];
+  if (!first) {
+    return empties === 1
+      ? { id: 'journey.map.carry.openSlot', params: {} }
+      : { id: 'journey.map.carry.openSlots', params: { n: empties } };
+  }
+  return empties === 1 || waiting.length === 1
+    ? { id: 'journey.map.carry.emptySlot', params: { blessing: first } }
+    : { id: 'journey.map.carry.emptySlots', params: { n: Math.min(empties, waiting.length) } };
+}
 
 /** One carried blessing that is dimmed, as the map names it. */
 export interface DimmedBlessing {
