@@ -61,7 +61,7 @@ export const HEARTH_SCENE = {
   'hearthScene.hint.supperOne': 'Supper stays in the store: 1 berry for the keepers',
   'hearthScene.hint.handsFull': 'Your hands are full. Set the plan down or put it away first',
   'hearthScene.hint.practice':
-    'It never hits back. Strike, sidestep, cast. A bite here is a real one',
+    'It never hits back. Strike, sidestep, cast. Eating here uses a real berry',
   'hearthScene.prompt.practice': 'A straw Hollow, for practice. Strike with {key}',
   'hearthScene.pack.ate': 'Eaten from the store',
 
