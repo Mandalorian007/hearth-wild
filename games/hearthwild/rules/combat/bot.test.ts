@@ -21,6 +21,8 @@ const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const DESTINATIONS: DestinationId[] = [...REGIONS, 'ringworks'];
 /** A stage should take about a minute: never a blink, never a slog. */
 const STAGE_SECONDS: [number, number] = [25, 100];
+/** A Warden's glade holds a duel of 45 to 90 s (D-049) on top of the walk and its guards. */
+const WARDEN_STAGE_SECONDS = 140;
 /** Flame left when the way opens, as a share of the lantern: worst seed, and the mean. */
 const WORST_FLAME = 0.4;
 const MEAN_FLAME = 0.6;
@@ -37,7 +39,8 @@ describe.each(ALL_STAGES.map((st) => [st.id, st] as const))('the bot on %s', (_i
       expect(r.won).toBe(true);
       expect(r.status).toBe(stage.id === 'ringworks-2' ? 'choice' : 'left');
       expect(r.time).toBeGreaterThanOrEqual(STAGE_SECONDS[0]);
-      expect(r.time).toBeLessThanOrEqual(STAGE_SECONDS[1]);
+      const duel = stage.encounters.some((e) => e.warden);
+      expect(r.time).toBeLessThanOrEqual(duel ? WARDEN_STAGE_SECONDS : STAGE_SECONDS[1]);
     }
   });
 

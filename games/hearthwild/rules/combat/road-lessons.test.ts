@@ -147,27 +147,27 @@ describe.each(ROAD)('the Warden of %s lets its lines be read', (to) => {
     }
   });
 
-  it('is tired between its moves, and says so truly', () => {
+  it('is open only between its moves, and says so truly', () => {
     for (const seed of SEEDS.slice(0, 2)) {
       const s = createCombat(STAGES[to][last]!, { ...KITS[to], berries: 4, tonics: 0 }, seed);
       const bot = createBot(seed, BOT_PROFILES.standard);
-      let tired = 0;
-      let busy = 0;
+      let open = 0;
+      let closed = 0;
       while (s.time < 300 && s.status === 'active') {
         stepCombat(s, botInput(bot, s), STEP);
         const w = s.hollows.find((h) => h.boss);
-        if (!w?.boss || wardenGuard(s) !== 'open') {
-          expect(wardenTired(s)).toBe(false);
-          continue;
-        }
-        if (wardenTired(s)) {
-          tired += 1;
+        if (!w?.boss) continue;
+        const guard = wardenGuard(s);
+        expect(wardenTired(s)).toBe(guard === 'open');
+        if (guard === 'open') {
+          open += 1;
+          // An open Warden is not in the middle of a move, and none of its marks is coming.
           expect(w.boss.move).toBeNull();
           expect(s.telegraphs.some((tg) => tg.owners.includes(w.id))).toBe(false);
-        } else busy += 1;
+        } else if (guard === 'closed') closed += 1;
       }
-      expect(tired).toBeGreaterThan(0);
-      expect(busy).toBeGreaterThan(0);
+      expect(open).toBeGreaterThan(0);
+      expect(closed).toBeGreaterThan(0);
     }
   });
 });
@@ -186,7 +186,7 @@ const WARDEN_ATTACKS = new Set<string>([
 ]);
 
 describe('the first Warden', () => {
-  it('every dash of Gale costs the same flame: 16 from a 100 lantern', () => {
+  it('every dash of Gale costs the same flame: 14 from a 100 lantern', () => {
     const def = WARDEN_DEFS.gale;
     const amounts = new Set<number>();
     for (const seed of SEEDS) {
@@ -195,7 +195,7 @@ describe('the first Warden', () => {
         if (e.type === 'hurt' && e.source === 'wardenDash') amounts.add(e.amount);
     }
     expect([...amounts]).toEqual([Math.round(14 * def.power)]);
-    expect(Math.round(14 * def.power)).toBe(16);
+    expect(Math.round(14 * def.power)).toBe(14);
   });
 
   it('stands with two Hollows at most, and its stilled companion steps well aside', () => {

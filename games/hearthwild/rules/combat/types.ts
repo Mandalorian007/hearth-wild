@@ -144,6 +144,16 @@ export type HollowState =
   /** The Cinder Steps companion once its ring is returned. */
   | 'warmed';
 
+/**
+ * Why a Warden's guard opened. `step`: its move ended without touching the traveller.
+ * `tired`: nobody answered for a while. The rest are a move turned on the Warden or its guard
+ * broken: a lash caught in its own bramble, a wave over its own wick, a chain with a link
+ * broken, a shell cracked through, its last wick put out by hand, its own boulder, its
+ * companion stilled.
+ */
+export type OpenCause =
+  'step' | 'tired' | 'snag' | 'drown' | 'link' | 'shell' | 'wick' | 'boulder' | 'companion';
+
 export interface BossState {
   warden: WardenId;
   /** Phase index and how many there are. */
@@ -172,6 +182,31 @@ export interface BossState {
    * read, and a breath after. Absent on a state made before this rule: read as none.
    */
   quiet?: number;
+  /**
+   * The duel (D-049): the guard is closed, and nothing hurts it, unless `openFor` is above 0
+   * or the Warden reels. `openMax` is how long this opening was when it began.
+   */
+  openFor: number;
+  openMax: number;
+  /** Strikes land this much harder for this opening (1 = as usual; a snag gives more). */
+  bonus: number;
+  /** Moves in a row that earned no opening (it tires at `WardenDef.tireAfter`). */
+  unanswered: number;
+  /** The move in progress touched the traveller: it earns no opening. */
+  moveHurt: boolean;
+  /** The move in progress was turned on the Warden, and how; else null. */
+  turned: OpenCause | null;
+  /** Intro moves of this phase already shown, and whether the move in progress is one. */
+  intro: number;
+  introMove: boolean;
+  /** The Flits the chain being wound up runs through. */
+  links: number[];
+  /** Hedges grown so far (the first leaves its gap on the side away from the Warden). */
+  hedges: number;
+  /** Lines: when `hit` was last said, the phase `opened` was last said in, whether `low` was. */
+  saidHit: number;
+  saidOpened: number;
+  saidLow: boolean;
 }
 
 export interface Hollow {
@@ -269,6 +304,10 @@ export interface Telegraph {
   carries: boolean;
   carryX: number;
   carryY: number;
+  /** Part of a move whose parts all show at once: which lands first, second, third (1..3). */
+  order?: number;
+  /** A lash that will catch in this bramble of the Warden's own (a hazard id). */
+  turn?: number;
 }
 
 /** A lobbed thing in the air: purely for drawing; the telegraph it belongs to does the hitting. */
@@ -301,6 +340,8 @@ export interface Hazard {
   hold: number;
   /** Gale Step's gale is yours: it slows Hollows, not you. */
   friendly: boolean;
+  /** A Warden's own bramble (the Hollow id): its lash snags in it. */
+  owner?: number;
 }
 
 /** A blessing's visible effect on the ground: its shape is what it touches. */
@@ -396,6 +437,11 @@ export type CombatEvent =
   | { type: 'shellBroken'; id: number }
   | { type: 'companionStilled'; id: number }
   | { type: 'wardenBroken'; warden: WardenId; x: number; y: number }
+  /** A blow met a closed guard (or a companion that is held back): it did nothing. */
+  | { type: 'wardenKnock'; id: number; x: number; y: number }
+  /** The guard opened, for how long, and why. */
+  | { type: 'wardenOpened'; id: number; x: number; y: number; seconds: number; cause: OpenCause }
+  | { type: 'wardenClosed'; id: number }
   | { type: 'ringReturned'; id: number }
   | { type: 'choice' }
   | { type: 'say'; id: string; warden: WardenId }

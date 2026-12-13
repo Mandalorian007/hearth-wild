@@ -16,6 +16,7 @@ import { GATHER } from '../../content/gather';
 import { STAGES, type StageDef } from '../../content/regions';
 import { chance, createRng } from '../rng';
 import type { BlessingId, DestinationId, ExpeditionKit, ResourceId, Rng } from '../types';
+import { companionMode, wardenOpen } from './core';
 import { type Exit, exitFrom, pointInShape } from './geom';
 import { type CombatOptions, createCombat, stepCombat } from './sim';
 import type { CombatInput, CombatState, CombatStatus, Hollow } from './types';
@@ -34,6 +35,11 @@ export interface BotOptions {
    * through it. The cold reviewer's reflex script played like this.
    */
   heedGround?: boolean;
+  /**
+   * True: holds Strike whatever the Warden's guard is doing and never waits for an opening
+   * (the player the duel is there to slow down).
+   */
+  mash?: boolean;
 }
 
 /**
@@ -42,13 +48,14 @@ export interface BotOptions {
  * - `careful`: sees every telegraph and reads the ground. A clean fight should cost it
  *   nothing: what it loses is the game's fault.
  * - `reflex`: as careful, but never looks at the ground (the cold reviewer's script).
- * - `careless`: never dodges a telegraph. Must fall, or come close, to a later Warden.
+ * - `careless`: never dodges a telegraph and holds Strike on a closed guard. Wins the first
+ *   Warden slowly and hurt; falls to every later one (D-049).
  */
 export const BOT_PROFILES = {
   standard: {},
   careful: { reaction: 0.25, miss: 0 },
   reflex: { reaction: 0.25, miss: 0, heedGround: false },
-  careless: { miss: 1 },
+  careless: { miss: 1, mash: true },
 } as const satisfies Record<string, BotOptions>;
 
 export interface Bot {
@@ -58,6 +65,7 @@ export interface Bot {
   miss: number;
   gather: boolean;
   heedGround: boolean;
+  mash: boolean;
   /** Telegraph id → the time it registers, or -1 if it never will. */
   seen: Record<number, number>;
   input: CombatInput;
@@ -71,6 +79,7 @@ export function createBot(seed: number, opts: BotOptions = {}): Bot {
     miss: opts.miss ?? 0.25,
     gather: opts.gather ?? true,
     heedGround: opts.heedGround ?? true,
+    mash: opts.mash ?? false,
     seen: {},
     input: {
       moveX: 0,
@@ -119,19 +128,30 @@ function unsafe(bot: Bot, s: CombatState, x: number, y: number): boolean {
   return false;
 }
 
-function pickTarget(s: CombatState): Hollow | null {
+/** A Warden the bot can do something to by striking: open, or shelled (a combo cracks it). */
+function strikable(h: Hollow): boolean {
+  return h.boss !== null && !h.shielded && (wardenOpen(h) || h.boss.shell > 0);
+}
+
+function pickTarget(bot: Bot, s: CombatState): Hollow | null {
   const t = s.traveller;
   let best: Hollow | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
+  const held = companionMode(s) !== 'free';
   for (const h of s.hollows) {
     if (!live(h)) continue;
+    // A companion that is held back or will not strike is not in the fight.
+    if (h.companion && held) continue;
     const d = Math.hypot(h.x - t.x, h.y - t.y) - h.radius;
-    // Snuff the cold light first; go for the Warden's ring, not its companion (unless the
-    // companion is in the way: stilling it keeps it down and leaves the Warden reeling).
+    // Snuff the cold light first; then the Warden while its guard is open. While it is
+    // closed, whatever it has called is fair game, and stilling its companion opens it.
     let score = d;
     if (h.kind === 'wick') score -= 5000;
-    else if (h.companion) score += 900;
-    else if (h.boss) score += h.shielded ? 9000 : 600;
+    else if (h.boss) {
+      if (h.shielded) score += 9000;
+      else if (bot.mash) score += 600;
+      else score += strikable(h) ? -2000 : 600;
+    } else if (h.companion) score += bot.mash ? 900 : 300;
     else if (h.shielded) score += 3000;
     if (score < bestScore) {
       best = h;
@@ -187,6 +207,12 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
   }
   if (urgent < Number.POSITIVE_INFINITY) {
     const gale = slotOf(s, 'galeStep');
+    // The nearest way out runs into something else the bot has seen: look for a clear spot.
+    if (duelling(s) && unsafe(bot, s, t.x + ex * ed, t.y + ey * ed) && clearSpot(bot, s)) {
+      ex = exit.x;
+      ey = exit.y;
+      ed = exit.dist;
+    }
     input.moveX = ex;
     input.moveY = ey;
     const need = t.rooted > 0 ? Number.POSITIVE_INFINITY : ed / speed;
@@ -195,7 +221,9 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
         input.blessing = gale;
       } else if (urgent <= 0.13 && t.sidestepCooldown <= 0) {
         input.sidestep = true;
-      } else if (urgent <= 0.16 && gale >= 0) {
+      } else if (urgent <= 0.16 && gale >= 0 && (t.sidestepCooldown > 0.16 || !duelling(s))) {
+        // In a duel the long dash waits until the sidestep is spent: it carries the bot far
+        // from the Warden, and the opening is over before it has walked back.
         input.blessing = gale;
       }
     }
@@ -210,7 +238,7 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
     return input;
   }
 
-  const target = pickTarget(s);
+  const target = pickTarget(bot, s);
   if (!target) {
     wander(bot, s, input);
     return input;
@@ -223,12 +251,16 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
   const ux = dx / d;
   const uy = dy / d;
   const gap = d - target.radius;
-  input.aim = { x: ux, y: uy };
+  aim.x = ux;
+  aim.y = uy;
+  input.aim = aim;
   if (gap > 95) {
     input.moveX = ux;
     input.moveY = uy;
   }
-  if (gap <= TRAVELLER.strikeReach - 12) input.strike = true;
+  // The duel: a closed guard is not struck. The bot stays close and waits for its opening.
+  const waiting = !bot.mash && target.boss !== null && !strikable(target);
+  if (gap <= TRAVELLER.strikeReach - 12 && !waiting) input.strike = true;
 
   let near = 0;
   let inWave = 0;
@@ -258,6 +290,7 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
   const spark = slotOf(s, 'chainSpark');
   const gale = slotOf(s, 'galeStep');
   if (stone >= 0 && t.shieldHits === 0 && gap < 520) cast = stone;
+  else if (waiting) cast = -1;
   else if (kiln >= 0 && inCone > 0 && gap < KILN_BREATH.reach - 40 && !target.shielded) cast = kiln;
   else if (tide >= 0 && gap < 380 && (shelled || inWave >= 2 || (inWave >= 1 && target.hp > 40)))
     cast = tide;
@@ -285,6 +318,37 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
   // Do not walk into something known.
   if (input.moveX !== 0 || input.moveY !== 0) avoid(bot, s, input, speed);
   return input;
+}
+
+const aim = { x: 0, y: 0 };
+
+function duelling(s: CombatState): boolean {
+  for (const h of s.hollows) if (h.boss && live(h)) return true;
+  return false;
+}
+const RING = 12;
+
+/**
+ * The nearest spot clear of everything the bot knows about. Leaves the direction and the
+ * distance in `exit`; false when there is none within a few strides.
+ */
+function clearSpot(bot: Bot, s: CombatState): boolean {
+  const t = s.traveller;
+  const st = s.stage;
+  for (let d = 50; d <= 290; d += 40) {
+    for (let i = 0; i < RING; i++) {
+      const a = (Math.PI * 2 * i) / RING;
+      const x = t.x + Math.cos(a) * d;
+      const y = t.y + Math.sin(a) * d;
+      if (x < 40 || y < 40 || x > st.width - 40 || y > st.height - 40) continue;
+      if (unsafe(bot, s, x, y)) continue;
+      exit.x = Math.cos(a);
+      exit.y = Math.sin(a);
+      exit.dist = d;
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Stop (or slip sideways) rather than step into a telegraph or a burning patch. */

@@ -27,6 +27,7 @@ import {
   resolveBody,
   rootHollow,
   soakHollow,
+  wardenOpen,
 } from './core';
 import { angleDiff, type BandShape, pointInShape, type Shape } from './geom';
 import type { CombatInput, CombatState, Effect, Hollow } from './types';
@@ -75,7 +76,7 @@ function pickTarget(s: CombatState, input: CombatInput, range: number): Hollow |
   // A Warden that can be hurt and is within a swing and its step-in is always the target: the
   // flits and the companion at its side never pull the staff away from it.
   const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
-  if (w && isLive(w) && !w.shielded) {
+  if (w && isLive(w) && !w.shielded && (wardenOpen(w) || (w.boss?.shell ?? 0) > 0)) {
     const d = Math.hypot(w.x - t.x, w.y - t.y) - w.radius;
     const off = Math.abs(angleDiff(Math.atan2(w.y - t.y, w.x - t.x), dir));
     if (
@@ -94,7 +95,7 @@ function pickTarget(s: CombatState, input: CombatInput, range: number): Hollow |
     const d = Math.hypot(dx, dy) - h.radius;
     if (d > range) continue;
     let score = d + Math.abs(angleDiff(Math.atan2(dy, dx), dir)) * a.lean;
-    if (h.boss) score -= a.warden;
+    if (h.boss) score += wardenOpen(h) || h.boss.shell > 0 ? -a.warden : a.shielded;
     if (h.companion) score += a.companion;
     if (h.shielded) score += a.shielded;
     if (score < bestScore) {
