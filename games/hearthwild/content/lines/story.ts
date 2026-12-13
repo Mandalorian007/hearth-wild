@@ -29,7 +29,7 @@ export const STORY = {
 
   'story.prologue.3.title': 'The old hearthstone',
   'story.prologue.3.a':
-    'You keep an old hearthstone. It stood dark for a generation. Today, before dark, you carry a flame back to it.',
+    'You keep an old hearthstone. It stood dark for a generation. Tonight it burns again, with a flame you carried home.',
   'story.prologue.3.b':
     'Your lantern holds that flame. It is your weapon, and it is how a blessing reaches you far from home.',
   'story.prologue.3.rule': 'Warm light is home. Cold light is harm.',

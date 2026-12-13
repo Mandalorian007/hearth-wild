@@ -15,13 +15,33 @@ import {
 import { line } from '../content/lines';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
+import type { StageResult } from '../game/flow';
 import { TEXT_SCALES } from '../game/save';
-import { button, confirmPanel, keyboardLabel, openPanel, padLabel, toast } from './kit';
+import { button, confirmPanel, keyboardLabel, keyGlyph, openPanel, padLabel, toast } from './kit';
 import { touchLabel } from './touch';
+
+/** What a scene on the road adds to the pause panel's "walk home?" question. */
+export interface WalkHomeQuestion {
+  /** The question's words, when the scene has better ones than the panel's own. */
+  body?: string;
+  /** What the scene hands the flow when the answer is yes (a stage's result so far). */
+  result?(): StageResult | undefined;
+}
 
 export interface Panels {
   /** Pause the game under a panel (resume, settings, how to play, walk home, title). */
   pause(): void;
+  /**
+   * The pause panel asks before it walks the traveller home. A scene on the road may give the
+   * question its words and the result to bank, for as long as it lives:
+   *
+   *   this.release = ctx.panels.walkHome({ body, result: () => resultOf(this.s) });   // enter
+   *   this.release();                                                                // exit
+   *
+   * Returns the release (calling it twice is fine). Without a scene's question the panel asks
+   * in its own words and banks nothing extra.
+   */
+  walkHome(question: WalkHomeQuestion): () => void;
   settings(): PanelHandle;
   howToPlay(): PanelHandle;
   /** Subscribe to the pause panel closing. Returns the unsubscriber. */
@@ -114,6 +134,23 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
   );
 }
 
+/** The words in braces a how-to-play line may use, and the action each one's glyph stands for. */
+const HOW_GLYPHS: Readonly<Record<string, Action>> = {
+  use: 'interact',
+  strike: 'strike',
+  sidestep: 'sidestep',
+  eat: 'eat',
+};
+
+/** A line with `{use}`-style marks turned into the glyph of the device in hand (`keyGlyph`). */
+function withGlyphs(ctx: GameCtx, text: string): (string | Node)[] {
+  return text.split(/\{(\w+)\}/).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const action = HOW_GLYPHS[part];
+    return action ? keyGlyph(ctx, action) : `{${part}}`;
+  });
+}
+
 const key = (label: string): HTMLElement => h('kbd', { class: 'hw-key' }, label);
 const keys = (...labels: string[]): HTMLElement =>
   h('span', { class: 'hw-keys' }, ...labels.map(key));
@@ -177,7 +214,7 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
 
   const place = (id: 'hearth' | 'road' | 'meadow'): HTMLElement[] => [
     h('h3', { 'data-note': '' }, line(`shell.how.${id}`)),
-    h('p', { 'data-note': '' }, line(`shell.how.${id}Body`)),
+    h('p', { 'data-note': '', 'data-how': id }, ...withGlyphs(ctx, line(`shell.how.${id}Body`))),
   ];
 
   // At the two largest text sizes the page keeps the rule and the controls; the three notes
@@ -241,6 +278,8 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
 
 export function createPanels(ctx: GameCtx): Panels {
   const pauseListeners = new Set<() => void>();
+  /** The questions of the scenes on the road, newest last (see `Panels.walkHome`). */
+  const questions: WalkHomeQuestion[] = [];
   let pauseScene: Scene<GameCtx, Frame> | null = null;
 
   // Up and down arrows walk the controls of the top panel, wrapping (Tab works too; a gamepad is
@@ -289,12 +328,50 @@ export function createPanels(ctx: GameCtx): Panels {
       closing = true;
       const scene = pauseScene;
       pauseScene = null;
+      if (asking?.open) asking.close();
       if (handle?.open) handle.close();
       if (scene && ctx.stack.top === scene) ctx.stack.pop();
       for (const fn of pauseListeners) fn();
     };
     const state = ctx.flow.state;
     const away = state === 'expedition' || state === 'befriend';
+    let asking: PanelHandle | null = null;
+    /** "Walk home?": asked here, once, over the pause menu. Any answer but yes goes back to play. */
+    const askWalkHome = () => {
+      if (asking?.open) return;
+      const question = questions[questions.length - 1];
+      const stay = button(ctx, line('shell.pause.retreat.no'), () => asking?.close(), {
+        variant: 'primary',
+      });
+      const go = button(ctx, line('shell.pause.retreat.yes'), () => {
+        const result = question?.result?.();
+        finish();
+        ctx.flow.retreat(result);
+      });
+      asking = openPanel(ctx, {
+        title: line('shell.pause.retreat'),
+        content: h(
+          'div',
+          null,
+          h(
+            'p',
+            null,
+            question?.body ??
+              line(
+                state === 'befriend'
+                  ? 'shell.pause.retreat.bodyMeadow'
+                  : 'shell.pause.retreat.body',
+              ),
+          ),
+          h('div', { class: 'hw-row', 'data-end': '' }, go, stay),
+        ),
+        initialFocus: stay,
+        className: 'hw-confirm',
+        // Staying (the button, Esc, a click outside) closes the question and the menu.
+        onClose: finish,
+      });
+      asking.element.setAttribute('data-confirm', 'retreat');
+    };
     const menu = h(
       'div',
       { class: 'hw-menu' },
@@ -304,8 +381,13 @@ export function createPanels(ctx: GameCtx): Panels {
       ...(away
         ? [
             button(ctx, line('shell.pause.retreat'), () => {
-              finish();
-              ctx.flow.retreat();
+              // A scene that still puts its own question in front of `flow.retreat` (the old
+              // `guardRetreat` seam replaces the method on the flow itself) asks instead of
+              // this panel, so the question is never asked twice.
+              if (Object.hasOwn(ctx.flow, 'retreat')) {
+                finish();
+                ctx.flow.retreat();
+              } else askWalkHome();
             }),
           ]
         : []),
@@ -330,6 +412,7 @@ export function createPanels(ctx: GameCtx): Panels {
         if (!closing) {
           closing = true;
           pauseScene = null;
+          if (asking?.open) asking.close();
           if (handle?.open) handle.close();
           for (const fn of pauseListeners) fn();
         }
@@ -341,6 +424,13 @@ export function createPanels(ctx: GameCtx): Panels {
 
   return {
     pause,
+    walkHome(question) {
+      questions.push(question);
+      return () => {
+        const i = questions.indexOf(question);
+        if (i >= 0) questions.splice(i, 1);
+      };
+    },
     settings,
     howToPlay,
     onPauseClosed(fn) {

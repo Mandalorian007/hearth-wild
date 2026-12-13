@@ -7,7 +7,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, openMap, panel, screen, shot, tap } from './helpers';
+import { action, boot, DEV_URL, openMap, panel, screen, shot, skipTutorial, tap } from './helpers';
 import {
   clearStage,
   fallInStage,
@@ -107,9 +107,13 @@ for (const size of SIZES) {
         await boot(page, DEV_URL);
         await textScale(page, scale);
         await expect(screen(page, 'title')).toBeVisible();
-        // The cover prints an edition at most: never a branch name or a commit hash.
+        // The cover prints a version and a short commit at most: never a branch name.
         const mark = screen(page, 'title').locator('.hw-release');
-        if ((await mark.count()) > 0) await expect(mark).toHaveText(/^Edition v\d+\.\d+(\.\d+)?$/);
+        if ((await mark.count()) > 0) {
+          await expect(mark).toHaveText(
+            /^Edition (v\d+\.\d+(\.\d+)?( · [0-9a-f]{7})?|[0-9a-f]{7})$/,
+          );
+        }
         await shotAndCheck(page, `title-${tag}`);
 
         await action(page, 'how-to-play').click();
@@ -273,3 +277,131 @@ for (const size of SIZES) {
     });
   }
 }
+
+/**
+ * The map on a phone held sideways (844×390): text stops shrinking there while the page goes
+ * on shrinking, so this is where the note and its buttons would hang out of the frame.
+ */
+type MapFit = { out: string[]; hint: string; keys: string[]; overlap: boolean };
+
+async function mapFit(page: Page): Promise<MapFit> {
+  return page.evaluate(() => {
+    const seen = (el: Element): boolean => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+    };
+    const root = document.querySelector('.hw-screen[data-screen="map"]') as HTMLElement;
+    const detail = root.querySelector('.hw-map-detail') as HTMLElement;
+    const d = detail.getBoundingClientRect();
+    const out: string[] = [];
+    for (const el of root.querySelectorAll<HTMLElement>('button, h1, h2, h3, p, .hw-chip')) {
+      if (!seen(el)) continue;
+      const r = el.getBoundingClientRect();
+      const text = (el.textContent ?? '').trim().slice(0, 30);
+      if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1)
+        out.push(`"${text}" is off the screen`);
+      if (detail.contains(el) && (r.bottom > d.bottom + 1 || r.right > d.right + 1))
+        out.push(`"${text}" hangs out of the note`);
+    }
+    const hint = root.querySelector('.hw-map-keys') as HTMLElement;
+    const title = (root.querySelector('.hw-map-title') as HTMLElement).getBoundingClientRect();
+    const h = hint.getBoundingClientRect();
+    return {
+      out,
+      // The words of the hint that is shown (its glyphs are counted apart, below).
+      hint: [...hint.querySelectorAll<HTMLElement>('span[data-for]')]
+        .filter(seen)
+        .flatMap((span) => [...span.childNodes])
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent ?? '')
+        .join(' ')
+        .trim(),
+      keys: [...root.querySelectorAll<HTMLElement>('.hw-key')]
+        .filter(seen)
+        .map((k) => k.dataset.for ?? ''),
+      overlap:
+        h.left < title.right &&
+        h.right > title.left &&
+        h.top < title.bottom &&
+        h.bottom > title.top,
+    };
+  });
+}
+
+test.describe('the map on a phone, 844×390', () => {
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  test('with keys: the hint names the keys, and the note and its buttons fit', async ({ page }) => {
+    await boot(page, DEV_URL);
+    await toFirstHearth(page);
+    await openMap(page);
+    await expect(action(page, 'embark-highDraught')).toBeFocused();
+    for (const stop of ['highDraught', 'shalefall', 'ringworks']) {
+      await action(page, `place-${stop}`).focus();
+      await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
+        'data-dest',
+        stop,
+      );
+      const fit = await mapFit(page);
+      expect(fit.out, stop).toEqual([]);
+      expect(fit.overlap, stop).toBe(false);
+      expect(fit.hint).toContain('Move along the road');
+      expect(fit.hint).not.toContain('Tap');
+      expect(fit.keys.length).toBeGreaterThan(0);
+      expect(fit.keys).not.toContain('touch');
+    }
+    await action(page, 'place-highDraught').focus();
+    await expect(action(page, 'close-map')).toBeInViewport({ ratio: 1 });
+    await shot(page, 'map-phone-keys');
+  });
+
+  test.describe('with a finger', () => {
+    test.use({ hasTouch: true, isMobile: true });
+
+    test('the hint says to tap and names no key, and everything fits', async ({ page }) => {
+      await boot(page, DEV_URL);
+      await action(page, 'new-story').tap();
+      await action(page, 'skip-story').tap();
+      await skipTutorial(page);
+      await openMap(page);
+      for (const stop of ['shalefall', 'highDraught']) {
+        await action(page, `place-${stop}`).tap();
+        await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
+          'data-dest',
+          stop,
+        );
+        await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
+        const fit = await mapFit(page);
+        expect(fit.out, stop).toEqual([]);
+        expect(fit.overlap, stop).toBe(false);
+        expect(fit.hint).toBe('Tap a stop on the road');
+        expect(fit.keys).toEqual([]);
+      }
+      await expect(action(page, 'embark-highDraught')).toBeInViewport({ ratio: 1 });
+      await expect(action(page, 'close-map')).toBeInViewport({ ratio: 1 });
+      await shot(page, 'map-phone-touch');
+    });
+  });
+});
+
+test.describe('the map before the first day is done (dev route)', () => {
+  test('every closed stop says why, in whole words', async ({ page }) => {
+    await boot(page, `${DEV_URL}?scene=map`);
+    const map = screen(page, 'map');
+    await expect(map).toBeVisible();
+    const state = map.locator('.hw-map-detail [data-role="state"]');
+    for (const stop of ['highDraught', 'greenwake', 'stormfield', 'ringworks']) {
+      await action(page, `place-${stop}`).focus();
+      await expect(map.locator('.hw-map-detail')).toHaveAttribute('data-dest', stop);
+      await expect(state).toHaveText(
+        'The road does not open yet. First finish your first day at the hearth.',
+      );
+      await expect(action(page, `place-${stop}`)).not.toHaveAttribute(
+        'aria-label',
+        /undefined|[{}]/,
+      );
+    }
+    await expect(map).not.toContainText('undefined');
+    await expect(action(page, 'embark-ringworks')).toBeDisabled();
+  });
+});

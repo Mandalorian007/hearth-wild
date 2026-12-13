@@ -50,6 +50,19 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-home-next h3 { color: var(--hw-ink); }
 .tc-overlay .hw-home-next p { font-weight: 600; }
+/*
+ * A small screen (a phone on its side): text stops shrinking at its smallest readable size, so
+ * the report is given the width of the screen, and when it is still taller than the screen it
+ * scrolls with its one button kept in view at the foot.
+ */
+@media (max-height: 560px), (max-width: 1000px) {
+  .tc-overlay .hw-homecoming-panel { width: 1460px; }
+  .tc-overlay .hw-home { gap: 10px; }
+  .tc-overlay .hw-home > .hw-row[data-end] {
+    position: sticky; bottom: -1px; z-index: 1; margin: 0 -8px -8px; padding: 10px 8px 8px;
+    background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
+  }
+}
 `;
 
 /** How many lines of the night's report fit on the page at the normal text size. */
@@ -119,6 +132,20 @@ function nextStep(ctx: GameCtx, r: HomecomingResult): { id: string; text: string
     const slot = r.next.id === 'journey.next.slot';
     const id = slot ? 'journey.next.nestThenSlot' : 'journey.next.nest';
     return { id, text: journeyLine(id, { ...r.next.params, keeper: r.keeper }) };
+  }
+  // A walk home (or a fall) from the meadow: the Warden stays broken and the keeper waits
+  // there. "The road leads to…" would not say why; name the keeper and the way back to it.
+  const dest = r.destination;
+  if (
+    (r.kind === 'retreat' || r.kind === 'fell') &&
+    r.next.id === 'journey.next.road' &&
+    dest !== 'ringworks'
+  ) {
+    const p = ctx.save.get().progress;
+    if (isCleared(p, dest) && !isFreed(p, dest)) {
+      const id = 'journey.next.keeperWaits';
+      return { id, text: journeyLine(id, { keeper: KEEPER_OF_REGION[dest], place: dest }) };
+    }
   }
   return {
     id: r.next.id,

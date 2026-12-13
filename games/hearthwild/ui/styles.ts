@@ -137,6 +137,17 @@ const CSS = /* css */ `
   border-radius: 6px 16px 14px 6px; padding: 12px 20px; margin: 0 0 8px;
 }
 .tc-overlay .hw-confirm { width: calc(760px + var(--hw-grow) * 700px); }
+/*
+ * A small screen (a phone on its side): text stops shrinking at its smallest readable size, so
+ * how to play and settings are taller than the screen and scroll. Close stays in view at the foot of the page.
+ */
+@media (max-height: 560px), (max-width: 1000px) {
+  .tc-overlay .hw-how:not([data-big]) > .hw-row[data-end],
+  .tc-overlay .hw-settings > .hw-row[data-split] {
+    position: sticky; bottom: -37px; z-index: 3; margin: 0 -8px -37px; padding: 10px 8px 37px;
+    background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
+  }
+}
 
 /* ── Toasts ────────────────────────────────────────────────────────────── */
 .tc-overlay .tc-toasts .tc-toast {

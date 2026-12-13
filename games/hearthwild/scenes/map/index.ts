@@ -33,29 +33,40 @@ import {
   type DestinationId,
   ELEMENT_OF_REGION,
   KEEPER_OF_REGION,
-  REGIONS,
-  type RegionId,
 } from '../../rules/types';
 import { button, chip, keyGlyph, mountScreen, type Screen } from '../../ui/kit';
-import { ROAD_POINTS as MAP_POINTS } from './road';
+import { lockedReason, ROAD_POINTS as MAP_POINTS } from './road';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
 
 const CSS = /* css */ `
-.tc-overlay .hw-map { color: var(--hw-text); }
+/*
+ * The note needs more room as its text grows against the page: at a larger text size, and on a
+ * small screen, where text stops shrinking at its smallest readable size while the page goes on
+ * shrinking. Both give the note width and height from the plate (--hw-map-grow).
+ */
+.tc-overlay .hw-map { color: var(--hw-text); --hw-map-grow: var(--hw-grow); }
+@media (max-height: 560px), (max-width: 1000px) {
+  .tc-overlay .hw-map { --hw-map-grow: max(var(--hw-grow), 0.6); }
+  /* The title fills the line over the narrower plate: the hint goes under it, by "You carry". */
+  .tc-overlay .hw-map .hw-map-keys { top: calc(826px - var(--hw-map-grow) * 168px); }
+}
 .tc-overlay .hw-map-title {
   position: absolute; left: 64px; top: 34px; margin: 0;
   font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 62px;
   line-height: 1.1; color: #f6e6bd; text-shadow: 0 3px 0 var(--hw-ink);
 }
 .tc-overlay .hw-map-keys {
-  position: absolute; right: calc(676px + var(--hw-grow) * 300px); top: 62px; margin: 0; display: flex; align-items: center; gap: 12px;
+  position: absolute; right: calc(676px + var(--hw-map-grow) * 300px); top: 62px; margin: 0;
   font-size: 22px; color: rgba(234, 220, 189, 0.8);
 }
+.tc-overlay .hw-map-keys > span { display: flex; align-items: center; gap: 12px; }
+.tc-overlay:not([data-input="touch"]) .hw-map-keys > [data-for="touch"],
+.tc-overlay[data-input="touch"] .hw-map-keys > [data-for="keys"] { display: none; }
 .tc-overlay .hw-map-keys .hw-key { min-width: 38px; height: 38px; font-size: 20px; box-shadow: 0 3px 0 var(--hw-ink); }
 .tc-overlay .hw-map-plate {
   position: absolute; left: 64px; top: 124px; overflow: hidden;
-  width: calc(1180px - var(--hw-grow) * 300px); height: calc(664px - var(--hw-grow) * 168px);
+  width: calc(1180px - var(--hw-map-grow) * 300px); height: calc(664px - var(--hw-map-grow) * 168px);
   border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
   box-shadow: 9px 11px 0 rgba(20, 16, 26, 0.5);
   background:
@@ -112,8 +123,8 @@ const CSS = /* css */ `
 }
 
 .tc-overlay .hw-map-carry {
-  position: absolute; left: 64px; top: calc(830px - var(--hw-grow) * 168px); box-sizing: border-box;
-  width: calc(1180px - var(--hw-grow) * 300px);
+  position: absolute; left: 64px; top: calc(830px - var(--hw-map-grow) * 168px); box-sizing: border-box;
+  width: calc(1180px - var(--hw-map-grow) * 300px);
   display: flex; flex-direction: column; gap: 12px;
 }
 .tc-overlay .hw-map-carry h3, .tc-overlay .hw-map-detail h3 {
@@ -128,8 +139,8 @@ const CSS = /* css */ `
 .tc-overlay .hw-map-carry p { margin: 0; font-size: 22px; line-height: 1.3; color: rgba(234, 220, 189, 0.86); }
 
 .tc-overlay .hw-map-detail {
-  position: absolute; left: calc(1290px - var(--hw-grow) * 300px); top: calc(124px - var(--hw-grow) * 180px);
-  width: calc(570px + var(--hw-grow) * 300px); height: calc(900px + var(--hw-grow) * 180px); box-sizing: border-box;
+  position: absolute; left: calc(1290px - var(--hw-map-grow) * 300px); top: calc(124px - var(--hw-map-grow) * 180px);
+  width: calc(570px + var(--hw-map-grow) * 300px); height: calc(900px + var(--hw-map-grow) * 180px); box-sizing: border-box;
   display: flex; flex-direction: column; gap: 14px;
   background: var(--hw-paper); color: var(--hw-ink);
   border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
@@ -200,6 +211,9 @@ function fallbackRoad(): SVGSVGElement {
   return svg;
 }
 
+/** How long after the map opens a touch tap is taken for the finger that opened it (ms). */
+const OPENING_TAP_MS = 400;
+
 class MapScene implements GameScene {
   readonly name = 'map';
   private ctx!: GameCtx;
@@ -217,6 +231,21 @@ class MapScene implements GameScene {
     this.progress = ctx.save.get().progress;
     const screen = mountScreen(ctx, 'map', { backdrop: true });
     this.screen = screen;
+    // The finger that pressed Use at the road sign is still coming up as the map opens, and its
+    // tap would land on whatever the map put under it ("Set out"). A touch tap in the map's
+    // first moment is that finger, not a choice: it is dropped.
+    const openedAt = performance.now();
+    screen.element.addEventListener(
+      'click',
+      (e) => {
+        const touch = (e as PointerEvent).pointerType === 'touch';
+        if (touch && performance.now() - openedAt < OPENING_TAP_MS) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      },
+      true,
+    );
 
     const plate = h('div', {
       class: 'hw-map-plate',
@@ -279,9 +308,15 @@ class MapScene implements GameScene {
       h(
         'p',
         { class: 'hw-map-keys', 'aria-hidden': 'true' },
-        keyGlyph(ctx, 'menuLeft'),
-        keyGlyph(ctx, 'menuRight'),
-        line('journey.map.keys'),
+        // With a finger there is no key to name: the hint says to tap (CSS on `data-input`).
+        h(
+          'span',
+          { 'data-for': 'keys' },
+          keyGlyph(ctx, 'menuLeft'),
+          keyGlyph(ctx, 'menuRight'),
+          line('journey.map.keys'),
+        ),
+        h('span', { 'data-for': 'touch' }, line('journey.map.touch')),
       ),
       this.carry(),
       this.detail,
@@ -342,7 +377,7 @@ class MapScene implements GameScene {
 
   private stateLine(dest: DestinationId, state: StopState): string {
     if (dest === 'ringworks') {
-      if (state === 'locked') return journeyLine('journey.map.state.lockedRingworks');
+      if (state === 'locked') return this.lockedLine(dest);
       if (state === 'lastPage') return journeyLine('journey.map.state.lastPage');
       if (state === 'ended') return journeyLine('journey.map.state.ended');
       return journeyLine('journey.map.state.next');
@@ -350,11 +385,13 @@ class MapScene implements GameScene {
     const keeper = KEEPER_OF_REGION[dest];
     if (state === 'freed') return journeyLine('journey.map.state.freed', { keeper });
     if (state === 'keeperWaits') return journeyLine('journey.map.state.keeperWaits', { keeper });
-    if (state === 'locked') {
-      const before = REGIONS[REGIONS.indexOf(dest) - 1] as RegionId;
-      return journeyLine('journey.map.state.locked', { place: before });
-    }
+    if (state === 'locked') return this.lockedLine(dest);
     return journeyLine('journey.map.state.next');
+  }
+
+  private lockedLine(dest: DestinationId): string {
+    const why = lockedReason(this.progress, dest);
+    return journeyLine(why.id, 'place' in why ? { place: why.place } : {});
   }
 
   private select(dest: DestinationId): void {
