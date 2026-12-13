@@ -370,6 +370,120 @@ const CSS = /* css */ `
   color: rgba(234, 220, 189, 0.75);
 }
 
+/* ── The frame (ui/frame.ts): tabs or a title, Close at the top right, body, foot ───────── */
+.tc-overlay .tc-panel.hw-frame { width: 1320px; max-width: 100%; padding: 24px 40px 26px; }
+.tc-overlay .tc-panel.hw-frame[data-tabs] { height: 900px; max-height: 100%; }
+/* The stack's heading names the sheet for a screen reader; the top row shows it. */
+.tc-overlay .tc-panel.hw-frame > .tc-panel-title {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap; margin: 0; padding: 0; border: 0;
+}
+.tc-overlay .hw-frame-head { flex: none; }
+.tc-overlay .hw-frame-top {
+  display: flex; align-items: flex-end; gap: 16px; padding-bottom: 8px; margin-bottom: 12px;
+  border-bottom: 3px dashed rgba(185, 151, 102, 0.85);
+}
+.tc-overlay .hw-frame-title {
+  flex: 1 1 auto; min-width: 0; font-family: var(--tc-font-display); font-style: italic;
+  font-weight: 500; font-size: 46px; line-height: 1.1;
+}
+.tc-overlay .hw-frame-tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 6px; }
+.tc-overlay .hw-frame-tab {
+  position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 8px 16px 10px; min-height: 60px; box-sizing: border-box; white-space: nowrap;
+  font-size: 26px; font-weight: 600; color: var(--hw-ink-soft);
+  border-bottom: 5px solid transparent; border-radius: 12px 12px 0 0; outline: none;
+}
+.tc-overlay .hw-frame-tab:hover { color: var(--hw-ink); background: rgba(185, 151, 102, 0.18); }
+/* The selected tab is the sheet's title: bigger, in the book's hand, underlined in gold. */
+.tc-overlay .hw-frame-tab[aria-selected="true"] {
+  font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 40px;
+  color: var(--hw-ink); border-bottom-color: var(--hw-lantern); cursor: default; background: none;
+}
+.tc-overlay .hw-frame-tab:focus-visible {
+  outline: 4px solid var(--hw-glow); outline-offset: 2px; background: var(--hw-parchment-hi);
+  box-shadow: 0 0 28px rgba(255, 217, 131, 0.55);
+}
+.tc-overlay .hw-frame-tab-pic { display: inline-flex; width: 40px; height: 40px; flex: none; }
+.tc-overlay .hw-frame-tab-pic > * { width: 100%; height: 100%; }
+.tc-overlay .hw-frame-dot {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  min-width: 30px; height: 30px; padding: 0 6px; box-sizing: border-box; border-radius: 999px;
+  font-family: var(--tc-font-body); font-style: normal; font-size: 20px; font-weight: 700; line-height: 1;
+  color: var(--hw-ink); background: var(--hw-lantern); border: 2px solid var(--hw-ink);
+  box-shadow: 0 0 14px rgba(255, 217, 131, 0.8);
+}
+.tc-overlay .hw-frame-dot:empty { min-width: 18px; width: 18px; height: 18px; padding: 0; }
+.tc-overlay .hw-frame-close {
+  flex: none; margin-left: auto; align-self: center; display: inline-flex; align-items: center; gap: 12px;
+  min-width: 60px; min-height: 60px; padding: 6px 12px; box-sizing: border-box; cursor: pointer;
+  color: var(--hw-ink); background: transparent; border: 3px solid transparent; border-radius: 16px;
+  font: inherit;
+}
+.tc-overlay .hw-frame-close:hover { background: rgba(185, 151, 102, 0.22); }
+.tc-overlay .hw-frame-close:focus-visible {
+  outline: 4px solid var(--hw-glow); outline-offset: 2px; background: var(--hw-parchment-hi);
+  box-shadow: 0 0 28px rgba(255, 217, 131, 0.55);
+}
+.tc-overlay .hw-frame-x { position: relative; width: 30px; height: 30px; flex: none; }
+.tc-overlay .hw-frame-x::before, .tc-overlay .hw-frame-x::after {
+  content: ''; position: absolute; left: -3px; right: -3px; top: 13px; height: 4px; border-radius: 2px;
+  background: currentColor; transform: rotate(45deg);
+}
+.tc-overlay .hw-frame-x::after { transform: rotate(-45deg); }
+.tc-overlay .hw-frame-strip { margin: 0 0 10px; }
+.tc-overlay .hw-frame-strip[hidden], .tc-overlay .hw-frame-tabs[hidden], .tc-overlay .hw-frame-title[hidden] { display: none; }
+.tc-overlay .hw-frame-page { display: flex; flex-direction: column; gap: 14px; padding-bottom: 8px; }
+.tc-overlay .hw-frame-foot {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  padding-top: 12px; margin-top: 6px; border-top: 3px dashed rgba(185, 151, 102, 0.55);
+}
+.tc-overlay .hw-frame-hints { display: flex; align-items: center; gap: 22px; font-size: 21px; color: var(--hw-ink-soft); }
+.tc-overlay .hw-frame-hint { display: inline-flex; align-items: center; gap: 8px; }
+.tc-overlay .hw-frame-hints .hw-key { min-width: 34px; height: 34px; font-size: 18px; padding: 0 8px; }
+.tc-overlay[data-device="gamepad"] .hw-frame-hint[data-for="keys"],
+.tc-overlay:not([data-device="gamepad"]) .hw-frame-hint[data-for="pad"] { display: none; }
+.tc-overlay .hw-frame-acts { display: flex; align-items: center; gap: 18px; margin-left: auto; }
+/* By touch nothing is pressed on a keyboard: no hints, and no foot without a button in it. */
+.tc-overlay[data-input="touch"] .hw-frame-hints { display: none; }
+.tc-overlay[data-input="touch"] .hw-frame-foot:not([data-buttons]) { display: none; }
+
+/* ── The upgrade row (ui/upgrade-row.ts) ───────────────────────────────── */
+.tc-overlay .hw-up {
+  display: flex; align-items: center; gap: 20px; padding: 14px 18px;
+  border: 3px solid rgba(42, 33, 48, 0.3); border-radius: var(--hw-wobble-soft);
+  background: rgba(240, 227, 196, 0.55);
+}
+/* Ready is yours to take: a warm edge. */
+.tc-overlay .hw-up[data-state="ready"] { border-color: var(--hw-ink); background: var(--hw-parchment-hi); box-shadow: 0 0 22px rgba(255, 217, 131, 0.5); }
+.tc-overlay .hw-up-pic { flex: none; width: 84px; height: 84px; display: flex; align-items: center; justify-content: center; }
+.tc-overlay .hw-up-pic > * { max-width: 100%; max-height: 100%; }
+.tc-overlay .hw-up-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.tc-overlay .hw-up-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 24px; flex-wrap: wrap; }
+.tc-overlay .hw-up-name { font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 32px; line-height: 1.15; }
+.tc-overlay .hw-up-gives { font-size: 26px; font-weight: 600; }
+.tc-overlay .hw-up-costs { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 24px; }
+.tc-overlay .hw-up-costs-word { color: var(--hw-ink-soft); }
+.tc-overlay .hw-up-cost {
+  display: inline-flex; align-items: center; gap: 8px; padding: 2px 12px; border-radius: 999px;
+  border: 2px solid rgba(42, 33, 48, 0.35); background: rgba(255, 255, 255, 0.25); font-weight: 600;
+}
+.tc-overlay .hw-up-cost-pic { display: inline-flex; width: 30px; height: 30px; }
+.tc-overlay .hw-up-cost-pic > * { width: 100%; height: 100%; }
+.tc-overlay .hw-up-cost-word { font-weight: 500; }
+.tc-overlay .hw-up-mark { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 3px solid rgba(42, 33, 48, 0.55); flex: none; }
+.tc-overlay .hw-up-cost[data-ok] { border-color: var(--hw-ink); background: rgba(255, 217, 131, 0.55); }
+.tc-overlay .hw-up-cost[data-ok] .hw-up-mark {
+  width: 12px; height: 20px; border-radius: 0; border: solid var(--hw-ink); border-width: 0 4px 4px 0;
+  transform: rotate(45deg) translate(-2px, -3px); margin: 0 5px 0 3px;
+}
+.tc-overlay .hw-up-line { margin: 0; font-size: 24px; line-height: 1.3; color: rgba(42, 33, 48, 0.82); }
+.tc-overlay .hw-panel .hw-up-line { margin: 0; }
+.tc-overlay .hw-up-bar { height: 16px; border: 2px solid var(--hw-ink); border-radius: 999px; overflow: hidden; background: rgba(42, 33, 48, 0.12); max-width: 520px; }
+.tc-overlay .hw-up-bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--hw-lantern), var(--hw-glow)); }
+.tc-overlay .hw-up-act { flex: none; display: flex; align-items: center; justify-content: flex-end; min-width: 190px; }
+.tc-overlay .hw-up-notyet { font-size: 24px; font-style: italic; color: var(--hw-ink-soft); padding: 0 10px; }
+
 /* ── Comfort ───────────────────────────────────────────────────────────── */
 .tc-overlay[data-reduced-motion] *, .tc-overlay[data-reduced-motion] *::before, .tc-overlay[data-reduced-motion] *::after {
   animation: none !important; transition: none !important;
@@ -396,6 +510,16 @@ const TOUCH_FLOOR = `
   .tc-overlay .tc-panel.hw-panel.tc-card input[type="range"] { min-height: 44px; }
   .tc-overlay .tc-panel.hw-panel.tc-card .tc-button { min-width: 44px; }
   .tc-overlay .tc-panel.hw-panel.tc-card .tc-field input[type="checkbox"] { width: 28px; height: 28px; }
+}
+
+/* The frame on a small screen: the sheet fills it, and tabs with a picture drop their words. */
+@media (max-width: 899px) {
+  .tc-overlay .tc-panel.hw-frame, .tc-overlay .tc-panel.hw-frame[data-tabs] { width: 100%; height: 100%; max-width: 100%; max-height: 100%; }
+  .tc-overlay .hw-frame-tab[data-pic]:not([aria-selected="true"]) .hw-frame-tab-word { display: none; }
+}
+.tc-overlay[data-input="touch"] .hw-frame-close, .tc-overlay[data-input="touch"] .hw-frame-tab { min-width: 44px; min-height: 44px; }
+@media (pointer: coarse) {
+  .tc-overlay .hw-frame-close, .tc-overlay .hw-frame-tab { min-width: 44px; min-height: 44px; }
 }
 `;
 

@@ -287,6 +287,10 @@ export interface PanelSpec {
    * tap. Strike, Sidestep, Eat, Esc and a click outside do nothing.
    */
   afterFight?: boolean;
+  /** Rows that stay above the scrolling body, under the title (the frame's tabs and Close). */
+  head?: Node;
+  /** A row that stays under the scrolling body (the frame's foot). */
+  foot?: HTMLElement;
 }
 
 /** The footer a panel pins: its last end or split row that holds a button. */
@@ -541,6 +545,13 @@ export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
       spec.onClose?.();
     },
   });
+  const frame = body.parentElement as HTMLElement;
+  if (spec.head) frame.before(spec.head);
+  if (spec.foot) {
+    // Marked like a pinned row of the body: the stick scrolls the body while the focus is here.
+    spec.foot.dataset.hwFoot = '';
+    frame.after(spec.foot);
+  }
   release = guardPanel(ctx, handle, body, guard, after);
   if (after) settlePanel(handle, spec.initialFocus);
   // A live status line ("Set down.", "Not enough wood.") is pinned under the body with the
