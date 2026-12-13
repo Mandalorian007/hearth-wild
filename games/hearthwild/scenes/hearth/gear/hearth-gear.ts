@@ -182,7 +182,8 @@ export class HearthGear {
   /** The opening's staff step: gather the wood, then bind it at the workbench. */
   staffGoal(): Goal {
     const state = this.host.state();
-    const short = STAFF_WOOD - state.stock.wood;
+    // Once started the wood is spent: the chip does not go back to asking for it.
+    const short = this.staffStarted() ? 0 : STAFF_WOOD - state.stock.wood;
     return short > 0
       ? { step: 'gatherForGear', gear: 'staff', level: 1, res: 'wood', short }
       : { step: 'makeGear', gear: 'staff', level: 1, at: 'storeShelf' };

@@ -151,6 +151,7 @@ interface HearthPeek {
   day: number;
   time: number;
   buildings: { kind: string; built: boolean }[];
+  pack: { berries: number; tonics: number };
   keepers: { id: string; pin: string | null }[];
   loadout: (string | null)[];
 }
@@ -164,6 +165,7 @@ async function peek(page: Page): Promise<HearthPeek> {
       day: s.day,
       time: s.time,
       buildings: s.buildings.map((b) => ({ kind: b.kind, built: b.built })),
+      pack: { ...s.pack },
       keepers: s.keepers.map((k) => ({ id: k.id, pin: k.pin })),
       loadout: [...s.loadout],
     };
@@ -293,7 +295,6 @@ async function watchPrompt(page: Page): Promise<void> {
 const promptsSeen = (page: Page): Promise<string[]> =>
   page.evaluate(() => (window as unknown as { __prompts: string[] }).__prompts);
 
-const packChip = (page: Page): Locator => hud(page).locator('.hw-hearth-pack [data-berries]');
 const lightPack = (page: Page): Locator => page.locator('.tc-panel.hw-confirm');
 
 /** Wait for a step; a keeper's word in the ledger may come first, so read it as a player would. */
@@ -337,19 +338,28 @@ async function setDown(page: Page): Promise<void> {
   }).toPass({ timeout: 60_000 });
 }
 
+/** At the marked site: Look, then "Help raise it". One press; the traveller works on alone. */
+async function helpRaise(page: Page): Promise<void> {
+  await expect(async () => {
+    await walk(page, 'goal', promptIs(page, 'site'), 12);
+    await tap(page, 'e');
+    await expect(action(page, 'help')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 40_000 });
+  await action(page, 'help').click();
+  await expect(hud(page)).toHaveAttribute('data-raising', /\d+/);
+}
+
 async function raiseNest(page: Page): Promise<void> {
   await tap(page, 'b');
   await action(page, 'plan-nest').click();
   // In the warm light, not merely somewhere it fits: a cold spot fits too, and asks first.
   await setDown(page);
-  await walk(page, 'goal', promptIs(page, 'site'));
-  await page.keyboard.down('e');
+  await helpRaise(page);
   await expect
     .poll(async () => (await peek(page)).buildings.some((b) => b.kind === 'nest' && b.built), {
       timeout: 40_000,
     })
     .toBe(true);
-  await page.keyboard.up('e');
 }
 
 test.describe('the hearth', () => {
@@ -443,30 +453,26 @@ test.describe('the hearth', () => {
     await expect(hud(page)).toHaveAttribute('data-step', 'raisePlan');
     expect((await peek(page)).buildings.some((b) => b.kind === 'nest' && !b.built)).toBe(true);
 
-    // Help raise it by hand.
-    await walk(page, 'goal', promptIs(page, 'site'));
-    await page.keyboard.down('e');
+    // Help raise it: Look at the site, one press, and no key is held.
+    await helpRaise(page);
     await expect
       .poll(async () => (await peek(page)).buildings.some((b) => b.kind === 'nest' && b.built), {
         timeout: 40_000,
       })
       .toBe(true);
-    await page.keyboard.up('e');
     await shot(page, 'hearth-day');
 
-    // The ledger: give Twigjack a job.
-    await tap(page, 'Tab');
-    await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
+    // The keepers are a page of the book: Twigjack's row is there.
+    await expect(async () => {
+      await tap(page, 'Escape');
+      await expect(panel(page, 'hw-menu-panel')).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
+    const book = panel(page, 'hw-menu-panel');
+    await book.locator('[role="tab"][data-tab="keepers"]').click();
+    await expect(book.locator('[data-key="keeper:twigjack"]')).toBeVisible();
     await shot(page, 'hearth-ledger');
-    await action(page, 'pin-twigjack-lumber').click();
-    expect((await peek(page)).keepers[0]?.pin).toBe('lumber');
-    // What it answers with is inside the panel; nothing sits over the panel's heading.
-    await expect(panel(page, 'hw-ledger-panel').locator('.hw-said')).toContainText('Twigjack');
-    await expect(page.locator('.tc-toast')).toHaveCount(0);
-    await action(page, 'pin-twigjack-auto').click();
-    expect((await peek(page)).keepers[0]?.pin ?? null).toBeNull();
     await action(page, 'close').click();
-    await expect(panel(page, 'hw-ledger-panel')).toHaveCount(0);
+    await expect(book).toHaveCount(0);
 
     // The hearthstone: what to carry, and rest.
     await walk(page, [0, 100], promptIs(page, 'hearthstone'));
@@ -528,9 +534,13 @@ test.describe('the hearth', () => {
   }) => {
     test.setTimeout(90_000);
     await laterDay(page);
-    await expect(packChip(page)).toHaveAttribute('data-berries', '0');
-    await expect(hud(page).locator('.hw-hearth-pack')).toContainText('heals you');
-    const berries = async () => Number(await packChip(page).getAttribute('data-berries'));
+    // What is picked is in the store at once: nothing is carried at home (D-055).
+    const berries = (): Promise<number> =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __hwHearth: HearthHook }).__hwHearth.state().stock.berries ?? 0,
+      );
+    expect(await berries()).toBe(0);
 
     // Beside a bush is close enough, and the prompt says the whole rule: hold.
     const bush = await nodeAt(page, 'berries');
@@ -547,8 +557,8 @@ test.describe('the hearth', () => {
     expect(await peakHold(page)).toBeGreaterThan(0.05);
     await expect(hud(page)).toHaveAttribute('data-hold', '0');
 
-    // Holding fills the ring, and no sooner than the one hold time the goods pop: into the
-    // pack, not the store. Letting go then leaves it at that one pick.
+    // Holding fills the ring, and no sooner than the one hold time the goods pop into the
+    // store. Letting go then leaves it at that one pick.
     const t0 = Date.now();
     await page.keyboard.down('e');
     await expect.poll(async () => Number(await data(page, 'hold'))).toBeGreaterThan(0);
@@ -557,31 +567,17 @@ test.describe('the hearth', () => {
     await page.keyboard.up('e');
     await page.waitForTimeout(900);
     expect(await berries()).toBeLessThan(4);
-    expect(
-      await page.evaluate(
-        () =>
-          (window as unknown as { __hwHearth: HearthHook }).__hwHearth.state().stock.berries ?? 0,
-      ),
-    ).toBe(0);
+    const one = await berries();
+    await expect(hud(page).locator('.hw-hearth-stock')).toContainText('Berries');
 
-    // Holding on keeps picking until the pack is full, then rests and says so.
+    // Holding on keeps picking.
     await page.keyboard.down('e');
-    await expect(packChip(page)).toHaveAttribute('data-berries', '4');
-    await page.waitForTimeout(1200);
+    await expect.poll(berries, { intervals: [30] }).toBeGreaterThan(one);
     await page.keyboard.up('e');
     await shot(page, 'hearth-gather');
-    const after = await page.evaluate(() => {
-      const s = (window as unknown as { __hwHearth: HearthHook }).__hwHearth.state();
-      return { pack: s.pack.berries, store: s.stock.berries ?? 0 };
-    });
-    expect(after).toEqual({ pack: 4, store: 0 });
-    if ((await data(page, 'prompt')) === 'node') {
-      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
-        /Pack full\. Hold.+to pick for the store/,
-      );
-    }
+    expect((await peek(page)).pack).toEqual({ berries: 0, tonics: 0 });
 
-    // Wood has no place in the pack: one long hold empties the log into the store.
+    // One long hold empties a log into the store.
     const log = await nodeAt(page, 'wood');
     const atLog = near(page, log[0], log[1], 140);
     await walk(
@@ -602,26 +598,31 @@ test.describe('the hearth', () => {
     await expect(hud(page).locator('.hw-hearth-stock')).toContainText('Wood');
   });
 
-  test('the road sign: a light pack is said once, the store tops it up', async ({ page }) => {
+  test('the road sign: little for the road is said once, and the sign packs from the store', async ({
+    page,
+  }) => {
     test.setTimeout(90_000);
     await laterDay(page);
-    await stockUp(page, 1, { berries: 0 });
+    // Two berries, and one of them is Twigjack's supper: one for the road.
+    await stockUp(page, 0, { berries: 2 });
 
-    // One berry and bushes about: the sign says so, and asks, and never blocks.
+    // Bushes about: the sign says so, and asks, and never blocks.
     await walk(page, [0, 1320], promptIs(page, 'sign'), 20);
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Only 1 berry in your pack');
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Only 1 berry for the road');
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('to look at the road sign');
     await tap(page, 'e');
     await expect(lightPack(page)).toContainText(
-      'Only 1 berry in your pack. They heal you out there.',
+      'Only 1 berry for the road. Berries heal you out there.',
     );
     await shot(page, 'hearth-light-pack');
     await lightPack(page).getByRole('button', { name: 'Pick more' }).click();
     await expect(lightPack(page)).toHaveCount(0);
     await expect(hud(page)).toBeVisible();
+    // Nothing was packed by asking.
+    expect((await peek(page)).pack).toEqual({ berries: 0, tonics: 0 });
 
-    // With berries in the store, one press at the sign fills the pack and opens the map.
-    await stockUp(page, 1, { berries: 6 });
-    await expect(hud(page)).toHaveAttribute('data-step', 'openPlans');
+    // With berries in the store, one press at the sign packs them and opens the map.
+    await stockUp(page, 0, { berries: 7 });
     await expect(async () => {
       await walk(page, [0, 1320], promptIs(page, 'sign'), 3);
       await tap(page, 'e');
@@ -651,25 +652,20 @@ test.describe('the hearth', () => {
     await expect(hud(page)).not.toHaveAttribute('data-step', 'stay');
     await stockUp(page, 0, { berries: 0 }, true);
 
-    // A pack with nothing in it and berries on the bush: pick for the pack.
-    await settle(page, 'pickForPack');
+    // Nothing in the store for the road and berries on the bush: pick some.
+    await settle(page, 'pickForRoad');
     await expect(hud(page).locator('.hw-objective')).toContainText('They heal you out there');
     expect(await point(page, 'goal')).not.toBeNull();
 
-    // Berries in the store: fill the pack there with one press.
+    // Berries in the store: the sign will pack them, and the chip moves on.
     await stockUp(page, 0, { berries: 8 });
-    await settle(page, 'fillPack');
-    await walk(page, 'goal', promptIs(page, 'store'), 20);
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('fill your pack');
-    await tap(page, 'e');
-    await expect(packChip(page)).toHaveAttribute('data-berries', '4');
 
     // The sawmill Twigjack could work is out of reach: the chip sends you for what it lacks.
     await settle(page, 'gatherFor');
     expect(await point(page, 'goal')).not.toBeNull();
 
     // With the goods in the store, it asks for the work building by name.
-    await stockUp(page, 4, { wood: 12, stone: 6 });
+    await stockUp(page, 0, { wood: 12, stone: 6 });
     await settle(page, 'buildWork');
     await expect(hud(page).locator('.hw-objective')).toContainText('sawmill');
     await expect(async () => {
@@ -713,14 +709,17 @@ test.describe('the hearth', () => {
       });
     await walk(page, siteAt, promptIs(page, 'site'), 20);
     const prompt = hud(page).locator('.hw-hearth-prompt');
-    await expect(prompt).toContainText('Hold');
+    await expect(prompt).toContainText('to look at');
     await expect(prompt).toContainText(
       /Twigjack is on it: about \d+ s left\. It finishes without you/,
     );
-    await page.keyboard.down('e');
-    await expect(prompt).toContainText(/About \d+ s left with your hands on it/);
+    // Its card says who is on it, and offers a hand.
+    await tap(page, 'e');
+    await expect(page.locator('.tc-panel [data-part="site"]')).toContainText('Twigjack');
+    await expect(action(page, 'help')).toBeVisible();
     await shot(page, 'hearth-help-raise');
-    await page.keyboard.up('e');
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
 
     // Or set out: the sign says the work carries on without you.
     await walk(page, [0, 1320], promptIs(page, 'sign'), 25);
@@ -742,7 +741,7 @@ test.describe('the hearth', () => {
 
     // Stand at the edge of the store's reach, as one who has just walked up to it.
     await walk(page, () => storeAt(page), promptIs(page, 'store'), 20);
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('fill your pack');
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('to look at the store');
     await watchPrompt(page);
 
     // Twigjack comes right past, nearer than the store is (dev build: set it there).
@@ -762,63 +761,55 @@ test.describe('the hearth', () => {
     });
     expect(await gap()).toBeLessThan(60);
 
-    // The press does the store's thing, and no card opens.
+    // The press looks at the store, not at the keeper.
     await tap(page, 'e');
-    await expect(packChip(page)).toHaveAttribute('data-berries', '4');
-    await expect(panel(page, 'hw-keeper-panel')).toHaveCount(0);
+    await expect(panel(page, 'hw-store-panel')).toBeVisible();
+    await expect(panel(page, 'hw-place-panel')).toHaveCount(0);
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
 
     // It was never offered, there or as it went back to its work: only the store was.
     const t0 = (await peek(page)).time;
     await expect
       .poll(async () => (await peek(page)).time - t0, { timeout: 20_000 })
       .toBeGreaterThan(3);
-    expect(await promptsSeen(page)).toEqual(['store']);
+    expect(await promptsSeen(page)).not.toContain('keeper');
 
     // Walk up to it and it is offered as before.
     await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 40);
   });
 
-  test('a keeper: a hold greets it, a tap opens its card, and it is never idle', async ({
+  test('a keeper: Look turns it to you and opens its card, and it is never idle', async ({
     page,
   }) => {
     test.setTimeout(90_000);
     await laterDay(page);
 
-    // Nothing built yet, and Twigjack is already out fetching: its row says so.
-    await expect(hud(page).locator('.hw-hearth-keeper').first()).toContainText(/Fetching|Foraging/);
+    // Nothing built yet: its row says what it is doing, never "Idle".
     await expect(hud(page).locator('.hw-hearth-keeper').first()).not.toContainText('Idle');
+    await expect(hud(page).locator('.hw-hearth-keeper').first()).toContainText(/\w+ \w+/);
 
-    // Beside it, the prompt offers the greeting. It wanders, so follow it.
-    await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 40);
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(/Hold.+to greet Twigjack/);
-
-    // A tap shows the ring start; it does not greet. It opens the card.
+    // Beside it the gold button says Look. It wanders, so follow it.
     const greeted = async () => Number((await data(page, 'greeted')) || 0);
-    // (It waits a moment for you, then goes back to work: walk up again if it has.)
-    await expect(async () => {
-      await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 12);
-      await watchHold(page);
-      await tap(page, 'e');
-      await expect(panel(page, 'hw-keeper-panel')).toBeVisible({ timeout: 1500 });
-    }).toPass({ timeout: 40_000 });
-    expect(await peakHold(page)).toBeGreaterThan(0);
-    expect(await greeted()).toBe(0);
-    await action(page, 'close').click();
-    await expect(panel(page, 'hw-keeper-panel')).toHaveCount(0);
-
-    // A hold greets it: once per hold, and it says so.
-    await expect(async () => {
-      await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 12);
-      await page.keyboard.down('e');
-      try {
-        await expect.poll(greeted, { timeout: 2500, intervals: [30] }).toBeGreaterThan(0);
-      } finally {
-        await page.keyboard.up('e');
-      }
-    }).toPass({ timeout: 60_000 });
-    await shot(page, 'hearth-greet');
-    await expect(hud(page)).toContainText('Twigjack');
+    const look = async () => {
+      await expect(async () => {
+        await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 12);
+        await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
+          /Press.+to look at Twigjack/,
+        );
+        await tap(page, 'e');
+        await expect(panel(page, 'hw-place-panel')).toBeVisible({ timeout: 1500 });
+      }).toPass({ timeout: 40_000 });
+    };
+    await look();
+    // Looking is the greeting: once per look, and nothing is held.
     expect(await greeted()).toBe(1);
+    await shot(page, 'hearth-greet');
+    await expect(panel(page, 'hw-place-panel')).toContainText('Twigjack');
+    await action(page, 'close').click();
+    await expect(panel(page, 'hw-place-panel')).toHaveCount(0);
+    await look();
+    expect(await greeted()).toBe(2);
   });
 
   test('Escape closes one panel at a time: gear, then the hearthstone, then it pauses', async ({
@@ -845,35 +836,27 @@ test.describe('the hearth', () => {
     await expect(panel(page, 'hw-pause-panel')).toBeVisible();
     await tap(page, 'Escape');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
-
-    // The ledger's plans go back to the ledger the same way; choosing a plan leaves both.
-    await tap(page, 'Tab');
-    await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
-    await action(page, 'open-plans').click();
-    await expect(panel(page, 'hw-plans-panel')).toBeVisible();
-    await action(page, 'close').click();
-    await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
-    await action(page, 'open-plans').click();
-    await action(page, 'plan-nest').click();
-    await expect(page.locator('.tc-panel')).toHaveCount(0);
   });
-  test("the store keeps the keepers' supper, and a hungry keeper eats from the pack", async ({
+  test("the store keeps the keepers' supper, and a hungry keeper eats from the store", async ({
     page,
   }) => {
     test.setTimeout(90_000);
     await laterDay(page);
     await stockUp(page, 0, { berries: 3 });
 
-    // The store says what supper takes, and a top-up leaves it there.
+    // The store says what supper takes; looking takes nothing.
     await walk(page, () => storeAt(page), promptIs(page, 'store'), 20);
     await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
       'Supper stays in the store: 1 berry',
     );
     await tap(page, 'e');
-    await expect(packChip(page)).toHaveAttribute('data-berries', '2');
-    expect(await page.evaluate(() => hook().state().stock.berries)).toBe(1);
+    await expect(panel(page, 'hw-store-panel')).toBeVisible();
+    await shot(page, 'hearth-store');
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    expect(await page.evaluate(() => hook().state().stock.berries)).toBe(3);
 
-    // Twigjack went hungry: berries in the pack are its supper, given at the store.
+    // Twigjack went hungry: it eats the moment the store holds its supper.
     await page.evaluate(() => {
       const h = hook();
       const s = h.state();
@@ -881,11 +864,7 @@ test.describe('the hearth', () => {
       s.keepers[0]!.fed = false;
       h.changed();
     });
-    await expect(hud(page)).toHaveAttribute('data-prompt', 'store-feed');
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('give Twigjack supper');
-    await shot(page, 'hearth-feed-from-pack');
-    await tap(page, 'e');
-    await expect(packChip(page)).toHaveAttribute('data-berries', '1');
+    await stockUp(page, 0, { berries: 2 });
     await expect.poll(() => page.evaluate(() => hook().state().keepers[0]!.fed)).toBe(true);
     await expect(page.locator('body')).toContainText('Twigjack ate its supper');
   });
@@ -945,9 +924,9 @@ test.describe('the hearth', () => {
   }) => {
     test.setTimeout(90_000);
     await laterDay(page);
-    await stockUp(page, 2, {}, true);
+    await stockUp(page, 0, { berries: 2 }, true);
     const fact = async (name: string): Promise<number> => Number(await data(page, name)) || 0;
-    const pack = (): Promise<number> => page.evaluate(() => hook().state().pack.berries);
+    const store = (): Promise<number> => page.evaluate(() => hook().state().stock.berries ?? 0);
     await expect(hud(page)).toHaveAttribute('data-fight', '');
     // The same slots as the road, in the bar.
     const bar = hud(page).locator('.hw-hearth-fight .hwx-bar');
@@ -978,10 +957,10 @@ test.describe('the hearth', () => {
       await expect.poll(() => fact('bites'), { timeout: 1500 }).toBeGreaterThan(bites);
     }).toPass({ timeout: 20_000 });
     await expect(hud(page)).toHaveAttribute('data-eating', '1');
-    // No fighting key opened a panel or took up a plan, and the berry is still in the pack.
+    // No fighting key opened a panel or took up a plan. The bite was a real one, from the store.
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await expect(hud(page)).toHaveAttribute('data-placing', '');
-    expect(await pack()).toBe(2);
+    await expect.poll(store).toBe(1);
 
     // With a plan in both hands the fighting keys say so and do nothing: no swing, no placing.
     await tap(page, 'b');

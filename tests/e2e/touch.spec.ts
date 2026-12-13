@@ -121,8 +121,8 @@ async function point(root: Locator, key: string): Promise<[number, number] | nul
 }
 
 /**
- * The opening's staff step by touch: gather the wood, then hold Use at the store's workbench
- * for a second (the bench works on alone; tests/e2e/gear.spec.ts has the whole of it).
+ * The opening's staff step by touch: gather the wood, then Look at the store's workbench and
+ * start the staff on its card (the bench works on alone).
  */
 async function bindFirstStaff(page: Page, fingers: Fingers): Promise<void> {
   const root = hearth(page);
@@ -151,9 +151,21 @@ async function bindFirstStaff(page: Page, fingers: Fingers): Promise<void> {
   }
   await expect(root).toHaveAttribute('data-step', 'makeGear');
   await walk(page, fingers, 'goal', async () => (await data(root, 'prompt')) === 'bench-start');
-  await fingers.pressOn(1, use);
+  // Look at the store: the staff's row is on its card, and one press starts it.
+  await expect(async () => {
+    await tapHand(page, fingers, 'interact');
+    await expect(page.locator('.tc-panel [data-place]')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await page
+    .locator('.tc-panel .hw-up[data-kind="gear"] .hw-up-start:not([disabled])')
+    .first()
+    .tap();
+  await expect(
+    page.locator('.tc-panel .hw-up[data-kind="gear"][data-state="making"]'),
+  ).toBeVisible();
+  await page.locator('.tc-panel [data-action="close"]').first().tap();
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
   await expect(root).toHaveAttribute('data-step', 'strikeHollow');
-  await fingers.lift(1);
 }
 
 /**

@@ -380,8 +380,8 @@ export const STORE: [number, number] = [450, 150];
 // ── The first visit ─────────────────────────────────────────────────────────────────────────
 
 /**
- * The opening's staff step by keys: gather the wood, then hold Use at the store's workbench for
- * a second. The bench works on alone; the staff is ready at the first homecoming.
+ * The opening's staff step by keys: gather the wood, then Look at the store's workbench and
+ * start the staff on its card. The bench works on alone; the staff is ready at the first homecoming.
  */
 export async function bindFirstStaff(
   page: Page,
@@ -410,9 +410,22 @@ export async function bindFirstStaff(
   await expect(hud).toHaveAttribute('data-step', 'makeGear');
   await walk(page, 'goal', promptIs(page, 'bench-start'));
   await beat('staff-bench');
-  await page.keyboard.down('e');
+  // Look at the store: the staff's row is on its card, and one press starts it.
+  await expect(async () => {
+    await tap(page, 'e');
+    await expect(page.locator('.tc-panel [data-place]')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await page
+    .locator('.tc-panel .hw-up[data-kind="gear"] .hw-up-start:not([disabled])')
+    .first()
+    .click();
+  // The row turns to "being made"; put the card away and the light draws the first Hollow.
+  await expect(
+    page.locator('.tc-panel .hw-up[data-kind="gear"][data-state="making"]'),
+  ).toBeVisible();
+  await tap(page, 'Escape');
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
   await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
-  await page.keyboard.up('e');
   await beat('staff-started');
 }
 
