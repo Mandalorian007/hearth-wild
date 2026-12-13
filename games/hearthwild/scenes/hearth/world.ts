@@ -1,0 +1,479 @@
+/**
+ * The hearth meadow as geometry (hearth-scene): where things stand, what the traveller can
+ * reach, what is in the way, and how the day reads in the sky. Pure TypeScript over the hearth
+ * rules and content, so it runs in Node and is unit tested; the scene draws what this says.
+ *
+ * World px, hearthstone at the origin, y down. The placement grid is `GRID` (content/hearth).
+ */
+import { TRAVELLER } from '../../content/blessings';
+import { BUILDING_DEFS } from '../../content/buildings';
+import { GRID, HEARTH } from '../../content/hearth';
+import { JOB_DEFS } from '../../content/keepers';
+import {
+  type BuildingState,
+  buildingOf,
+  dayFraction,
+  type HearthState,
+  type KeeperState,
+  underWork,
+  waitingTotal,
+  warmRadius,
+} from '../../rules/hearth';
+import {
+  type BuildingId,
+  JOBS_OF_KEEPER,
+  KEEPERS,
+  type KeeperId,
+  type ResourceId,
+} from '../../rules/types';
+
+export const CELL = GRID.cell;
+
+/** The meadow the grid covers. */
+export const MEADOW = {
+  x0: GRID.minX * CELL,
+  y0: GRID.minY * CELL,
+  x1: (GRID.maxX + 1) * CELL,
+  y1: (GRID.maxY + 1) * CELL,
+} as const;
+
+/** The road leaves the meadow to the south; the sign stands on it, off the grid. */
+export const SIGN = { x: 0, y: MEADOW.y1 + 120 } as const;
+
+/** Where the traveller may walk: the meadow and the stub of road down to the sign. */
+export const WALK = {
+  x0: MEADOW.x0 + 40,
+  y0: MEADOW.y0 + 70,
+  x1: MEADOW.x1 - 40,
+  y1: SIGN.y + 90,
+} as const;
+
+export const HERO_RADIUS = TRAVELLER.radius;
+const STONE_RADIUS = 66;
+const NODE_RADIUS = 34;
+const SIGN_RADIUS = 22;
+
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** A building's footprint in world px. */
+export function footprint(b: { kind: BuildingId; x: number; y: number }, out: Rect): Rect {
+  const def = BUILDING_DEFS[b.kind];
+  out.x0 = b.x * CELL;
+  out.y0 = b.y * CELL;
+  out.x1 = (b.x + def.w) * CELL;
+  out.y1 = (b.y + def.h) * CELL;
+  return out;
+}
+
+/** Middle of a wild node's cell. */
+export const nodeX = (n: { x: number }): number => (n.x + 0.5) * CELL;
+export const nodeY = (n: { y: number }): number => (n.y + 0.5) * CELL;
+
+/** Distance from a point to a box given by its centre and half sizes (0 inside). */
+export function boxDistance(
+  px: number,
+  py: number,
+  cx: number,
+  cy: number,
+  hw: number,
+  hh: number,
+): number {
+  const dx = Math.max(0, Math.abs(px - cx) - hw);
+  const dy = Math.max(0, Math.abs(py - cy) - hh);
+  return Math.hypot(dx, dy);
+}
+
+function pushFromCircle(p: Vec, cx: number, cy: number, r: number): void {
+  const dx = p.x - cx;
+  const dy = p.y - cy;
+  const d = Math.hypot(dx, dy);
+  if (d >= r) return;
+  if (d < 0.001) {
+    p.y = cy + r;
+    return;
+  }
+  p.x = cx + (dx / d) * r;
+  p.y = cy + (dy / d) * r;
+}
+
+function pushFromRect(p: Vec, x0: number, y0: number, x1: number, y1: number, r: number): void {
+  const nx = Math.max(x0, Math.min(x1, p.x));
+  const ny = Math.max(y0, Math.min(y1, p.y));
+  const dx = p.x - nx;
+  const dy = p.y - ny;
+  const d = Math.hypot(dx, dy);
+  if (d >= r) return;
+  if (d > 0.001) {
+    p.x = nx + (dx / d) * r;
+    p.y = ny + (dy / d) * r;
+    return;
+  }
+  // Inside: leave by the nearest side.
+  const l = p.x - x0;
+  const rt = x1 - p.x;
+  const t = p.y - y0;
+  const b = y1 - p.y;
+  const m = Math.min(l, rt, t, b);
+  if (m === l) p.x = x0 - r;
+  else if (m === rt) p.x = x1 + r;
+  else if (m === t) p.y = y0 - r;
+  else p.y = y1 + r;
+}
+
+/** How far a raised building's solid part sits inside its footprint. */
+const SOLID = { side: 26, top: 56, bottom: 34 } as const;
+
+/**
+ * Keep the traveller out of solid things and inside the meadow. Raised buildings, the
+ * hearthstone, wild nodes and the road sign are solid; plans and keepers are not. Moves `p`.
+ */
+export function resolveWalk(p: Vec, state: HearthState): Vec {
+  const r = HERO_RADIUS;
+  for (let pass = 0; pass < 2; pass++) {
+    pushFromCircle(p, 0, 0, STONE_RADIUS + r);
+    pushFromCircle(p, SIGN.x, SIGN.y, SIGN_RADIUS + r);
+    for (const n of state.nodes) pushFromCircle(p, nodeX(n), nodeY(n), NODE_RADIUS + r);
+    for (const b of state.buildings) {
+      if (!b.built) continue;
+      const def = BUILDING_DEFS[b.kind];
+      pushFromRect(
+        p,
+        b.x * CELL + SOLID.side,
+        b.y * CELL + SOLID.top,
+        (b.x + def.w) * CELL - SOLID.side,
+        (b.y + def.h) * CELL - SOLID.bottom,
+        r,
+      );
+    }
+  }
+  p.x = Math.max(WALK.x0, Math.min(WALK.x1, p.x));
+  p.y = Math.max(WALK.y0, Math.min(WALK.y1, p.y));
+  // The road is a narrow stub below the meadow.
+  if (p.y > MEADOW.y1 - 30) {
+    const half = 260;
+    p.x = Math.max(SIGN.x - half, Math.min(SIGN.x + half, p.x));
+  }
+  return p;
+}
+
+// ── Things the traveller can use ─────────────────────────────────────────────────────────
+
+export type SpotKind =
+  'hearthstone' | 'store' | 'node' | 'site' | 'haul' | 'bench' | 'keeper' | 'sign';
+
+/** Something within reach of E. `id` is a building uid, a node id or a keeper's index. */
+export interface Spot {
+  kind: SpotKind;
+  id: number;
+  /** Centre, and half sizes of its box (0 for a point). */
+  x: number;
+  y: number;
+  hw: number;
+  hh: number;
+  /** How close the traveller must stand, measured from the box. */
+  reach: number;
+}
+
+const newSpot = (): Spot => ({ kind: 'sign', id: -1, x: 0, y: 0, hw: 0, hh: 0, reach: 0 });
+
+const REACH = {
+  hearthstone: 190,
+  building: 95,
+  node: TRAVELLER.gather.reach + NODE_RADIUS,
+  keeper: 105,
+  sign: 130,
+} as const;
+
+/** Buildings whose bench makes gear (the forge panel opens there). */
+const BENCHES: readonly BuildingId[] = ['sawmill', 'forge', 'gardenBed', 'storeShelf'];
+
+function put(out: Spot[], n: number, kind: SpotKind, id: number, x: number, y: number): Spot {
+  let s = out[n];
+  if (!s) {
+    s = newSpot();
+    out[n] = s;
+  }
+  s.kind = kind;
+  s.id = id;
+  s.x = x;
+  s.y = y;
+  s.hw = 0;
+  s.hh = 0;
+  s.reach = 0;
+  return s;
+}
+
+/**
+ * Fill `out` with everything usable right now and return how many. Reuses the objects in
+ * `out`. `keeperPos` is where each keeper is drawn, in `state.keepers` order.
+ */
+export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out: Spot[]): number {
+  let n = 0;
+  put(out, n++, 'hearthstone', -1, 0, 0).reach = REACH.hearthstone;
+  put(out, n++, 'sign', -1, SIGN.x, SIGN.y).reach = REACH.sign;
+  for (const node of state.nodes) {
+    put(out, n++, 'node', node.id, nodeX(node), nodeY(node)).reach = REACH.node;
+  }
+  for (const b of state.buildings) {
+    const kind = spotKindOf(b);
+    if (!kind) continue;
+    const def = BUILDING_DEFS[b.kind];
+    const s = put(out, n++, kind, b.uid, (b.x + def.w / 2) * CELL, (b.y + def.h / 2) * CELL);
+    s.hw = (def.w * CELL) / 2 - SOLID.side;
+    s.hh = (def.h * CELL) / 2 - SOLID.bottom;
+    s.reach = REACH.building;
+  }
+  for (let i = 0; i < state.keepers.length; i++) {
+    const p = keeperPos[i];
+    if (!p) continue;
+    put(out, n++, 'keeper', i, p.x, p.y).reach = REACH.keeper;
+  }
+  return n;
+}
+
+/** What E does at a building, or null when there is nothing to do there. */
+export function spotKindOf(b: BuildingState): SpotKind | null {
+  if (underWork(b) && !b.built) return 'site';
+  if (!b.built) return null;
+  if (b.kind === 'storeShelf') return 'store';
+  if (waitingTotal(b) > 0) return 'haul';
+  if (underWork(b)) return 'site';
+  if (BENCHES.includes(b.kind)) return 'bench';
+  return null;
+}
+
+export function spotDistance(s: Spot, x: number, y: number): number {
+  return boxDistance(x, y, s.x, s.y, s.hw, s.hh);
+}
+
+/** The nearest spot within its reach, or null. */
+export function nearestSpot(spots: readonly Spot[], n: number, x: number, y: number): Spot | null {
+  let best: Spot | null = null;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < n; i++) {
+    const s = spots[i]!;
+    const d = spotDistance(s, x, y);
+    if (d > s.reach) continue;
+    // A keeper standing at a building should not hide the building: prefer the smaller box.
+    const score = d + (s.kind === 'keeper' ? 30 : 0);
+    if (score < bestD) {
+      bestD = score;
+      best = s;
+    }
+  }
+  return best;
+}
+
+// ── Plans ────────────────────────────────────────────────────────────────────────────────
+
+/** The top-left cell of a plan held a step in front of the traveller. */
+export function ghostCell(
+  heroX: number,
+  heroY: number,
+  faceX: number,
+  faceY: number,
+  kind: BuildingId,
+  out: Vec,
+): Vec {
+  const def = BUILDING_DEFS[kind];
+  const ahead = 0.5 * CELL + 70;
+  const cx = heroX + faceX * (ahead + (def.w * CELL) / 2 - CELL / 2);
+  const cy = heroY + faceY * (ahead + (def.h * CELL) / 2 - CELL / 2);
+  out.x = Math.round(cx / CELL - def.w / 2);
+  out.y = Math.round(cy / CELL - def.h / 2);
+  return out;
+}
+
+/** The keepers whose work happens at this kind of building. */
+export function workersOf(kind: BuildingId): KeeperId[] {
+  const out: KeeperId[] = [];
+  for (const k of KEEPERS) {
+    if (JOBS_OF_KEEPER[k].some((job) => JOB_DEFS[job].site === kind)) out.push(k);
+  }
+  return out;
+}
+
+// ── Keepers ──────────────────────────────────────────────────────────────────────────────
+
+/** Where a keeper stands for what it is doing (world px). Writes into `out`. */
+export function keeperSpot(state: HearthState, k: KeeperState, index: number, out: Vec): Vec {
+  const t = k.target;
+  if (t.place === 'wild') {
+    const n = state.nodes.find((node) => node.id === t.uid);
+    if (n) {
+      out.x = nodeX(n) + 58;
+      out.y = nodeY(n) + 34;
+      return out;
+    }
+  } else if (t.place !== 'hearth') {
+    const b = buildingOf(state, t.uid);
+    if (b) {
+      const def = BUILDING_DEFS[b.kind];
+      const lane = (index % 3) - 1;
+      out.x = (b.x + def.w / 2) * CELL + lane * 52;
+      out.y = (b.y + def.h) * CELL + (t.place === 'nest' ? -18 : 12 + Math.abs(lane) * 10);
+      return out;
+    }
+  }
+  const a = 0.7 + index * 1.05;
+  out.x = Math.cos(a) * 190;
+  out.y = Math.sin(a) * 110 + 70;
+  return out;
+}
+
+/** The keeper sprite pose for what it is doing once it has arrived. */
+export function keeperPose(k: KeeperState): 'idle' | 'work' | 'eat' | 'sleep' {
+  switch (k.activity) {
+    case 'work':
+    case 'raise':
+    case 'craft':
+      return k.haul ? 'idle' : 'work';
+    case 'supper':
+      return 'eat';
+    case 'sleep':
+      return 'sleep';
+    default:
+      return 'idle';
+  }
+}
+
+// ── The day ──────────────────────────────────────────────────────────────────────────────
+
+export type SkyId = 'day' | 'gold' | 'dusk' | 'night';
+
+export interface Sky {
+  from: SkyId;
+  to: SkyId;
+  /** 0..1 from `from` to `to`. */
+  u: number;
+  /** 0 = full day, 1 = full night: how much the lamps and windows matter. */
+  dark: number;
+}
+
+const ramp = (f: number, a: number, b: number): number =>
+  Math.max(0, Math.min(1, (f - a) / (b - a)));
+
+/** The sky for a fraction of the day: dawn, day, a long golden hour, dusk, night. */
+export function skyAt(f: number, out: Sky): Sky {
+  const dusk = HEARTH.duskAt;
+  const night = HEARTH.nightAt;
+  const goldFrom = dusk * 0.7;
+  if (f < 0.05) {
+    out.from = 'night';
+    out.to = 'day';
+    out.u = ramp(f, 0, 0.05);
+    out.dark = 1 - out.u;
+  } else if (f < goldFrom) {
+    out.from = 'day';
+    out.to = 'day';
+    out.u = 0;
+    out.dark = 0;
+  } else if (f < dusk) {
+    out.from = 'day';
+    out.to = 'gold';
+    out.u = ramp(f, goldFrom, dusk);
+    out.dark = out.u * 0.25;
+  } else if (f < night) {
+    out.from = 'gold';
+    out.to = 'dusk';
+    out.u = ramp(f, dusk, night);
+    out.dark = 0.25 + out.u * 0.4;
+  } else {
+    const end = night + (1 - night) * 0.25;
+    out.from = 'dusk';
+    out.to = 'night';
+    out.u = ramp(f, night, end);
+    out.dark = 0.65 + out.u * 0.35;
+  }
+  return out;
+}
+
+export type ClockPhase = 'dawn' | 'day' | 'dusk' | 'night';
+
+/** The word on the clock. Dawn is the first sliver of the day. */
+export function clockPhase(f: number): ClockPhase {
+  if (f < 0.05) return 'dawn';
+  if (f < HEARTH.duskAt) return 'day';
+  if (f < HEARTH.nightAt) return 'dusk';
+  return 'night';
+}
+
+/** Whether tonight's Hollow is at the edge right now. */
+export function hollowShowing(state: HearthState): boolean {
+  if (!state.hollow) return false;
+  const f = dayFraction(state);
+  return f >= HEARTH.hollowAt && f < HEARTH.hollowGoneAt;
+}
+
+/** Where tonight's Hollow stands: by the building it went for, or at the edge of the light. */
+export function hollowSpot(state: HearthState, out: Vec): Vec {
+  const b =
+    state.hollow && state.hollow.target >= 0 ? buildingOf(state, state.hollow.target) : null;
+  if (b) {
+    const def = BUILDING_DEFS[b.kind];
+    out.x = (b.x + def.w) * CELL + 60;
+    out.y = (b.y + def.h) * CELL + 30;
+    return out;
+  }
+  const a = 2.2 + state.day * 1.9;
+  const r = warmRadius(state) + 130;
+  out.x = Math.max(WALK.x0, Math.min(WALK.x1, Math.cos(a) * r));
+  out.y = Math.max(WALK.y0, Math.min(MEADOW.y1 - 40, Math.sin(a) * r * 0.8));
+  return out;
+}
+
+/** How the keepers are faring, for the ledger's summary. */
+export function comfortOf(state: HearthState): 'good' | 'fair' | 'poor' {
+  const n = state.keepers.length;
+  if (n === 0) return 'good';
+  let well = 0;
+  for (const k of state.keepers) if (k.fed && k.rested) well++;
+  return well === n ? 'good' : well * 2 >= n ? 'fair' : 'poor';
+}
+
+/** The nearest wild node of a resource that still has something on it, or null. */
+export function nearestNode(
+  state: HearthState,
+  res: ResourceId,
+  x: number,
+  y: number,
+): { id: number; x: number; y: number } | null {
+  let best: { id: number; x: number; y: number } | null = null;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (const n of state.nodes) {
+    if (n.res !== res || n.amount < 1) continue;
+    const d = Math.hypot(nodeX(n) - x, nodeY(n) - y);
+    if (d < bestD) {
+      bestD = d;
+      best = { id: n.id, x: nodeX(n), y: nodeY(n) };
+    }
+  }
+  return best;
+}
+
+/** Whether a saved value looks like a hearth this build can run. */
+export function isHearthState(v: unknown): v is HearthState {
+  if (typeof v !== 'object' || v === null) return false;
+  const s = v as Partial<HearthState>;
+  return (
+    s.version === 1 &&
+    Array.isArray(s.keepers) &&
+    Array.isArray(s.buildings) &&
+    Array.isArray(s.nodes) &&
+    Array.isArray(s.loadout) &&
+    Array.isArray(s.events) &&
+    typeof s.time === 'number' &&
+    typeof s.stock === 'object' &&
+    s.stock !== null
+  );
+}
