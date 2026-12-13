@@ -1,5 +1,14 @@
 /** 3. Water. Board walks over deep water, marsh lamps against the murk, the lock's wave; the Wick. */
-import { box, enc, REGION_NODES, type StageDef, stage, swell, wardenStage } from './kit';
+import {
+  box,
+  enc,
+  REGION_NODES,
+  type StageDef,
+  stage,
+  swell,
+  WARDEN_GROUND,
+  wardenStage,
+} from './kit';
 
 export const LOW_FENS: readonly StageDef[] = [
   // 1. The lamp walk: islets joined by board walks. The first is clear and its lamp burns; past
@@ -123,9 +132,9 @@ export const LOW_FENS: readonly StageDef[] = [
     loot: REGION_NODES.lowFens,
     maxAttackers: 3,
     puddles: [
-      { x: 1500, y: 450, r: 150 },
-      { x: 1550, y: 1180, r: 150 },
-      { x: 2200, y: 800, r: 130 },
+      { x: WARDEN_GROUND.warden.x - 300, y: 450, r: 150 },
+      { x: WARDEN_GROUND.warden.x - 250, y: 1180, r: 150 },
+      { x: WARDEN_GROUND.warden.x + 400, y: 800, r: 130 },
     ],
   }),
 ];

@@ -54,6 +54,13 @@ const LIP: Record<string, readonly [string, string]> = {
   other: ['#4a4658', '#6b6672'],
 };
 const LEAF: readonly [string, string] = ['#35493a', '#7f9a60'];
+/** A hall door of the Ringworks: iron leaves, banded, that slide apart into the wall. */
+export const DOOR: readonly [string, string] = ['#3d3744', '#655d68'];
+const DOOR_BAND = '#1d1a22';
+/** The kiln's banking plate: iron set in the floor. */
+export const PLATE = '#4d4652';
+/** Seconds a thing takes to settle once it has gone quiet for good. */
+const SETTLE = 0.9;
 
 type Side = 0 | 1 | 2 | 3; // top, bottom, left, right of the wall
 interface Edge {
@@ -92,6 +99,45 @@ export const PULSE_DRAW: Record<PulseKind, PulseDraw> = {
 
 const fract = (v: number): number => v - Math.floor(v);
 
+/**
+ * Skins that still stand on the ground once they are quiet for good: their own draw shows them
+ * at rest (`st.stopped`), with no frost. Rods are drawn earthed by `drawStorm`; wind and water
+ * leave nothing behind.
+ */
+export const QUIET_DRAWN: Record<PulseKind, boolean> = {
+  wind: false,
+  wave: false,
+  stone: true,
+  vent: true,
+  kiln: true,
+  bolt: false,
+};
+
+/**
+ * A harm going quiet for good, `u` 0..1: its last breath lifts off as pale smoke and a warm ring
+ * closes on it. Cream and gold only: the frost is gone, and this is what says so.
+ */
+function settle(stage: Stage, def: PulseDef, u: number): void {
+  const sh = def.shape;
+  const band = sh.kind === 'band';
+  const cx = band ? sh.x + (sh.dx * sh.len) / 2 : sh.x;
+  const cy = band ? sh.y + (sh.dy * sh.len) / 2 : sh.y;
+  const r = Math.min(170, band ? sh.len / 2 : sh.r) * (1 - 0.45 * u);
+  stage.fx.ring(cx, cy, r, r * 0.6, GOLD, 5 * (1 - u) + 1, 0.7 * (1 - u));
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.7 + 0.4;
+    stage.fx.dab(
+      cx + Math.cos(a) * r * 0.45,
+      cy + Math.sin(a) * r * 0.25 - 30 - u * 70,
+      34 + 30 * u,
+      24 + 20 * u,
+      CREAM,
+      0.28 * (1 - u),
+      1,
+    );
+  }
+}
+
 export class TraversalDraw {
   private readonly edges: Edge[] = [];
   private readonly legs: Leg[] = [];
@@ -102,6 +148,12 @@ export class TraversalDraw {
   /** 0 in the open … 1 in the biting dark: the lantern draws in as it goes up. */
   private dark = 0;
   private last = 0;
+  /** When each pulse was first seen quiet for good (stage draw time; -1 while it still beats). */
+  private readonly quietAt: Float32Array;
+  /** The Ringworks halls: doors, not hedges. */
+  private readonly works: boolean;
+  /** For each stone, the pulse it stops (-1: none). */
+  private readonly stops: Int16Array;
   /** Any of this on the stage at all? (A plain field skips the lot.) */
   readonly shaped: boolean;
 
@@ -112,6 +164,14 @@ export class TraversalDraw {
     this.kind = kind;
     this.fill = FILL[kind]!;
     this.lip = LIP[kind]!;
+    this.works = def.edge === 'works';
+    this.quietAt = new Float32Array(def.pulses?.length ?? 0).fill(-1);
+    const stones = def.stones ?? [];
+    this.stops = new Int16Array(stones.length).fill(-1);
+    for (let i = 0; i < stones.length; i++) {
+      const id = stones[i]!.pulse;
+      if (id) this.stops[i] = (def.pulses ?? []).findIndex((p) => p.id === id);
+    }
     this.shaped = Boolean(
       def.walls?.length ||
         def.route?.length ||
@@ -220,7 +280,8 @@ export class TraversalDraw {
       if (w.gate >= 0) continue;
       if (w.x + w.w < vx0 || w.x > vx1 || w.y + w.h < vy0 || w.y > vy1) continue;
       g.rect(w.x + w.w / 2, w.y + w.h / 2, w.w + 2, w.h + 2, fill, 1, 1);
-      if (!calm && this.kind !== 'hedge') this.drift(stage, w, i, time);
+      // Air below a ledge and deep water move; rock, brick and a hall's wall do not.
+      if (!calm && (this.kind === 'drop' || this.kind === 'water')) this.drift(stage, w, i, time);
     }
     // Past the stage's own bounds it is the same: no field goes on beyond a cliff or a hedge.
     if (def.edge) {
@@ -245,12 +306,25 @@ export class TraversalDraw {
       for (let i = 0; i < pulses.length; i++) {
         const p = pulses[i]!;
         const st = s.pulses[i]!;
-        if (st.stopped) continue;
         const sh = p.shape;
         const reach = sh.kind === 'band' ? sh.len + sh.half : sh.r;
-        if (sh.x + reach < vx0 || sh.x - reach > vx1 || sh.y + reach < vy0 || sh.y - reach > vy1)
+        const seen = !(
+          sh.x + reach < vx0 ||
+          sh.x - reach > vx1 ||
+          sh.y + reach < vy0 ||
+          sh.y - reach > vy1
+        );
+        if (st.stopped) {
+          // Quiet for good (banked, earthed, or the glade freed): the thing stays where it
+          // stands with no frost on it, and for a moment it is seen to settle.
+          if (this.quietAt[i]! < 0) this.quietAt[i] = time;
+          if (!seen || !QUIET_DRAWN[p.kind]) continue;
+          PULSE_DRAW[p.kind](stage, p, st, time, calm);
+          const age = time - this.quietAt[i]!;
+          if (!calm && age < SETTLE) settle(stage, p, age / SETTLE);
           continue;
-        PULSE_DRAW[p.kind](stage, p, st, time, calm);
+        }
+        if (seen) PULSE_DRAW[p.kind](stage, p, st, time, calm);
       }
     }
 
@@ -367,7 +441,35 @@ export class TraversalDraw {
     const shut = 1 - st.open;
     const g = stage.ground;
     const tall = w.h >= w.w;
-    if (shut > 0) {
+    if (shut > 0 && this.works) {
+      // A hall door: two iron leaves that slide apart into the wall as it opens.
+      const half = (tall ? w.h : w.w) / 2;
+      const part = half * shut;
+      const thick = tall ? w.w : w.h;
+      const rot = tall ? Math.PI / 2 : 0;
+      for (let side = -1; side <= 1; side += 2) {
+        const mid = side * (half - part / 2);
+        const lx = tall ? cx : cx + mid;
+        const ly = tall ? cy + mid : cy;
+        g.rect(lx, ly, part, thick + 2, DOOR_BAND, 1, 1, 2, rot);
+        g.rect(lx, ly, Math.max(0, part - 6), thick - 12, DOOR[k]!, 1, 2, 3, rot);
+        // Iron bands across each leaf, a rivet at each end of a band.
+        const n = Math.max(1, Math.round(part / 70));
+        for (let j = 0; j < n; j++) {
+          const d = mid + ((j + 0.5) / n - 0.5) * part;
+          const bx = tall ? cx : cx + d;
+          const by = tall ? cy + d : cy;
+          g.rect(bx, by, 9, thick - 12, DOOR_BAND, 0.85, 1, 2, rot);
+          for (let e = -1; e <= 1; e += 2) {
+            const off = e * (thick / 2 - 18);
+            g.dab(tall ? cx + off : bx, tall ? by : cy + off, 7, 7, CREAM, 0.4);
+          }
+        }
+        // The edge where the two leaves meet.
+        const lead = side * (half - part);
+        g.rect(tall ? cx : cx + lead, tall ? cy + lead : cy, 5, thick - 4, CREAM, 0.3, 1, 2, rot);
+      }
+    } else if (shut > 0) {
       // The hedge has grown across: it draws back from the middle as the gate opens.
       const half = (tall ? w.h : w.w) / 2;
       const part = half * shut;
@@ -430,12 +532,18 @@ export class TraversalDraw {
     so.pose = st.lit ? 'idle' : 'unlit';
     so.sortY = def.y;
     const g = stage.ground;
-    g.dab(def.x, def.y, 46, 20, INK, 0.3, 0.4);
-    stage.sprite('lamp', def.x, def.y, so);
+    const plate = def.skin === 'kilnPlate';
+    // A kiln that banked itself when the glade was freed has nothing left to throw.
+    const spent = plate && !st.lit && (s.pulses[this.stops[i]!]?.stopped ?? false);
+    if (plate) this.plate(stage, def.x, def.y, st.lit || spent);
+    else {
+      g.dab(def.x, def.y, 46, 20, INK, 0.3, 0.4);
+      stage.sprite('lamp', def.x, def.y, so);
+    }
     if (st.lit) {
       const r = TRAVERSAL.stone.light;
-      stage.light(def.x, def.y - 90, r * 1.9, 'warm', 0.95);
-      stage.fx.dab(def.x, def.y - 172, 26, 26, GOLD, 0.5, 1, 1);
+      stage.light(def.x, def.y - (plate ? 10 : 90), r * 1.9, 'warm', plate ? 0.6 : 0.95);
+      if (!plate) stage.fx.dab(def.x, def.y - 172, 26, 26, GOLD, 0.5, 1, 1);
       // Where the cold cannot come: drawn only where there is cold to keep out.
       if (s.stage.murk) g.ring(def.x, def.y, r, r, GOLD, 5, 16, 20, time * 8, 0.5);
       const age = st.litAt > 0 ? s.time - st.litAt : 9;
@@ -445,6 +553,7 @@ export class TraversalDraw {
       }
       return;
     }
+    if (spent) return;
     // Unlit: a small gold ring says "this is yours to light", and it fills while Use is held.
     const t = s.traveller;
     const held = t.holdNode === STONE_HOLD + i && t.holdProgress > 0;
@@ -454,6 +563,32 @@ export class TraversalDraw {
       g.ring(def.x, def.y + 8, 62, 27, GOLD, 5, 12, 12, time * 14, 0.8);
     }
     stage.light(def.x, def.y - 40, 130, 'warm', 0.3);
+  }
+
+  /**
+   * The kiln's banking plate: iron set in the floor, with a damper lever. The lever stands up
+   * with a gold grip while the kiln breathes (yours to throw); banked, it lies flat and the
+   * slot it shut glows gold.
+   */
+  private plate(stage: Stage, x: number, y: number, banked: boolean): void {
+    const g = stage.ground;
+    g.dab(x, y + 12, 70, 28, INK, 0.3, 0.4);
+    g.rect(x, y + 6, 96, 46, INK, 0.92, 2, 10);
+    g.rect(x, y + 6, 86, 36, PLATE, 1, 2, 7);
+    for (let i = 0; i < 4; i++)
+      g.dab(x + (i % 2 ? 34 : -34), y + 6 + (i < 2 ? -11 : 11), 7, 6, INK, 0.7);
+    g.rect(x, y + 6, 50, 8, INK, 0.9, 1, 3);
+    if (banked) {
+      g.rect(x, y + 6, 44, 4, GOLD, 0.9, 1, 2);
+      g.rect(x + 20, y, 46, 9, INK, 1, 1, 4, 0.3);
+      g.dab(x + 42, y + 7, 16, 13, INK, 1);
+      g.dab(x + 42, y + 7, 11, 9, GOLD, 1);
+      return;
+    }
+    g.rect(x, y - 20, 10, 56, INK, 1, 1, 4);
+    g.rect(x, y - 20, 4, 50, WOOD, 1, 1, 2);
+    g.dab(x, y - 48, 22, 20, INK, 1);
+    g.dab(x, y - 48, 15, 13, GOLD, 1);
   }
 
   private prop(

@@ -2016,16 +2016,37 @@ test.describe("touch, round 8: the road's seams", () => {
       await page.waitForTimeout(900);
     }
     await expect(use).toHaveAttribute('data-live', '');
+    // A place low in the first bed: the straight line to it leaves the lane through its hedge
+    // wall, and the road knows a way round. The traveller takes it and arrives.
+    const place = { x: 760, y: 700 };
+    // Every frame from the lamp lighting on, the road's answer for that place is written down:
+    // the hedge takes a moment to draw back, and in that moment the answer is never "no way".
+    await root.evaluate(
+      (el, [x, y]) => {
+        const seen: number[] = [];
+        (window as unknown as { hwWays: number[] }).hwWays = seen;
+        const host = el as HTMLElement & {
+          hwWayTo: (x: number, y: number, out: { x: number; y: number }) => number;
+        };
+        const out = { x: 0, y: 0 };
+        const tick = (): void => {
+          if (host.dataset.stones === '1/2') seen.push(host.hwWayTo(x, y, out));
+          if (seen.length < 90) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      },
+      [place.x, place.y] as const,
+    );
     await fingers.pressOn(9, use);
     await expect(root).toHaveAttribute('data-stones', '1/2', { timeout: 8000 });
     await fingers.lift(9);
     await expect(mark).toBeHidden();
-
-    // A place low in the first bed: the straight line to it leaves the lane through its hedge
-    // wall, and the road knows a way round. The traveller takes it and arrives.
-    const place = { x: 760, y: 700 };
-    // (The hedge takes a moment to open once the lamp burns: until then there is no way.)
-    await expect.poll(() => way(place.x, place.y), { timeout: 5000 }).toBeGreaterThan(0);
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { hwWays: number[] }).hwWays.length))
+      .toBe(90);
+    const ways = await page.evaluate(() => (window as unknown as { hwWays: number[] }).hwWays);
+    expect(ways.filter((w) => w < 0)).toHaveLength(0);
+    expect(await way(place.x, place.y)).toBeGreaterThan(0);
     await tapWorld(place.x, place.y);
     await expect(mark).toBeVisible();
     await shot(page, 'road-seams-r8/844-tap-round-the-corner');

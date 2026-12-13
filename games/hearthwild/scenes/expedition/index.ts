@@ -63,6 +63,13 @@ type HollowPick = HTMLElement & {
  * across a drop whose way round is the whole road is not walked to unasked.
  */
 const TAP_ROUND_MAX = 1600;
+/**
+ * The answer while a gate is drawing back (its last lamp is lit, its leaves have not gone): a
+ * way, longer than any real one, whose next point is where the traveller stands. The walk
+ * waits the half second out and then takes the true way, and is never told "No way there"
+ * about a way that is opening in front of it.
+ */
+const TAP_WAIT = TAP_ROUND_MAX * 4;
 /** As wide a body as the way-finding's own straight-line test allows for. */
 const TAP_BODY = 20;
 
@@ -223,6 +230,7 @@ class ExpeditionScene implements GameScene {
   private pShut = '';
   private pWait = '';
   private pLight = '';
+  private pBank = '';
   private pGate = '';
   private pNextMeadow = '';
   private pNextOn = '';
@@ -389,11 +397,23 @@ class ExpeditionScene implements GameScene {
     return best;
   };
 
+  /** A kiln plate whose kiln has already banked itself (the glade is freed): nothing to offer. */
+  private spentPlate(i: number): boolean {
+    const def = this.s.stage.stones?.[i];
+    if (def?.skin !== 'kilnPlate' || !def.pulse) return false;
+    const pulses = this.s.stage.pulses;
+    if (!pulses) return false;
+    for (let j = 0; j < pulses.length; j++)
+      if (pulses[j]!.id === def.pulse) return this.s.pulses[j]?.stopped ?? false;
+    return false;
+  }
+
   /**
    * The traveller's way to a world point, for a tap to walk (published as `hwWayTo`): 0 when
    * it is in plain sight (walk straight at it), the walk's length in px when there is a way
    * round a wall (`out` is the next point of it in plain sight), -1 when there is no way or
-   * only one longer than `TAP_ROUND_MAX`. Asked each frame of a tap walk: the distance field
+   * only one longer than `TAP_ROUND_MAX` (`TAP_WAIT` and the traveller's own place while a gate
+   * is opening). Asked each frame of a tap walk: the distance field
    * is flooded once per tapped place and kept (`nav.ts`), so nothing is allocated here.
    */
   private readonly wayTo = (x: number, y: number, out: { x: number; y: number }): number => {
@@ -405,8 +425,14 @@ class ExpeditionScene implements GameScene {
     const far = walkDistance(s, t.x, t.y, x, y);
     // In the place's own cell of the grid: the rest is a straight step.
     if (far < NAV_CELL) return 0;
-    if (far > TAP_ROUND_MAX) return -1;
-    return wayToward(s, t.x, t.y, x, y, out) ? far : -1;
+    if (far <= TAP_ROUND_MAX && wayToward(s, t.x, t.y, x, y, out)) return far;
+    for (const g of s.gates) {
+      if (!g.opening) continue;
+      out.x = t.x;
+      out.y = t.y;
+      return TAP_WAIT;
+    }
+    return -1;
   };
 
   /**
@@ -989,7 +1015,11 @@ class ExpeditionScene implements GameScene {
       case 'stoneLit':
         fx.add(FX.warm, e.x, e.y - 60, 0.7, 120);
         fx.add(FX.motes, e.x, e.y - 60, 0.6, 5);
-        ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.9 });
+        // A kiln banked is iron going down, then the small flame of the ember kept behind it.
+        if (e.skin === 'kilnPlate') {
+          ctx.sfx('roadClank', { pan: this.pan(e.x) });
+          ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.45, delay: 0.12 });
+        } else ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.9 });
         break;
       case 'gateOpening':
         ctx.sfx('buildKnock', { pan: this.pan(e.x), rate: 0.8, gain: 0.7 });
@@ -1002,17 +1032,21 @@ class ExpeditionScene implements GameScene {
         // Heard only where it can be seen: a breath in before the gust, a draw before the swell.
         const p = s.stage.pulses?.[e.pulse];
         if (!p || Math.hypot(p.shape.x - t.x, p.shape.y - t.y) > 1100) break;
+        // Each thing warns in its own voice, and lands in another (never the same one bent):
+        // air in, then a gust; a draw, then the swell; the cold tone, then the spark; grit, then
+        // the stone; steam, then the roar.
         if (e.kind === 'wind')
           ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.5, gain: 0.35 });
         else if (e.kind === 'wave')
           ctx.sfx('gather', { pan: this.pan(p.shape.x), rate: 0.6, gain: 0.5 });
         else if (e.kind === 'bolt')
           ctx.sfx('telegraph', { pan: this.pan(p.shape.x), rate: 1.8, gain: 0.4 });
-        else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln')
-          ctx.sfx(e.kind === 'stone' ? 'stoneSkin' : 'flameLow', {
+        else if (e.kind === 'stone') ctx.sfx('roadGrit', { pan: this.pan(p.shape.x), gain: 0.8 });
+        else if (e.kind === 'vent' || e.kind === 'kiln')
+          ctx.sfx('roadHiss', {
             pan: this.pan(p.shape.x),
-            rate: e.kind === 'stone' ? 0.7 : 1.5,
-            gain: e.kind === 'kiln' ? 0.18 : 0.35,
+            rate: e.kind === 'kiln' ? 0.8 : 1,
+            gain: e.kind === 'kiln' ? 0.5 : 0.8,
           });
         break;
       }
@@ -1020,20 +1054,20 @@ class ExpeditionScene implements GameScene {
         const p = s.stage.pulses?.[e.pulse];
         if (!p || (!e.hit && Math.hypot(p.shape.x - t.x, p.shape.y - t.y) > 1100)) break;
         if (e.kind === 'wind') {
-          ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.38, gain: e.hit ? 0.9 : 0.5 });
+          ctx.sfx('galeStep', { pan: this.pan(p.shape.x), rate: 0.6, gain: e.hit ? 0.6 : 0.35 });
           if (e.hit) this.teachOnce('expedition.lesson.wind');
         } else if (e.kind === 'wave') {
           ctx.sfx('tideWall', { pan: this.pan(p.shape.x), rate: 0.8, gain: e.hit ? 0.7 : 0.4 });
           if (e.hit) this.teachOnce('expedition.lesson.wave');
         } else if (e.kind === 'bolt') {
-          ctx.sfx('telegraphLand', { pan: this.pan(p.shape.x), rate: 1.7, gain: e.hit ? 1 : 0.55 });
+          ctx.sfx('chainSpark', { pan: this.pan(p.shape.x), rate: 0.8, gain: e.hit ? 0.8 : 0.45 });
           if (e.hit) this.teachOnce('expedition.lesson.bolt');
         } else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln') {
           if (e.kind !== 'kiln' || e.hit)
-            ctx.sfx(e.kind === 'stone' ? 'telegraphLand' : 'flameLow', {
+            ctx.sfx(e.kind === 'stone' ? 'stoneSkin' : 'kilnBreath', {
               pan: this.pan(p.shape.x),
-              rate: e.kind === 'stone' ? 0.6 : 0.9,
-              gain: e.hit ? 0.9 : 0.45,
+              rate: e.kind === 'stone' ? 0.7 : e.kind === 'vent' ? 1.25 : 0.9,
+              gain: e.hit ? 0.8 : 0.4,
             });
           if (e.hit) this.teachOnce(`expedition.lesson.${e.kind}`);
         }
@@ -1818,6 +1852,7 @@ class ExpeditionScene implements GameScene {
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
       this.pWait = line('expedition.exit.gather');
       this.pLight = line('expedition.prompt.light', { key: '{key}' });
+      this.pBank = line('expedition.prompt.bank', { key: '{key}' });
       this.pGate = line(
         this.s.stage.edge === 'works' ? 'expedition.exit.door' : 'expedition.exit.lamps',
       );
@@ -1873,20 +1908,35 @@ class ExpeditionScene implements GameScene {
     // A Warden fight is no time to be offered fibre: the hold still works, it is just not said.
     const guard = wardenGuard(s);
     const reach = gatherOffered(guard) ? GATHER.reach : 0;
+    // With a lamp and a gather spot both in reach the hold takes the nearer (the rule): the
+    // prompt names that one, so what is offered is what the hold will do.
+    const lamps = s.stage.stones;
+    const lampsLive = lamps && (s.status === 'active' || s.status === 'cleared');
+    let lampD = Number.POSITIVE_INFINITY;
+    if (lampsLive) {
+      for (let i = 0; i < lamps.length; i++) {
+        if (s.stones[i]?.lit || this.spentPlate(i)) continue;
+        const d = Math.hypot(lamps[i]!.x - t.x, lamps[i]!.y - t.y);
+        if (d <= GATHER.reach && d < lampD) lampD = d;
+      }
+    }
     for (const n of s.nodes) {
-      if (n.taken || Math.hypot(n.x - t.x, n.y - t.y) > reach) continue;
+      const d = Math.hypot(n.x - t.x, n.y - t.y);
+      if (n.taken || d > reach || d >= lampD) continue;
       hud.prompt('gather', 'interact', this.pGather[n.resource] ?? '', 'lantern');
       return;
     }
     // A lamp to light, at hand: the same hold.
-    const lamps = s.stage.stones;
-    if (lamps && (s.status === 'active' || s.status === 'cleared')) {
+    if (lamps && lampsLive) {
       for (let i = 0; i < lamps.length; i++) {
         const st = lamps[i]!;
         if (s.stones[i]?.lit || Math.hypot(st.x - t.x, st.y - t.y) > GATHER.reach) continue;
+        if (this.spentPlate(i)) continue;
         // Lit out of turn, they have just gone out: the rule stands here before the offer.
         if (this.hintT > 0 && this.hintId === 'expedition.order.wrong') break;
-        hud.prompt('light', 'interact', this.pLight, 'lantern');
+        // A kiln's plate is not a lamp: the hold banks the kiln, and the words say so.
+        const bank = st.skin === 'kilnPlate';
+        hud.prompt(bank ? 'bank' : 'light', 'interact', bank ? this.pBank : this.pLight, 'lantern');
         return;
       }
       // A shut hedge, stood at: what opens it.

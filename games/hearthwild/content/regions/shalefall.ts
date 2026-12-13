@@ -2,7 +2,16 @@
  * 4. Stone. The Brute; plated Hollows; a shell to crack. The road is a quarry face: stones
  * come down on a beat where the frost ring says, and once the whole slope comes down behind.
  */
-import { box, enc, type PulseDef, REGION_NODES, type StageDef, stage, wardenStage } from './kit';
+import {
+  box,
+  enc,
+  type PulseDef,
+  REGION_NODES,
+  type StageDef,
+  stage,
+  WARDEN_GROUND,
+  wardenStage,
+} from './kit';
 
 /** The beat of a falling stone (traversal §3.5): every 6 s, 1 s of warning, rubble for 3 s. */
 export const STONE_BEAT = { period: 6, warn: 1, on: 3 } as const;
@@ -144,6 +153,6 @@ export const SHALEFALL: readonly StageDef[] = [
   wardenStage('shalefall', 2, 'cairn', 'w b', {
     loot: REGION_NODES.shalefall,
     maxAttackers: 3,
-    hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.shell' }],
+    hints: [{ ...WARDEN_GROUND.warden, radius: 640, id: 'hint.shell' }],
   }),
 ];

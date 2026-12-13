@@ -440,13 +440,18 @@ export class Hud {
       this.objectiveShown = o.id;
       this.leftShown = left;
       this.deviceShown = device;
+      // A glade that is reached, not cleared (the slide), says where to: the marker alone does
+      // not say that standing to fight is not the point.
+      const reach = o.id === 'followPath' && s.stage.goal === 'reach';
       let text =
         o.id === 'lightWay'
           ? line('expedition.objective.lightWay')
-          : line(`objective.${o.id}`, {
-              warden: o.warden ? line(`warden.${o.warden}.name`) : '',
-              key: keyText(this.ctx, 'interact'),
-            });
+          : reach
+            ? line('expedition.objective.reach')
+            : line(`objective.${o.id}`, {
+                warden: o.warden ? line(`warden.${o.warden}.name`) : '',
+                key: keyText(this.ctx, 'interact'),
+              });
       if (o.id === 'breakHollows' && left > 0) {
         text = line('expedition.objective.left', { objective: text, left });
       }
@@ -455,6 +460,7 @@ export class Hud {
       if (o.id === 'wayOpen') this.objective.element.dataset.tone = 'lantern';
       else delete this.objective.element.dataset.tone;
       this.fact('objective', o.id);
+      this.fact('reach', reach ? 1 : 0);
       this.fact('left', left);
     }
 

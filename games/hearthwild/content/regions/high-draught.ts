@@ -1,5 +1,15 @@
 /** 1. Wind. Teaches telegraphs and the sidestep, then eating and Flits, then a Warden. */
-import { box, enc, lane, REGION_NODES, type StageDef, sideEnc, stage, wardenStage } from './kit';
+import {
+  box,
+  enc,
+  lane,
+  REGION_NODES,
+  type StageDef,
+  sideEnc,
+  stage,
+  WARDEN_GROUND,
+  wardenStage,
+} from './kit';
 
 export const HIGH_DRAUGHT: readonly StageDef[] = [
   // 1. The kite path: a pale path in an S between two drops, with the wind at your back on the
@@ -133,6 +143,6 @@ export const HIGH_DRAUGHT: readonly StageDef[] = [
   wardenStage('highDraught', 2, 'gale', 'f f', {
     loot: REGION_NODES.highDraught,
     maxAttackers: 2,
-    hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.warden' }],
+    hints: [{ ...WARDEN_GROUND.warden, radius: 640, id: 'hint.warden' }],
   }),
 ];

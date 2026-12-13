@@ -6,6 +6,7 @@ import {
   type StageDef,
   type StoneDef,
   stage,
+  WARDEN_GROUND,
   wardenStage,
 } from './kit';
 
@@ -119,30 +120,30 @@ export const STORMFIELD: readonly StageDef[] = [
   // earths its pair.
   stage('stormfield', 1, {
     name: 'the rods',
-    width: 3000,
+    width: 3200,
     height: 1700,
     start: { x: 220, y: 850 },
-    exit: { x: 2880, y: 850 },
+    exit: { x: 3060, y: 850 },
     rocks: 0,
     pulses: RODS,
     stones: RODS.flatMap(rodLamps),
     loot: REGION_NODES.stormfield,
     spots: [
       { x: 470, y: 660 },
-      { x: 590, y: 520 },
-      { x: 930, y: 520 },
-      { x: 1040, y: 650 },
+      { x: 470, y: 1040 },
+      { x: 3000, y: 520 },
+      { x: 3000, y: 1180 },
     ],
     maxAttackers: 3,
     encounters: [
-      { ...enc(1440, 850, 's s s p', 'f f f', 'b s'), radius: 430 },
-      { ...enc(2000, 880, 'b p p', 's s s', 'f f f'), radius: 330 },
-      { ...enc(2470, 850, 'w s s s', 'b p p', 's s f f f'), radius: 250 },
+      { ...enc(1440, 850, 's s p', 'f f f', 'b s'), radius: 430 },
+      { ...enc(2000, 880, 'f f f p p', 's s s', 'p p f'), radius: 330 },
+      { ...enc(2470, 850, 'w s s', 'b p p', 's s'), radius: 250 },
     ],
   }),
   wardenStage('stormfield', 2, 'glass', 'w s s p p', {
     loot: REGION_NODES.stormfield,
     maxAttackers: 3,
-    hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.chain' }],
+    hints: [{ ...WARDEN_GROUND.warden, radius: 640, id: 'hint.chain' }],
   }),
 ];

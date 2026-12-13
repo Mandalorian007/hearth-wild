@@ -10,6 +10,8 @@ export const LINES = {
   'expedition.stage.ringworks': 'Hall {stage} of {total}',
   'expedition.objective.left': '{objective} · {left} left',
   'expedition.objective.lightWay': 'Light the way',
+  /** A glade that is reached, not cleared (Shalefall's slide). */
+  'expedition.objective.reach': 'Reach the bottom',
 
   // The Warden's bar: how far along, and why a swing did nothing.
   'expedition.warden.round': 'Round {n} of {m}',
@@ -130,6 +132,7 @@ export const LINES = {
   // Things to take.
   'expedition.prompt.gather': 'Hold {key} to gather {what}',
   'expedition.prompt.light': 'Hold {key} to light the lamp',
+  'expedition.prompt.bank': 'Hold {key} to bank the kiln',
   'expedition.exit.lamps': 'The hedge opens when its lamps are lit',
   // The shape of the road, said once each, the first time it happens to you.
   'expedition.lesson.wind': 'The wind only pushes. Wait for the lull, or sidestep through it.',
@@ -166,7 +169,7 @@ export const LINES = {
     'The slope is coming down behind you. Keep ahead of the frost line, or step through a gold doorway.',
   'expedition.lesson.vent': 'The vent burns on a beat. Cross while it rests.',
   'expedition.lesson.kiln':
-    'The kiln breath turns one way. Walk round behind it and hold {key} at the lamp by its foot.',
+    'The kiln breath turns one way. Walk round behind it and hold {key} at its plate to bank it.',
 } as const;
 
 export type ExpeditionSceneLineId = keyof typeof LINES;

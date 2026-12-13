@@ -1540,6 +1540,9 @@ test.describe('stone and fire', () => {
     await boot(page, url('dest=shalefall&stage=2&seed=3'));
     const root = expedition(page);
     await expect(root).toHaveAttribute('data-status', 'active');
+    // Nothing here is broken to win: the glade says where to get to.
+    await expect(root).toHaveAttribute('data-reach', '1');
+    await expect(root.locator('.hw-objective')).toContainText('Reach the bottom');
     const full = await fact(page, 'flame');
     await walkTo(page, 770, 550);
     await expect(root).toHaveAttribute('data-front', /warn|start/);
@@ -1617,6 +1620,10 @@ test.describe('stone and fire', () => {
     // Round to the lamp at its foot, and hold Use while the breath is elsewhere.
     await walkTo(page, 420, 760, 40);
     await walkTo(page, 560, 770, 30);
+    // At its plate the offer is the kiln's own, not a lamp's (once the lesson has had its say).
+    await expect(root).toHaveAttribute('data-prompt', 'bank', { timeout: 20_000 });
+    await expect(root.locator('.hwx-prompt')).toContainText('to bank the kiln');
+    await shot(page, 'road-polish-r8/kiln-plate');
     await expect(async () => {
       await page.keyboard.down('KeyE');
       try {
