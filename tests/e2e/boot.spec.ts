@@ -32,10 +32,44 @@ test.describe('boot and title', () => {
   });
 
   test('dev routes and handles are inert in the production build', async ({ page }) => {
-    await boot(page, `${PREVIEW_URL}?scene=ui&nogpu`);
-    await expect(screen(page, 'title')).toBeVisible();
-    await expect(screen(page, 'kit')).toHaveCount(0);
-    expect(await page.evaluate(() => '__hw' in window)).toBe(false);
+    const scripts: string[] = [];
+    page.on('request', (r) => {
+      if (r.resourceType() === 'script') scripts.push(new URL(r.url()).pathname);
+    });
+    // Every dev route: a dev scene, a real scene with its dev extras, the no-WebGPU switch.
+    const routes = [
+      '?scene=ui&nogpu',
+      '?scene=gallery',
+      '?scene=audio',
+      '?scene=expedition&dest=highDraught&stage=2&bot=1&seed=7',
+      '?scene=befriend&region=highDraught&bot=1',
+      '?scene=hearth&woke',
+      '?dev',
+    ];
+    for (const route of routes) {
+      await boot(page, `${PREVIEW_URL}${route}`);
+      await expect(screen(page, 'title'), route).toBeVisible();
+      await expect(page.locator('.hw-screen'), route).toHaveCount(1);
+      await expect(page.locator('.engine-msg'), route).toHaveCount(0);
+      // The only game global is the layout probe the e2e guard reads.
+      const handles = await page.evaluate(() =>
+        Object.keys(window).filter((k) => k.startsWith('__hw')),
+      );
+      expect(handles, route).toEqual(['__hwOverflows']);
+    }
+    // No dev scene was fetched: the build has no such chunk (scripts/check-dist.mjs).
+    expect(scripts.length).toBeGreaterThan(0);
+    expect(scripts.filter((s) => /gallery|audio-scene|ui-kit/i.test(s))).toEqual([]);
+  });
+
+  test('every build says which version it is', async ({ page }) => {
+    // `__APP_VERSION__` (vite.config.ts): package.json version, then the short commit.
+    const version = /^\d+\.\d+\.\d+\+(?:[0-9a-f]{7}|dev)$/;
+    await boot(page);
+    const built = await page.locator('#app').getAttribute('data-version');
+    expect(built).toMatch(version);
+    await boot(page, DEV_URL);
+    expect(await page.locator('#app').getAttribute('data-version')).toBe(built);
   });
 
   test('the dev server exposes the ctx and jumps to scenes', async ({ page }) => {

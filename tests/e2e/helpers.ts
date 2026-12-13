@@ -28,13 +28,9 @@ export async function tap(page: Page, key: string): Promise<void> {
   await frames();
 }
 
-/** A full-frame scene root by name: title, story, stub, kit. */
+/** A full-frame scene root by name: title, story, hearth, map, expedition, kit, … */
 export const screen = (page: Page, name: string): Locator =>
   page.locator(`.hw-screen[data-screen="${name}"]`);
-
-/** A stub scene's root by scene name: hearth, map, expedition, befriend, ending. */
-export const stub = (page: Page, name: string): Locator =>
-  page.locator(`.hw-screen[data-stub="${name}"]`);
 
 /** A button by its `data-action`. */
 export const action = (page: Page, id: string): Locator => page.locator(`[data-action="${id}"]`);

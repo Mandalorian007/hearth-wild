@@ -8,6 +8,9 @@
  *                     ui (the kit page), gallery (art), audio (story-audio)
  *   ?nogpu            show the unsupported-WebGPU screen
  *   window.__hw       the game ctx
+ *
+ * The build's version is the global `__APP_VERSION__` ("0.1.0+abc1234": package.json version and
+ * the short commit), defined in vite.config.ts and typed in globals.d.ts.
  */
 
 import './ui/fonts';
@@ -51,12 +54,19 @@ const first = (mods: Record<string, Loader>): Loader | undefined => Object.value
 
 // Other workstreams' modules, found by file glob so a module that is not merged yet is absent
 // instead of a build error.
-const ART = first(import.meta.glob('./art/index.ts'));
+// Art is baked before the title and the scenes import it statically, so it is part of the main
+// script: asking for it lazily here would only make the bundler warn that it cannot split it.
+const ART_MODULE = Object.values(import.meta.glob('./art/index.ts', { eager: true }))[0];
+const ART: Loader | undefined = ART_MODULE ? () => Promise.resolve(ART_MODULE) : undefined;
 const AUDIO = first(import.meta.glob('./audio/index.ts'));
-const AUDIO_SCENE = first(import.meta.glob('./scenes/_dev/audio-scene.ts'));
-const GALLERY = first(
-  import.meta.glob(['./scenes/_dev/gallery.ts', './scenes/_dev/gallery/index.ts']),
-);
+// Dev scenes are looked for in DEV only: a production build then has no chunk for them at all
+// (scripts/check-dist.mjs fails the build if one comes back).
+const AUDIO_SCENE = import.meta.env.DEV
+  ? first(import.meta.glob('./scenes/_dev/audio-scene.ts'))
+  : undefined;
+const GALLERY = import.meta.env.DEV
+  ? first(import.meta.glob(['./scenes/_dev/gallery.ts', './scenes/_dev/gallery/index.ts']))
+  : undefined;
 
 const fn = (mod: unknown, name: string): ((...args: unknown[]) => unknown) | null => {
   const f = (mod as Record<string, unknown> | null)?.[name];
@@ -183,6 +193,8 @@ async function main(root: HTMLElement): Promise<void> {
 
 const root = document.getElementById('app');
 if (!root) throw new Error('#app missing');
+// Which build this is, for a bug report and for the tests ("0.1.0+abc1234").
+root.dataset.version = __APP_VERSION__;
 main(root).catch((err: unknown) => {
   console.error(err);
   // The engine shows its own message for the cases it knows; anything else gets the crash card.

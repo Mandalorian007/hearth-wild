@@ -17,5 +17,5 @@
       "@game/*": ["./games/hearthwild/*"]
     }
   },
-  "include": ["games", "tests/unit"]
+  "include": ["globals.d.ts", "games", "tests/unit"]
 }
