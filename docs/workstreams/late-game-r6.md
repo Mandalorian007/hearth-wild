@@ -285,8 +285,7 @@ Assumed, or not done:
 ## Gates
 
 - `pnpm check`: passed. Typecheck, Biome, boundaries (194 files), public check (274 text
-  files), Vitest **49 files, 1036 tests passed**, 0 skipped. (Run before the last edit to
-  `play-steps.ts`, which is outside Vitest; typecheck and Biome were run again after it.)
+  files), Vitest **49 files, 1036 tests passed**, 0 skipped, run on the final code.
 - `pnpm build`: passed (`check-dist: ok`, 17 files, 5 scripts).
 - `E2E_SKIP_BUILD=1 pnpm exec playwright test full-run.spec.ts --project=full-run
   --repeat-each=2`: **2 passed** (28.2 min) with the final code; before the last edit, 1 passed
