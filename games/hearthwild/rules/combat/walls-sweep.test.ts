@@ -11,7 +11,7 @@ import { createCombat, stepCombat } from './sim';
 import { arena, carry, input, kit } from './testkit';
 import { lightStone } from './traversal';
 import type { CombatInput, CombatState } from './types';
-import { inWall } from './walls';
+import { inWall, pushOutOfWalls } from './walls';
 
 function seeded(seed: number): () => number {
   let v = seed;
@@ -159,5 +159,69 @@ describe('fast moves stop at the near face of a wall, however thin', () => {
     pushHollow(f, 1, 0, 300);
     for (let j = 0; j < 30; j++) stepCombat(s, input(), 1 / 30);
     expect(f.x).toBeGreaterThan(1520);
+  });
+});
+
+describe('a body pushed into a concave corner ends outside both walls', () => {
+  // An L of two walls that meet at y 800 without overlapping: one runs up, one runs right.
+  // The elbow (x > 1560, y < 800) is open ground, and so is everything outside the L.
+  const up = box(1500, 300, 1560, 800);
+  const across = box(1500, 800, 2100, 900);
+
+  function clear(s: CombatState, a: { x: number; y: number; radius: number }): boolean {
+    for (const w of s.walls) {
+      const cx = Math.max(w.x, Math.min(w.x + w.w, a.x));
+      const cy = Math.max(w.y, Math.min(w.y + w.h, a.y));
+      if (Math.hypot(a.x - cx, a.y - cy) < a.radius - 0.01) return false;
+    }
+    return true;
+  }
+
+  for (const order of ['up first', 'across first'] as const) {
+    it(`whichever wall is listed first (${order}), from every place in and round the elbow`, () => {
+      const walls = order === 'up first' ? [up, across] : [across, up];
+      const s = createCombat(
+        arena('highDraught', { walls, start: { x: 1300, y: 1200 } }),
+        kit([]),
+        3,
+      );
+      const a = { x: 0, y: 0, radius: 22 };
+      let bad = 0;
+      let first = '';
+      for (let x = 1470; x <= 2130; x += 6) {
+        for (let y = 270; y <= 930; y += 6) {
+          a.x = x + 0.5;
+          a.y = y + 0.5;
+          pushOutOfWalls(s, a);
+          if (!clear(s, a)) {
+            bad++;
+            if (!first) first = `(${x}, ${y}) -> (${a.x.toFixed(1)}, ${a.y.toFixed(1)})`;
+          }
+        }
+      }
+      expect(bad, first).toBe(0);
+    });
+  }
+
+  it('a body shoved into the elbow of two walls stays in the elbow', () => {
+    const s = createCombat(
+      arena('highDraught', { walls: [across, up], start: { x: 1600, y: 760 } }),
+      kit([]),
+      3,
+    );
+    s.twist = null;
+    s.encounters.length = 0;
+    const t = s.traveller;
+    const inp = input();
+    for (let n = 0; n < 40; n++) {
+      t.x = 1600 + (n % 5) * 8;
+      t.y = 760 - (n % 4) * 8;
+      // Down and to the left: into the corner the two walls make.
+      pushTraveller(s, -0.7 - (n % 3) * 0.1, 0.7, 300 + n * 10);
+      for (let j = 0; j < 20; j++) stepCombat(s, inp, 1 / 30);
+      expect(clear(s, t), `try ${n}: (${t.x.toFixed(1)}, ${t.y.toFixed(1)})`).toBe(true);
+      expect(t.x, `try ${n}`).toBeGreaterThanOrEqual(1560 + t.radius - 0.5);
+      expect(t.y, `try ${n}`).toBeLessThanOrEqual(800 - t.radius + 0.5);
+    }
   });
 });
