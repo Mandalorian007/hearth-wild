@@ -17,7 +17,8 @@ _Updated by the PM._
 | shell-docs | 3 | ws/shell-docs | ✅ merged: screens read cold at 720p/1080p and 150% text, how to play matches bindings, six distinct region plates, audio mix measured, stubs removed, README + how-to-play; 762 unit / 61 e2e. Pad-only menus, audio by ear unverified |
 | hearth-polish | 3 | ws/hearth-polish | ✅ merged: news queue, keepers step aside, night Hollow objective, pad plans (simulated pad), gear panel fits, juice. Real pad unverified |
 | expedition-polish | 3 | ws/expedition-polish | ✅ merged: first-fight lessons, frost telegraphs, four slots always shown, freed glades warm, low-flame state, meadow berries shown, allocations cut (0.4 ms update+render at the busiest stage, headless). Real pad and integrated GPU unverified |
-| playtest | 3 | ws/playtest | 🏃 |
+| playtest | 3 | ws/playtest | 🏃 (told to finish in-flight work and hand back; combat and scenes are off limits to it now) |
+| combat-feel / hearth-loop / touch | feedback 1 | ws/<name> | 🏃 started 2026-12-12 from the owner's first playtest notes; briefs in docs/workstreams/_round1.md |
 | expedition-scene | 2 | ws/expedition-scene | ✅ merged: combat scene, HUD, Wardens, Ringworks, befriending meadow, dev `?bot=1`; 745 unit / 47 e2e. Feel, gamepad and frame rate unverified |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
 | plates | 2 | ws/plates | ✅ merged: 23 story plates, live title cover, atlas 186 → 75 MB (+3–16 MB on demand), parallax; 745 unit / 36 e2e |
