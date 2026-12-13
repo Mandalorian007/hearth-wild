@@ -97,8 +97,9 @@ describe('the Hollow at the edge of the light', () => {
     setPin(state, 'twigjack', 'hauling');
     const seen = hollows(nights(state, 10));
     for (const h of seen) expect(h.outcome).toBe('light');
-    expect(state.stock.wood).toBe(before.wood);
-    expect(state.stock.stone).toBe(before.stone);
+    // Nothing is lost (the pinned hauler may add loose wood and stone it fetched by day).
+    expect(state.stock.wood).toBeGreaterThanOrEqual(before.wood);
+    expect(state.stock.stone).toBeGreaterThanOrEqual(before.stone);
   });
 
   it('turns back from Glimmoth on watch, even with worksites out in the dark', () => {

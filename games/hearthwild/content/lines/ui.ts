@@ -232,37 +232,42 @@ export const UI = {
   'ui.keeper.twigjack.blurb':
     'Skittish and quick. Carries timber on its back and never takes the same path twice.',
   'ui.keeper.twigjack.work': 'Hauling, lumber',
-  'ui.keeper.twigjack.joins': 'Twigjack will haul for the hearth. It lends you Gale Step.',
+  'ui.keeper.twigjack.joins':
+    'Twigjack will haul for the hearth, and cut wood once it has a sawmill. It lends you Gale Step.',
 
   'ui.keeper.tumblemoss.name': 'Tumblemoss',
   'ui.keeper.tumblemoss.blurb':
     'Naps in flowerbeds. The sprout on its head blooms when it is happy.',
   'ui.keeper.tumblemoss.work': 'Planting, gathering',
-  'ui.keeper.tumblemoss.joins': 'Tumblemoss will plant for the hearth. It lends you Root Snare.',
+  'ui.keeper.tumblemoss.joins':
+    'Tumblemoss will gather berries, and plant once it has a garden bed. It lends you Root Snare.',
 
   'ui.keeper.pailican.name': 'Pailican',
   'ui.keeper.pailican.blurb':
     'Scoops the river into its bill and empties it over whatever looks thirsty.',
   'ui.keeper.pailican.work': 'Watering, brewing',
-  'ui.keeper.pailican.joins': 'Pailican will water for the hearth. It lends you Tide Wall.',
+  'ui.keeper.pailican.joins':
+    'Pailican will water the garden bed, and brew once it has a still. It lends you Tide Wall.',
 
   'ui.keeper.grubble.name': 'Grubble',
   'ui.keeper.grubble.blurb': 'Digs with shovel claws and hoards shiny pebbles under its bed.',
   'ui.keeper.grubble.work': 'Quarrying, building',
-  'ui.keeper.grubble.joins': 'Grubble will quarry for the hearth. It lends you Stone Skin.',
+  'ui.keeper.grubble.joins':
+    'Grubble will raise your plans, and quarry once it has a quarry. It lends you Stone Skin.',
 
   'ui.keeper.kilnback.name': 'Kilnback',
   'ui.keeper.kilnback.blurb':
     'Slow and stubborn, with a working kiln for a shell. Keeps the hearth warm in winter.',
   'ui.keeper.kilnback.work': 'Smelting, kindling',
-  'ui.keeper.kilnback.joins': 'Kilnback will smelt for the hearth. It lends you Kiln Breath.',
+  'ui.keeper.kilnback.joins':
+    'Kilnback will kindle the hearth, and smelt once it has a forge. It lends you Kiln Breath.',
 
   'ui.keeper.glimmoth.name': 'Glimmoth',
   'ui.keeper.glimmoth.blurb':
     'Drawn to anything metal. Its lantern tail charges the dynamo and the lamps.',
   'ui.keeper.glimmoth.work': 'Charging, night watch',
   'ui.keeper.glimmoth.joins':
-    'Glimmoth will light the lamps for the hearth. It lends you Chain Spark.',
+    'Glimmoth will keep night watch, and charge the dynamo once it is built. It lends you Chain Spark.',
 
   // ------------------------------------------------------------------ blessings (pitch ch. 5)
   'ui.blessing.galeStep.name': 'Gale Step',

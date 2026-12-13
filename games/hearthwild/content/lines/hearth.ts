@@ -158,6 +158,8 @@ export const HEARTH_LINES = {
     '{keeper} has no nest and slept on the ground. {blessing} is a little dimmer until it has one.',
   'home.idle.noBuilding':
     '{keeper} had little to do. Set down the {building} plan and it will get to work.',
+  'home.idle.noBuilding.short':
+    '{keeper} had little to do. Its {building} plan needs {goods} more in the store.',
   'home.idle.siteFull':
     'The {building} filled up, so {keeper} stopped. Its goods need carrying to the store.',
   'home.idle.storeFull': '{keeper} had little to do. The store is full, so nothing more fits.',
@@ -179,12 +181,13 @@ export const HEARTH_LINES = {
 
   // ── The ledger: doing ──────────────────────────────────────────────────────────────
   'doing.hauling': 'Hauling to the store',
+  'doing.foraging': 'Fetching loose wood and stone',
   'doing.lumber': 'Cutting wood, sawmill',
   'doing.planting': 'Planting, garden bed',
   'doing.gathering': 'Gathering in the meadow',
   'doing.watering': 'Watering, garden bed',
   'doing.brewing': 'Brewing, still',
-  'doing.quarrying': 'Quarrying, east face',
+  'doing.quarrying': 'Quarrying, quarry',
   'doing.building': 'Raising the {building}',
   'doing.smelting': 'Smelting, forge',
   'doing.kindling': 'Kindling the hearth',
@@ -214,6 +217,8 @@ export const HEARTH_LINES = {
   'fix.berries': 'Keep more berries in the store.',
   'fix.haul': 'Carry its goods to the store by hand, or set Twigjack to hauling.',
   'fix.plan': 'Set down the {building} plan.',
+  'fix.planShort': 'The {building} plan needs {goods} more in the store.',
+  'fix.raise': 'The {building} is not raised yet. Lend it a hand.',
   'fix.unpin': 'Pinned to {job}. Set it back to Auto.',
   'fix.storeFull': 'The store is full. Build up the store.',
 

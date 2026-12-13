@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { BUILDING_DEFS, STORE_CAP } from '../../content/buildings';
 import { GRID, HEARTH } from '../../content/hearth';
 import { hearthLine } from '../../content/lines/hearth';
-import { addKeeper, addLight, placePlan, queueUpgrade, setPin } from './actions';
+import { addKeeper, addLight, addLoot, placePlan, queueUpgrade, setPin } from './actions';
 import { buildingCentre, DAY, keeperOf } from './core';
 import { restUntilMorning, simulateAway } from './report';
 import { keeperTargetPos, suggestSpot } from './selectors';
@@ -123,7 +124,7 @@ describe('simulateAway', () => {
   });
 
   it('names the building a keeper is missing', () => {
-    const state = home(['twigjack', 'pailican'], { berries: 40 });
+    const state = home(['twigjack', 'pailican'], { berries: 40, ...BUILDING_DEFS.still.cost });
     nestAll(state);
     build(state, 'sawmill');
     const report = away(state);
@@ -134,11 +135,80 @@ describe('simulateAway', () => {
     // The garden bed is not a plan the traveller has, so nobody is told to set it down.
     expect(report.lines.filter((l) => l.params.building === 'gardenBed')).toEqual([]);
     // With both plans in hand, Pailican is still pointed at its own building.
-    const both = home(['tumblemoss', 'pailican'], { berries: 40 });
+    const both = home(['tumblemoss', 'pailican'], { berries: 40, ...BUILDING_DEFS.still.cost });
     nestAll(both);
     expect(line(away(both), 'home.idle.noBuilding')?.params).toEqual({
       keeper: 'pailican',
       building: 'still',
+    });
+  });
+
+  it('says what a missing building’s plan still lacks when the store cannot pay for it', () => {
+    const state = home(['pailican'], { berries: 40, wood: 4 });
+    nestAll(state);
+    const report = away(state);
+    expect(line(report, 'home.idle.noBuilding')).toBeUndefined();
+    const short = line(report, 'home.idle.noBuilding.short')!;
+    const cost = BUILDING_DEFS.still.cost;
+    expect(short).toMatchObject({
+      tone: 'care',
+      params: {
+        keeper: 'pailican',
+        building: 'still',
+        wood: cost.wood! - 4,
+        stone: cost.stone!,
+        fibre: cost.fibre!,
+      },
+    });
+    expect(hearthLine(short.id, short.params)).toBe(
+      `Pailican had little to do. Its still plan needs ${cost.wood! - 4} wood, ${cost.stone} stone and ${cost.fibre} fibre more in the store.`,
+    );
+    // With the goods in the store, the advice is to set the plan down.
+    addLoot(state, cost);
+    const next = away(state);
+    expect(line(next, 'home.idle.noBuilding.short')).toBeUndefined();
+    expect(line(next, 'home.idle.noBuilding')?.params).toEqual({
+      keeper: 'pailican',
+      building: 'still',
+    });
+  });
+
+  it('does not say "set down the plan" for a plan that is set down and waiting', () => {
+    const state = home(['twigjack'], { berries: 40, ...BUILDING_DEFS.sawmill.cost });
+    nestAll(state);
+    setPin(state, 'twigjack', 'lumber');
+    plan(state, 'sawmill');
+    const report = away(state);
+    expect(ids(report)).toContain('home.unbuilt');
+    expect(ids(report)).not.toContain('home.idle.noBuilding');
+    expect(ids(report)).not.toContain('home.idle.noBuilding.short');
+  });
+
+  it('lets Twigjack fetch what its own sawmill needs, then says to set the plan down', () => {
+    const state = home(['twigjack'], { berries: 40 });
+    nestAll(state);
+    const report = away(state);
+    const cost = BUILDING_DEFS.sawmill.cost;
+    expect(state.stock.wood).toBeGreaterThanOrEqual(cost.wood!);
+    expect(state.stock.stone).toBeGreaterThanOrEqual(cost.stone!);
+    expect(line(report, 'home.idle.noBuilding')?.params).toEqual({
+      keeper: 'twigjack',
+      building: 'sawmill',
+    });
+    expect(ids(report)).not.toContain('home.idle.nothing');
+  });
+
+  it('still says nobody hauled from a worksite when a keeper only fetched loose goods', () => {
+    const state = home(['twigjack'], { berries: 60, wood: STORE_CAP });
+    nestAll(state);
+    const mill = build(state, 'sawmill');
+    simulateAway(state, 4);
+    expect(mill.waiting.wood).toBeGreaterThan(0);
+    const report = away(state);
+    expect(report.events.some((e) => e.type === 'hauled' && e.wild === true)).toBe(true);
+    expect(report.events.some((e) => e.type === 'hauled' && !e.wild)).toBe(false);
+    expect(line(report, 'home.waiting')).toMatchObject({
+      params: { building: 'sawmill', wood: mill.waiting.wood },
     });
   });
 

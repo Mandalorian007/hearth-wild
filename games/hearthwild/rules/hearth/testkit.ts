@@ -2,6 +2,7 @@
 import { HEARTH_LINES, hearthLine } from '../../content/lines/hearth';
 import { type BuildingId, type KeeperId, RESOURCES, type ResourceId, type Stock } from '../types';
 import { addKeeper, addLoot, haulByHand, helpBuild, placePlan, planCost } from './actions';
+import { planShortfall } from './advice';
 import { createHearth, DAY, nestOf, takeOut, zeroStock } from './core';
 import { suggestSpot } from './selectors';
 import { drainEvents, stepHearth } from './sim';
@@ -171,10 +172,23 @@ export function auditReport(report: HomecomingReport, before: Stock, state: Hear
         if (!state.buildings.some((b) => b.kind === p.building && !b.built)) say('unbuilt wrong');
         break;
       case 'home.idle.noBuilding':
-        if (state.buildings.some((b) => b.kind === p.building && b.built)) {
-          say(`${p.building} is said to be missing but stands`);
+      case 'home.idle.noBuilding.short': {
+        const kind = p.building as BuildingId;
+        if (state.buildings.some((b) => b.kind === kind)) {
+          say(`${kind} is said to be missing but is set down`);
+        }
+        // "Set it down" only when the store can pay; otherwise exactly what it lacks.
+        const short = planShortfall(state, kind);
+        if (line.id === 'home.idle.noBuilding') {
+          if (short) say(`${kind} is advised but the store cannot pay for it`);
+        } else {
+          if (!short) say(`${kind} is said to be short but the store can pay`);
+          for (const res of RESOURCES) {
+            if ((p[res] ?? 0) !== (short?.[res] ?? 0)) say(`${kind} shortfall of ${res} wrong`);
+          }
         }
         break;
+      }
       case 'home.waiting': {
         const waiting = zeroStock();
         for (const b of state.buildings) {

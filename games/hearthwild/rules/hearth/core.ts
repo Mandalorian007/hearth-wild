@@ -130,36 +130,56 @@ export function phaseOf(state: HearthState): Phase {
 // ── Lookups ──────────────────────────────────────────────────────────────────────────
 
 export function keeperOf(state: HearthState, id: KeeperId): KeeperState | null {
-  for (const k of state.keepers) if (k.id === id) return k;
+  const keepers = state.keepers;
+  for (let i = 0; i < keepers.length; i++) {
+    const k = keepers[i]!;
+    if (k.id === id) return k;
+  }
   return null;
 }
 
 export function buildingOf(state: HearthState, uid: number): BuildingState | null {
-  for (const b of state.buildings) if (b.uid === uid) return b;
+  const buildings = state.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
+    if (b.uid === uid) return b;
+  }
   return null;
 }
 
 /** The first raised building of a kind. */
 export function firstBuilt(state: HearthState, kind: BuildingId): BuildingState | null {
-  for (const b of state.buildings) if (b.kind === kind && b.built) return b;
+  const buildings = state.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
+    if (b.kind === kind && b.built) return b;
+  }
   return null;
 }
 
 export function countOf(state: HearthState, kind: BuildingId): number {
+  const buildings = state.buildings;
   let n = 0;
-  for (const b of state.buildings) if (b.kind === kind) n++;
+  for (let i = 0; i < buildings.length; i++) if (buildings[i]!.kind === kind) n++;
   return n;
 }
 
 export function nestOf(state: HearthState, keeper: KeeperId): BuildingState | null {
-  for (const b of state.buildings) if (b.kind === 'nest' && b.built && b.owner === keeper) return b;
+  const buildings = state.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
+    if (b.kind === 'nest' && b.built && b.owner === keeper) return b;
+  }
   return null;
 }
 
 // ── Stock ────────────────────────────────────────────────────────────────────────────
 
 export function canPay(stock: Stock, cost: Partial<Stock>): boolean {
-  for (const res of RESOURCES) if ((cost[res] ?? 0) > stock[res]) return false;
+  for (let i = 0; i < RESOURCES.length; i++) {
+    const res = RESOURCES[i]!;
+    if ((cost[res] ?? 0) > stock[res]) return false;
+  }
   return true;
 }
 
@@ -214,8 +234,9 @@ export function levelMult(b: BuildingState): number {
 }
 
 export function waitingTotal(b: BuildingState): number {
+  const waiting = b.waiting;
   let n = 0;
-  for (const res of RESOURCES) n += b.waiting[res];
+  for (let i = 0; i < RESOURCES.length; i++) n += waiting[RESOURCES[i]!];
   return n;
 }
 
@@ -309,13 +330,17 @@ export function tierOfSkill(skill: number): Tier {
 
 /** Warmth: light returned, keepers at home, buildings raised, mastery, gear. */
 export function warmth(state: HearthState): number {
-  let w = state.light * WARMTH.perLight + state.keepers.length * WARMTH.perKeeper;
-  for (const b of state.buildings) {
+  const { buildings, keepers } = state;
+  let w = state.light * WARMTH.perLight + keepers.length * WARMTH.perKeeper;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
     if (!b.built) continue;
     w += WARMTH.perBuildingLevel * (b.kind === 'storeShelf' ? b.level - 1 : b.level);
   }
-  for (const k of state.keepers) w += WARMTH.perMastery * (tierOfSkill(k.skill) - 1);
-  for (const g of GEAR) w += WARMTH.perGearLevel * state.gear[g];
+  for (let i = 0; i < keepers.length; i++) {
+    w += WARMTH.perMastery * (tierOfSkill(keepers[i]!.skill) - 1);
+  }
+  for (let i = 0; i < GEAR.length; i++) w += WARMTH.perGearLevel * state.gear[GEAR[i]!];
   return w;
 }
 
@@ -372,7 +397,11 @@ export function effortOf(b: BuildingState): number {
 }
 
 export function firstUnderWork(state: HearthState): BuildingState | null {
-  for (const b of state.buildings) if (underWork(b)) return b;
+  const buildings = state.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
+    if (underWork(b)) return b;
+  }
   return null;
 }
 

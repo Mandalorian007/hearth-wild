@@ -7,6 +7,7 @@ import { HEARTH } from '../../content/hearth';
 import {
   CHARGE_PER_DAY,
   CRAFT_NEED,
+  FORAGE,
   JOB_DEFS,
   KEEPER_DEFS,
   RAISE_NEED,
@@ -115,6 +116,39 @@ function gatherNode(state: HearthState): { node: number; urgent: boolean } {
 }
 
 /**
+ * The loose wood or stone a hauler with nothing else to carry would fetch: whichever of the
+ * two the store holds less of, then the fuller node. -1 when nothing lies out or nothing fits.
+ */
+export function forageNode(state: HearthState): number {
+  const nodes = state.nodes;
+  let best = -1;
+  let bestStock = 0;
+  let bestAmount = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i]!;
+    if (n.amount < 1 || !FORAGE.res.includes(n.res) || storeRoom(state, n.res) < 1) continue;
+    const stock = state.stock[n.res];
+    if (best < 0 || stock < bestStock || (stock === bestStock && n.amount > bestAmount)) {
+      best = n.id;
+      bestStock = stock;
+      bestAmount = n.amount;
+    }
+  }
+  return best;
+}
+
+/** A hauler's trip is out to the meadow, not to a worksite. */
+export function foraging(k: KeeperState): boolean {
+  return k.haul !== null && k.haul.node !== undefined && k.haul.node >= 0;
+}
+
+/** At work fetching loose goods from the meadow: walking out, or bringing a load back. */
+export function fetchingLoose(k: KeeperState): boolean {
+  if (k.activity !== 'work' || k.job !== 'hauling') return false;
+  return k.haul ? foraging(k) : k.target.place === 'wild';
+}
+
+/**
  * How much a job is needed right now (0 = not at all), where it would happen, and what is
  * in the way if it cannot be done. `night` is true only for the keepers that keep night hours.
  */
@@ -122,7 +156,11 @@ export function evalJob(state: HearthState, k: KeeperState, job: JobId, night: b
   const def = JOB_DEFS[job];
   switch (job) {
     case 'hauling': {
-      if (k.haul) return wanted(def.need, k.haul.site);
+      if (k.haul) {
+        if (!foraging(k)) return wanted(def.need, k.haul.site);
+        // Walking out for loose goods can be dropped for real work; a load is always brought in.
+        return wanted(k.haul.phase === 'back' ? def.need : FORAGE.need, -1, k.haul.node);
+      }
       let best = -1;
       let bestN = 0;
       let total = 0;
@@ -137,7 +175,12 @@ export function evalJob(state: HearthState, k: KeeperState, job: JobId, night: b
           best = b.uid;
         }
       }
-      if (total === 0) return blockedBy(waiting > 0 ? 'storeFull' : 'nothingToHaul');
+      if (total === 0) {
+        // Nothing to carry from worksites: fetch loose wood and stone from the meadow, slowly.
+        const node = forageNode(state);
+        if (node >= 0) return wanted(FORAGE.need, -1, node);
+        return blockedBy(waiting > 0 ? 'storeFull' : 'nothingToHaul');
+      }
       const full = total >= HEARTH.haulLoad;
       return wanted(
         full ? def.need : def.needLow + (def.need - def.needLow) * (total / HEARTH.haulLoad),
@@ -239,6 +282,12 @@ const BLOCK_ORDER: readonly BlockReason[] = [
   'nothingToHaul',
 ];
 
+function nodeOf(state: HearthState, id: number) {
+  const nodes = state.nodes;
+  for (let i = 0; i < nodes.length; i++) if (nodes[i]!.id === id) return nodes[i]!;
+  return null;
+}
+
 /** Put down whatever a hauler is carrying (it brings it in on the way to supper or bed). */
 export function deliver(state: HearthState, k: KeeperState): void {
   const h = k.haul;
@@ -251,7 +300,10 @@ export function deliver(state: HearthState, k: KeeperState): void {
       any = true;
     }
   }
-  if (any) state.events.push({ type: 'hauled', by: k.id, goods: nonZero(h.load) });
+  if (!any) return;
+  if (h.node !== undefined && h.node >= 0) {
+    state.events.push({ type: 'hauled', by: k.id, goods: nonZero(h.load), wild: true });
+  } else state.events.push({ type: 'hauled', by: k.id, goods: nonZero(h.load) });
 }
 
 export function nonZero(stock: Partial<Stock>): Partial<Stock> {
@@ -286,6 +338,9 @@ function targetFor(state: HearthState, k: KeeperState, c: Cand): KeeperTarget {
       if (k.haul?.phase === 'back') {
         const store = firstBuilt(state, 'storeShelf');
         return store ? { place: 'store', uid: store.uid } : HEARTH_TARGET;
+      }
+      if (k.haul ? foraging(k) : c.node >= 0) {
+        return { place: 'wild', uid: k.haul?.node ?? c.node };
       }
       return { place: 'worksite', uid: k.haul ? k.haul.site : c.site };
     }
@@ -371,7 +426,10 @@ export function chooseTask(state: HearthState, k: KeeperState, phase: Phase): vo
     return;
   }
   // Stay with the work in hand unless something else is clearly more needed.
-  const pick = current && best.need <= current.need + HEARTH.switchMargin ? current : best;
+  // Fetching loose goods is never held on to: any real work takes its place at once.
+  const stopgap = current !== null && current.job === 'hauling' && current.need === FORAGE.need;
+  const margin = stopgap ? 0 : HEARTH.switchMargin;
+  const pick = current && best.need <= current.need + margin ? current : best;
   settle(state, k, pick.activity, pick.job, pick.site, targetFor(state, k, pick));
   if (pick.activity === 'work' && pick.job === 'gathering') k.target.uid = pick.node;
 }
@@ -413,12 +471,29 @@ function produceBatch(state: HearthState, b: BuildingState, job: JobId, amount: 
 
 function haulStep(state: HearthState, k: KeeperState, work: number): void {
   if (!k.haul) {
-    k.haul = { site: k.site, phase: 'out', t: HEARTH.haulLegSeconds, load: zeroStock() };
+    k.haul =
+      k.target.place === 'wild'
+        ? { site: -1, node: k.target.uid, phase: 'out', t: FORAGE.legSeconds, load: zeroStock() }
+        : { site: k.site, phase: 'out', t: HEARTH.haulLegSeconds, load: zeroStock() };
   }
   const h = k.haul;
   h.t -= work;
   if (h.t > 0) return;
-  if (h.phase === 'out') {
+  if (h.phase === 'out' && h.node !== undefined && h.node >= 0) {
+    // At the deadwood or the loose stone: pick up a small load, if any is left and fits.
+    const node = nodeOf(state, h.node);
+    const n = node ? Math.min(Math.floor(node.amount), FORAGE.load, storeRoom(state, node.res)) : 0;
+    if (!node || n <= 0) {
+      k.haul = null;
+      return;
+    }
+    node.amount -= n;
+    h.load[node.res] += n;
+    h.phase = 'back';
+    h.t = FORAGE.legSeconds;
+    const store = firstBuilt(state, 'storeShelf');
+    k.target = store ? { place: 'store', uid: store.uid } : HEARTH_TARGET;
+  } else if (h.phase === 'out') {
     const b = buildingOf(state, h.site);
     let room = HEARTH.haulLoad;
     if (b) {
@@ -463,6 +538,8 @@ export function applyTask(state: HearthState, k: KeeperState, dt: number, watere
     const site = k.site >= 0 ? buildingOf(state, k.site) : null;
     switch (k.job) {
       case 'hauling':
+        // Fetching loose goods is a stopgap, not a day's work: it teaches the keeper nothing.
+        useful = !fetchingLoose(k);
         haulStep(state, k, work);
         break;
       case 'lumber':

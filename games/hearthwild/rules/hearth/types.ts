@@ -39,7 +39,10 @@ export interface KeeperTarget {
 
 /** A hauling trip in progress: out to a worksite, back to the store with a load. */
 export interface HaulTrip {
+  /** Worksite uid, or -1 when the trip is out to a wild node. */
   site: number;
+  /** Wild node id when fetching loose goods from the meadow (absent on worksite trips). */
+  node?: number;
   phase: 'out' | 'back';
   /** Seconds left on this leg at full pace. */
   t: number;
@@ -206,7 +209,8 @@ export type HearthEvent =
       kind: BuildingId | null;
       lost: Partial<Stock>;
     }
-  | { type: 'hauled'; by: KeeperId | 'traveller'; goods: Partial<Stock> }
+  /** `wild` marks loose goods fetched from the meadow, not carried from a worksite. */
+  | { type: 'hauled'; by: KeeperId | 'traveller'; goods: Partial<Stock>; wild?: true }
   | { type: 'built'; uid: number; kind: BuildingId }
   | { type: 'upgraded'; uid: number; kind: BuildingId; level: number }
   | { type: 'gearFinished'; gear: GearId; level: number; keeper: KeeperId }
