@@ -823,6 +823,19 @@ class HearthScene implements GameScene {
             'sign-wait',
           );
           if (pressed) this.ctx.sfx('deny');
+        } else if (this.ctx.save.get().progress.ending !== null) {
+          // The story is told, and the last page can be turned back to choose again.
+          this.prompt(
+            line('hearthScene.prompt.signTurnBack'),
+            'interact',
+            'gold',
+            'sign-turn-back',
+          );
+          if (pressed) {
+            this.ctx.sfx('confirm');
+            this.save();
+            this.ctx.flow.turnBackPage();
+          }
         } else if (nextDestination(this.ctx.save.get().progress) === null) {
           this.prompt(line('hearthScene.prompt.signDone'), null, 'quiet', 'sign-done');
         } else {
@@ -1227,6 +1240,7 @@ class HearthScene implements GameScene {
     hud.setWant(want);
     const root = hud.root;
     root.dataset.step = goal.step;
+    root.dataset.ended = this.ctx.save.get().progress.ending !== null ? 'true' : 'false';
     root.dataset.goal = this.hasGoalAt
       ? `${Math.round(this.goalAt.x)},${Math.round(this.goalAt.y)}`
       : '';

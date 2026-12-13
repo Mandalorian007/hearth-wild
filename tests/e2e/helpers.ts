@@ -55,12 +55,35 @@ export async function readStory(page: Page): Promise<void> {
   await expect(story).toHaveCount(0);
 }
 
-/** Title → New story → the prologue pages → the hearth stub (tutorial). */
+type DevGame = { __hw: { flow: { completeTutorial(): void; toHearth(): void; openMap(): void } } };
+
+/**
+ * Dev server only. Mark the first visit done and come back to the hearth, for specs that are
+ * about what comes after it. The first visit itself is played by hand in hearth.spec.ts.
+ */
+export async function skipTutorial(page: Page): Promise<void> {
+  await expect(screen(page, 'hearth')).toHaveAttribute('data-step', 'carryFlame');
+  await page.evaluate(() => {
+    const { flow } = (window as unknown as DevGame).__hw;
+    flow.completeTutorial();
+    flow.toHearth();
+  });
+  await expect(screen(page, 'hearth')).not.toHaveAttribute('data-step', 'carryFlame');
+}
+
+/** Dev server only. Open the map from the hearth, as the road sign does. */
+export async function openMap(page: Page): Promise<void> {
+  await expect(screen(page, 'hearth')).toBeVisible();
+  await page.evaluate(() => (window as unknown as DevGame).__hw.flow.openMap());
+  await expect(screen(page, 'map')).toBeVisible();
+}
+
+/** Title → New story → the prologue pages → the hearth (first visit). */
 export async function startStory(page: Page): Promise<void> {
   await action(page, 'new-story').click();
   await expect(screen(page, 'story')).toBeVisible();
   await readStory(page);
-  await expect(stub(page, 'hearth')).toBeVisible();
+  await expect(screen(page, 'hearth')).toBeVisible();
 }
 
 /** Save a PNG of the page to docs/design/screens/local/<name>.png once it has settled. */

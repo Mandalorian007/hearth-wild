@@ -15,6 +15,7 @@ export const HEARTH_SCENE = {
   'hearthScene.prompt.putAway': 'Press {key} to put the plan away',
   'hearthScene.prompt.grows': 'Nothing left to pick. It grows back',
   'hearthScene.prompt.signNotYet': 'The road waits. First: {objective}',
+  'hearthScene.prompt.signTurnBack': 'Turn back the last page',
   'hearthScene.prompt.signDone': 'Every road is walked. The hearth is yours',
 
   // ── Objectives the tutorial copy does not cover ────────────────────────────────────

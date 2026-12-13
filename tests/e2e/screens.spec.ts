@@ -50,9 +50,9 @@ test.describe('screenshots', () => {
     await shot(page, 'ui-kit');
   });
 
-  test('hearth stub', async ({ page }) => {
+  test('hearth, first visit', async ({ page }) => {
     await boot(page);
     await startStory(page);
-    await shot(page, 'stub-hearth');
+    await shot(page, 'hearth-first-visit');
   });
 });

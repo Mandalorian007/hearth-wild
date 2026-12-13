@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, stub, tap } from './helpers';
+import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, tap } from './helpers';
 
 const expedition = (page: Page) => screen(page, 'expedition');
 const url = (query: string) => `${DEV_URL}?scene=expedition&${query}`;
@@ -82,7 +82,7 @@ test.describe('expedition', () => {
     await page.keyboard.up('KeyD');
     await expect(root).toHaveAttribute('data-status', 'fell', { timeout: 200_000 });
     await expect(root.locator('.hwx-banner')).toBeVisible();
-    await expect(stub(page, 'hearth')).toBeVisible({ timeout: 15_000 });
+    await expect(screen(page, 'hearth')).toBeAttached({ timeout: 15_000 });
   });
 
   test('the pause menu walks you home, after asking', async ({ page }) => {
@@ -107,7 +107,8 @@ test.describe('expedition', () => {
       .locator('.tc-panel[data-confirm="retreat"]')
       .getByRole('button', { name: 'Walk home' })
       .click();
-    await expect(stub(page, 'hearth')).toBeVisible();
+    // Home, under the report of the walk.
+    await expect(screen(page, 'hearth')).toBeAttached();
     await expect(expedition(page)).toHaveCount(0);
   });
 

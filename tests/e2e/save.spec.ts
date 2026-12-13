@@ -1,29 +1,29 @@
 import { expect, test } from './fixtures';
-import { action, boot, startStory, stub } from './helpers';
+import { action, boot, DEV_URL, screen, skipTutorial, startStory } from './helpers';
 
 const SAVE_KEY_PART = 'hearthwild';
 
 test.describe('save and continue', () => {
   test('progress survives a reload and Continue returns to the hearth', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await startStory(page);
-    await action(page, 'finish-tutorial').click();
-    await expect(action(page, 'open-map')).toBeVisible();
+    await skipTutorial(page);
+    await expect(screen(page, 'hearth')).toBeVisible();
 
     await page.reload();
     await expect(page.locator('#app[data-ready="true"]')).toBeVisible();
     await expect(action(page, 'continue')).toBeFocused();
     await action(page, 'continue').click();
-    await expect(stub(page, 'hearth')).toBeVisible();
-    await expect(action(page, 'open-map')).toBeVisible();
-    await expect(action(page, 'finish-tutorial')).toHaveCount(0);
+    await expect(screen(page, 'hearth')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
+    await expect(screen(page, 'hearth')).not.toHaveAttribute('data-step', 'carryFlame');
 
     const keys = await page.evaluate(() => Object.keys(localStorage));
     expect(keys.some((k) => k.includes(SAVE_KEY_PART))).toBe(true);
   });
 
   test('a new story over an old one asks first', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await startStory(page);
     await page.reload();
     await action(page, 'new-story').click();
@@ -39,7 +39,7 @@ test.describe('save and continue', () => {
   });
 
   test('a corrupt save is repaired and the player is told', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await startStory(page);
     const key = await page.evaluate(
       (part) => Object.keys(localStorage).find((k) => k.includes(part) && !k.endsWith(':audio')),

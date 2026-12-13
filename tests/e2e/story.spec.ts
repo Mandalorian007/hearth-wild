@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, screen, stub } from './helpers';
+import { action, boot, DEV_URL, screen } from './helpers';
 import {
   clearStage,
   closeHomecoming,
@@ -12,7 +12,7 @@ import {
 
 test.describe('new story', () => {
   test('new story → prologue → hearth', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await action(page, 'new-story').click();
     const story = screen(page, 'story');
     await expect(story).toHaveAttribute('data-chapter', 'prologue');
@@ -28,13 +28,13 @@ test.describe('new story', () => {
     await expect(action(page, 'turn-page')).toHaveText('Close the chapter');
 
     await action(page, 'turn-page').click();
-    await expect(stub(page, 'hearth')).toBeVisible();
-    await expect(action(page, 'finish-tutorial')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
+    await expect(screen(page, 'hearth')).toHaveAttribute('data-step', 'carryFlame');
     await expect(story).toHaveCount(0);
   });
 
   test('pages turn from the keyboard, back and forth', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await page.keyboard.press('Enter');
     const count = screen(page, 'story').locator('.hw-page-count');
     await expect(count).toHaveText('Page 1 of 3');
@@ -46,14 +46,14 @@ test.describe('new story', () => {
     await page.keyboard.press('Enter');
     await expect(count).toHaveText('Page 3 of 3');
     await page.keyboard.press('Enter');
-    await expect(stub(page, 'hearth')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
   });
 
   test('the prologue can be skipped', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await action(page, 'new-story').click();
     await action(page, 'skip-story').click();
-    await expect(stub(page, 'hearth')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
   });
 
   test('the whole story clicks through to an ending', async ({ page }) => {
@@ -72,7 +72,8 @@ test.describe('new story', () => {
     await readChapter(page, 'credits');
     // Home from the Ringworks: the report, then the hearth with the page to turn back.
     await closeHomecoming(page, null);
-    await expect(stub(page, 'hearth')).toBeVisible();
-    await expect(action(page, 'turn-back')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
+    // The road sign now offers to turn the last page back.
+    await expect(screen(page, 'hearth')).toHaveAttribute('data-ended', 'true');
   });
 });

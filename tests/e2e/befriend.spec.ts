@@ -5,7 +5,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { boot, DEV_URL, PREVIEW_URL, screen, shot, stub } from './helpers';
+import { boot, DEV_URL, PREVIEW_URL, screen, shot } from './helpers';
 
 const meadow = (page: Page) => screen(page, 'befriend');
 const mood = (page: Page) => meadow(page).getAttribute('data-mood');
@@ -61,7 +61,7 @@ test.describe('befriend', () => {
     await expect(root).toHaveAttribute('data-trust', '100');
     await shot(page, 'befriend-friends');
     // The flow takes everyone home.
-    await expect(stub(page, 'hearth')).toBeVisible({ timeout: 15_000 });
+    await expect(screen(page, 'hearth')).toBeAttached({ timeout: 15_000 });
     await expect(meadow(page)).toHaveCount(0);
   });
 

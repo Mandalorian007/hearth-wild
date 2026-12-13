@@ -13,12 +13,13 @@ _Updated by the PM._
 | rules-combat | 1 | ws/rules-combat | ✅ merged: bot wins all 20 stages on seeds 1–8; balance is bot-only (flame left high, light 7–29 per stage), loot/kit tables to align with hearth costs |
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
-| hearth-scene | 2 | ws/hearth-scene | 🏃 |
+| hearth-scene | 2 | ws/hearth-scene | ✅ merged: hearth scene with the playable first visit, building, jobs, hearthstone, rest; 761 unit / 49 e2e. Gamepad and frame rate unverified |
 | expedition-scene | 2 | ws/expedition-scene | ✅ merged: combat scene, HUD, Wardens, Ringworks, befriending meadow, dev `?bot=1`; 745 unit / 47 e2e. Feel, gamepad and frame rate unverified |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
 | plates | 2 | ws/plates | ✅ merged: 23 story plates, live title cover, atlas 186 → 75 MB (+3–16 MB on demand), parallax; 745 unit / 36 e2e |
 
 ## Notes
+- Hearth follow-ups (wave 3): no pad binding for `build`; toasts can cover a panel title at 720p; idle keepers stand over the traveller; `tutorial.objective.openPlans` names Twigjack; gear panel scrolls at 720p; night Hollow not yet seen in a screenshot; static art import removed the lazy chunk. After an ending the road sign offers `flow.turnBackPage()`. Shell specs skip the first visit through `__hw.flow` on the dev server; hearth.spec.ts plays it by hand.
 - Expedition follow-ups (wave 3): the walk-home confirm is a monkeypatch of `flow.retreat` in `run-seam.ts` (move into the pause panel/flow); meadow does not charge berries; first trip shows no blessing slots. journey/story e2e pass fights through `__hw.flow` on the dev server; a real full-run bot spec is still owed.
 - Art after plates: big figures (`hollow.<keeper>`, `warden.<element>`, `ringwright`) are lazy: scenes call `ctx.art.stage.prepare([...])` while loading or the figure misses its first frame. Worst case ~108 MB with several big figures on stage. Softer ink above 1080p. The six region plates share one composition (wave 3: vary them).
 - After plates lands: switch the map to the numeral-free plate, put `storyPlate` behind story/ending pages, recheck the title cover behind the menu. Hearth scene should offer `flow.turnBackPage()` after an ending. `Backspace` as cancel on the map is DOM-handled (engine buttonKeys lacks it).

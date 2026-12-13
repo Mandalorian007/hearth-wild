@@ -4,7 +4,7 @@
  * dev server through the flow (see journey-steps.ts); they have their own specs.
  */
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
+import { action, boot, DEV_URL, openMap, panel, screen, shot } from './helpers';
 import {
   clearStage,
   closeHomecoming,
@@ -26,7 +26,7 @@ test.describe('map', () => {
   }) => {
     await boot(page, DEV_URL);
     await toFirstHearth(page);
-    await action(page, 'open-map').click();
+    await openMap(page);
     const map = screen(page, 'map');
     const detail = map.locator('.hw-map-detail');
     await expect(map.locator('.hw-map-title')).toHaveText('The road to the Ringwright');
@@ -56,13 +56,13 @@ test.describe('map', () => {
     // Picking a stop never sets out.
     await expect(map).toBeVisible();
     await action(page, 'close-map').click();
-    await expect(action(page, 'open-map')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
   });
 
   test('the keys walk the road and Backspace goes home', async ({ page }) => {
     await boot(page, DEV_URL);
     await toFirstHearth(page);
-    await action(page, 'open-map').click();
+    await openMap(page);
     const detail = screen(page, 'map').locator('.hw-map-detail');
     await expect(detail).toHaveAttribute('data-dest', 'highDraught');
     await tap(page, 'ArrowRight');
@@ -79,7 +79,7 @@ test.describe('map', () => {
     await tap(page, 'ArrowRight');
     await tap(page, 'Backspace');
     await expect(screen(page, 'map')).toHaveCount(0);
-    await expect(action(page, 'open-map')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
   });
 
   test('a freed region is marked, the next opens, and its chapter page plays once', async ({
@@ -89,7 +89,7 @@ test.describe('map', () => {
     await toFirstHearth(page);
     await freeRegion(page, 'highDraught');
 
-    await action(page, 'open-map').click();
+    await openMap(page);
     const detail = screen(page, 'map').locator('.hw-map-detail');
     await expect(action(page, 'place-highDraught')).toHaveAttribute('data-state', 'freed');
     await expect(action(page, 'place-greenwake')).toHaveAttribute('data-state', 'next');
@@ -131,7 +131,7 @@ test.describe('homecoming', () => {
     await shot(page, 'homecoming');
 
     await closeHomecoming(page, 'highDraught');
-    await expect(action(page, 'open-map')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
   });
 
   test('a fall is reported too, and the ground cleared stays cleared', async ({ page }) => {
@@ -150,7 +150,7 @@ test.describe('homecoming', () => {
     await tap(page, 'Escape');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
 
-    await action(page, 'open-map').click();
+    await openMap(page);
     await expect(screen(page, 'map').locator('.hw-map-detail')).toContainText('stage 2 of 3');
     // The chapter page was read on the first road: it does not play again.
     await action(page, 'embark-highDraught').click();
@@ -183,7 +183,7 @@ test.describe('the last page', () => {
     // Not yet: home with the road's report; the map then offers the last page again.
     await action(page, 'ending-back').click();
     await closeHomecoming(page, null);
-    await action(page, 'open-map').click();
+    await openMap(page);
     await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
       'data-state',
       'lastPage',
@@ -196,7 +196,7 @@ test.describe('the last page', () => {
     await action(page, 'ending-mend').click();
     await readChapter(page, 'mend');
     await readChapter(page, 'credits');
-    await expect(action(page, 'open-map')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
 
     // The title says where the story stands.
     await page.reload();
@@ -208,7 +208,7 @@ test.describe('the last page', () => {
     await action(page, 'continue').click();
 
     // Turn back the page from the map, and keep it instead: no credits a second time.
-    await action(page, 'open-map').click();
+    await openMap(page);
     await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
       'data-state',
       'ended',
@@ -218,7 +218,7 @@ test.describe('the last page', () => {
     await action(page, 'ending-keep').click();
     await readChapter(page, 'keep');
     await expect(screen(page, 'story')).toHaveCount(0);
-    await expect(action(page, 'open-map')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
   });
 
   test('Continue says the chapter and the keepers home', async ({ page }) => {

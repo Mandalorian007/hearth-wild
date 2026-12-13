@@ -1,6 +1,6 @@
 /** Steps shared by the journey and story specs: read a chapter, play a region through the stubs. */
 import { expect, type Page } from '@playwright/test';
-import { action, panel, screen } from './helpers';
+import { action, openMap, panel, screen, skipTutorial } from './helpers';
 
 export { tap } from './helpers';
 
@@ -62,13 +62,13 @@ export async function readChapter(page: Page, chapter: string): Promise<void> {
 export async function toFirstHearth(page: Page): Promise<void> {
   await action(page, 'new-story').click();
   await action(page, 'skip-story').click();
-  await action(page, 'finish-tutorial').click();
-  await expect(action(page, 'open-map')).toBeVisible();
+  await skipTutorial(page);
+  await expect(screen(page, 'hearth')).toBeVisible();
 }
 
 /** Hearth → map → Set out for `dest` (reading its chapter page if this is the first time). */
 export async function setOut(page: Page, dest: string, firstTime = true): Promise<void> {
-  await action(page, 'open-map').click();
+  await openMap(page);
   await expect(screen(page, 'map')).toBeVisible();
   await action(page, `place-${dest}`).click();
   await action(page, `embark-${dest}`).click();
@@ -89,5 +89,5 @@ export async function freeRegion(page: Page, region: Region): Promise<void> {
   for (let stage = 1; stage <= 3; stage++) await clearStage(page, stage);
   await finishBefriend(page);
   await closeHomecoming(page, region);
-  await expect(action(page, 'open-map')).toBeVisible();
+  await expect(screen(page, 'hearth')).toBeVisible();
 }

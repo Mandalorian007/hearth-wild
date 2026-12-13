@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, screen, startStory, stub, tap } from './helpers';
+import { action, boot, DEV_URL, panel, screen, startStory, tap } from './helpers';
 
 test.describe('pause', () => {
   test('Esc pauses and resumes; the title has no pause', async ({ page }) => {
@@ -15,7 +15,7 @@ test.describe('pause', () => {
     await expect(pause.getByRole('button', { name: 'Resume' })).toBeFocused();
     await tap(page, 'Escape');
     await expect(pause).toHaveCount(0);
-    await expect(stub(page, 'hearth')).toBeVisible();
+    await expect(screen(page, 'hearth')).toBeVisible();
 
     await page.waitForTimeout(400);
     await tap(page, 'Escape');
