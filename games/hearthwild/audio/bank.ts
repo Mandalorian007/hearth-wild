@@ -45,6 +45,8 @@ export const GAME_SFX = [
   'fall',
   'eat',
   'tonic',
+  'flameLow',
+  'berryTimed',
   // the Hollows
   'hit',
   'broken',
@@ -57,6 +59,7 @@ export const GAME_SFX = [
   'buildKnock',
   'buildDone',
   'gather',
+  'gatherDone',
   'haulDrop',
   'supper',
   'lampsOn',
@@ -119,6 +122,8 @@ export interface Recipe {
   maxVoices?: number;
   /** Random pitch spread per play, in cents, so repeats do not sound stamped out. */
   vary?: number;
+  /** Least seconds between two plays; a play inside the gap is dropped (`sfx` in `index.ts`). */
+  minGap?: number;
   render(): Mono | Channels;
 }
 
@@ -351,6 +356,42 @@ const SFX: Record<SfxName, Recipe> = {
             ),
             0.6,
           ],
+        ]),
+        SMALL_ROOM,
+      ),
+  },
+
+  /**
+   * The flame is low: two soft low notes falling a minor third over a held hum. Warm and
+   * worried, never an alarm: quiet, slow to speak, and at most once every few seconds.
+   */
+  flameLow: {
+    bus: 'sfx',
+    level: 0.22,
+    minGap: 6,
+    maxVoices: 1,
+    render: () =>
+      room(
+        mix([
+          [filter(pluck(hz(65), 1.1, 1.1, 0.25, 281), 'lowpass', 750), 0.9, 0],
+          [filter(pluck(hz(62), 1.4, 1.3, 0.22, 282), 'lowpass', 750), 1, 0.3],
+          [swell(osc(1.5, 'sine', hz(50)), 0.25, 0.9), 0.35, 0.05],
+        ]),
+        WARM_ROOM,
+      ),
+  },
+
+  /** A berry eaten at just the right moment: a small bright warm chime, up a fourth. */
+  berryTimed: {
+    bus: 'sfx',
+    level: 0.3,
+    maxVoices: 2,
+    render: () =>
+      room(
+        mix([
+          [bell(hz(81), 0.7, 0.16), 0.8, 0],
+          [bell(hz(86), 0.9, 0.24), 1, 0.07],
+          [pluck(hz(74), 0.5, 0.6, 0.4, 291), 0.4, 0],
         ]),
         SMALL_ROOM,
       ),
@@ -762,6 +803,20 @@ const SFX: Record<SfxName, Recipe> = {
       mix([
         [swell(whoosh(0.1, glide(1800, 3200, 0.1), 201, 0.8), 0.01, 0.07), 0.6, 0],
         [pluck(hz(74), 0.35, 0.4, 0.35, 202), 0.8, 0.03],
+      ]),
+  },
+
+  /** The gather ring closes: a round little pop and the note it lands on. */
+  gatherDone: {
+    bus: 'sfx',
+    level: 0.3,
+    vary: 60,
+    maxVoices: 2,
+    render: () =>
+      mix([
+        [decay(osc(0.16, 'sine', glide(260, 720, 0.05)), 0.002, 0.035), 1, 0],
+        [wood(620, 205, 0.12, 0.02), 0.35, 0.02],
+        [pluck(hz(81), 0.4, 0.5, 0.4, 206), 0.6, 0.035],
       ]),
   },
 

@@ -58,6 +58,10 @@ describe('the name lists', () => {
       'hurt',
       'fall',
       'eat',
+      // round 2: the low-flame warning, a well-timed berry, the gather ring closing
+      'flameLow',
+      'berryTimed',
+      'gatherDone',
       // UI
       'pageTurn',
       'chip',
@@ -155,6 +159,63 @@ describe('every sound, rendered and measured', () => {
     for (const name of ['strike1', 'strike2', 'strike3', 'hit', 'sidestep', 'gather'] as const) {
       expect(m(name).seconds).toBeLessThan(0.45);
     }
+  });
+
+  /** Sign changes per second of the first channel: a plain measure of how bright a sound is. */
+  const crossings = (name: SoundName): number => {
+    const c = sound(name).channels[0]!;
+    let n = 0;
+    for (let i = 1; i < c.length; i++) if (c[i]! >= 0 !== c[i - 1]! >= 0) n++;
+    return n / (c.length / SAMPLE_RATE);
+  };
+
+  it('makes the low-flame warning soft, low and seldom: a worry, not an alarm', () => {
+    const r = BANK.flameLow;
+    // Quieter than every hit and hurt, and than the cold telegraph it must never be taken for.
+    for (const loud of ['hurt', 'hit', 'telegraph', 'startle', 'fall'] as const) {
+      expect(r.level).toBeLessThan(BANK[loud].level);
+    }
+    expect(r.level).toBeLessThanOrEqual(0.24);
+    expect(r.minGap).toBeGreaterThanOrEqual(5);
+    expect(r.maxVoices).toBe(1);
+    // It carries a small tune, so it is never bent.
+    expect(r.vary).toBeUndefined();
+    expect(m('flameLow').seconds).toBeGreaterThan(1);
+    expect(m('flameLow').seconds).toBeLessThan(3.5);
+    // No hard front edge: no jump bigger than a 650 Hz tone at its level would make.
+    expect(m('flameLow').maxStep).toBeLessThan(0.02);
+    // Low and round: darker than the chime and than the cold telegraph.
+    expect(crossings('flameLow')).toBeLessThan(crossings('berryTimed') * 0.6);
+    expect(crossings('flameLow')).toBeLessThan(crossings('telegraph'));
+    // Only warnings are rate-limited.
+    for (const name of SFX_NAMES) {
+      if (name !== 'flameLow') expect(BANK[name].minGap, name).toBeUndefined();
+    }
+  });
+
+  it('makes the well-timed berry a bright chime over the plain bite', () => {
+    // A clear pitched ring, where the bite is a short crunch.
+    expect(m('berryTimed').seconds).toBeGreaterThan(m('eat').seconds);
+    expect(crossings('berryTimed')).toBeGreaterThan(1500);
+    expect(m('berryTimed').seconds).toBeLessThan(1.6);
+    expect(BANK.berryTimed.level).toBeLessThanOrEqual(BANK.eat.level + 0.06);
+    expect(BANK.berryTimed.vary).toBeUndefined();
+  });
+
+  it('makes the gather ring close with a short pop, a little over the pick itself', () => {
+    expect(m('gatherDone').seconds).toBeLessThan(0.6);
+    expect(BANK.gatherDone.level).toBeGreaterThan(BANK.gather.level);
+    expect(BANK.gatherDone.level).toBeLessThanOrEqual(0.32);
+    // The pop is at the front: the first 60 ms carry more than the next 60.
+    const c = sound('gatherDone').channels[0]!;
+    const w = Math.floor(0.06 * SAMPLE_RATE);
+    let a = 0;
+    let b = 0;
+    for (let i = 0; i < w; i++) {
+      a += c[i]! * c[i]!;
+      b += c[w + i]! * c[w + i]!;
+    }
+    expect(a).toBeGreaterThan(b);
   });
 
   it('makes the third strike the heaviest and each strike a step higher', () => {

@@ -5,6 +5,7 @@
  *   const audio = createGameAudio(ctx);      // ctx is the engine ctx (anything with `.audio`)
  *   audio.sfx('strike1');                    // one-shots, typed names
  *   audio.sfx('telegraph', { seconds: 0.7 }) // stretched to a wind-up
+ *   audio.sfx('flameLow');                   // rate-limited: safe to ask for every frame
  *   audio.music('hearthDay');                // cross-fades to a mood; null for silence
  *   audio.ambience('hearthCrackle');         // one looping ambience at a time
  *   const hum = audio.trustHum(); hum.set(0.4); hum.startle(); hum.stop();
@@ -104,6 +105,8 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 export const stretchRate = (natural: number, seconds: number): number =>
   Math.min(2, Math.max(0.5, natural / Math.max(0.01, seconds)));
 
+const NO_SFX_OPTS: SfxOptions = {};
+
 /** Let the page draw a frame between two sounds being built. */
 const breathe = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -177,7 +180,7 @@ export function createGameAudio(host: AudioHost, opts: GameAudioOptions = {}): G
   let ambienceVoice: Voice | null = null;
   let hum: { voice: Voice; trust: number } | null = null;
 
-  const sfx = (name: SfxName, o: SfxOptions = {}): Voice => {
+  const play = (name: SfxName, o: SfxOptions): Voice => {
     const recipe = BANK[name];
     let rate = o.rate ?? 1;
     if (o.seconds !== undefined) {
@@ -192,6 +195,24 @@ export function createGameAudio(host: AudioHost, opts: GameAudioOptions = {}): G
       delay: o.delay ?? 0,
       rate,
     });
+  };
+
+  /** When each rate-limited sound last played (audio clock), and the voice it got. */
+  const lastAt = new Map<SfxName, number>();
+  const lastVoice = new Map<SfxName, Voice>();
+
+  const sfx = (name: SfxName, o: SfxOptions = NO_SFX_OPTS): Voice => {
+    const gap = BANK[name].minGap;
+    const clock = engine.context;
+    if (gap === undefined || !clock || engine.state !== 'running') return play(name, o);
+    // Sounds that warn speak once in a while, however often they are asked for.
+    const held = lastVoice.get(name);
+    const at = lastAt.get(name);
+    if (held && at !== undefined && clock.currentTime - at < gap) return held;
+    const voice = play(name, o);
+    lastAt.set(name, clock.currentTime);
+    lastVoice.set(name, voice);
+    return voice;
   };
 
   const music = (mood: Mood | null, o?: { fade?: number }): void => director.setMood(mood, o);

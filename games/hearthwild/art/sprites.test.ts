@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BLESSINGS, BUILDINGS, ELEMENTS, KEEPERS, RESOURCES } from '../rules/types';
 import { allIconIds, iconSource } from './index';
 import { boilSeed, type Ctx2D, R, setCtx, setSeed } from './ink';
+import { SPRITE_FROST, SPRITE_RIM, spriteWgsl } from './shaders';
 import { ENEMIES, paintFrame, SPRITES, spriteDef, spriteIds } from './sprites';
 
 /** A Canvas2D stand-in that records every call and assignment as one growing hash. */
@@ -153,6 +154,90 @@ describe('sprites', () => {
       }
     }
     expect([...new Set(seen)]).toEqual([]);
+  });
+});
+
+/** Every fill and stroke colour a pose of a sprite is painted with, over all its frames. */
+function coloursOf(id: string, pose: string): Set<string> {
+  const seen = new Set<string>();
+  const make = (): unknown =>
+    new Proxy(
+      {},
+      {
+        get: (_t, key) => {
+          if (key === 'canvas') return { width: 640, height: 360 };
+          if (key === 'globalAlpha') return 1;
+          return () => make();
+        },
+        set: (_t, key, v) => {
+          if ((key === 'fillStyle' || key === 'strokeStyle') && typeof v === 'string') seen.add(v);
+          return true;
+        },
+      },
+    );
+  setCtx(make() as Ctx2D);
+  const d = spriteDef(id)!;
+  const def = d.poses[pose]!;
+  for (let i = 0; i < def.n; i++) {
+    setSeed(boilSeed(i));
+    paintFrame(d, def, i);
+  }
+  return seen;
+}
+
+/** The frost a Hollow is lit with: the ring's glow, the eye slits, the white of a cold fire. */
+const FROSTS = ['#bfeee6', '#c8f2ea', '#e9fbf7'];
+
+describe("a Warden's companion", () => {
+  it.each(KEEPERS.map((k) => [`hollow.${k}`]))('%s is lit frost while up, dark when down', (id) => {
+    for (const pose of ['idle', 'walk', 'windup', 'attack', 'hurt']) {
+      const up = coloursOf(id, pose);
+      expect(
+        FROSTS.some((f) => up.has(f)),
+        `${id}/${pose}`,
+      ).toBe(true);
+    }
+    // Down, it stays down (D-016): not one frost mark left on it.
+    const down = coloursOf(id, 'broken');
+    expect(FROSTS.filter((f) => down.has(f))).toEqual([]);
+    expect(down.size).toBeGreaterThan(1);
+  });
+
+  it('is the only kind of sprite whose frost the Stage lights', () => {
+    const lit = SPRITES.filter((d) => d.frostLit).map((d) => d.id);
+    expect(lit.sort()).toEqual(KEEPERS.map((k) => `hollow.${k}`).sort());
+  });
+});
+
+describe('the sprite shader', () => {
+  it("keys frost and nothing of a Hollow's body (the frost-only pass)", () => {
+    // The same arithmetic as SPRITE_FROST in shaders.ts, on the painters' own colours.
+    const step = (a: number, b: number, x: number) => {
+      const u = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return u * u * (3 - 2 * u);
+    };
+    const key = (hex: string) => {
+      const r = Number.parseInt(hex.slice(1, 3), 16) / 255;
+      const g = Number.parseInt(hex.slice(3, 5), 16) / 255;
+      const b = Number.parseInt(hex.slice(5, 7), 16) / 255;
+      return step(0.015, 0.06, g - Math.max(r, b * 0.9)) * step(0.25, 0.45, g);
+    };
+    for (const f of FROSTS) expect(key(f), f).toBeGreaterThan(0.95);
+    // Body, edge, vein, socket, the dead ring, ink: all stay dark.
+    for (const dark of ['#262030', '#737a98', '#4d5270', '#17131e', '#565c78', '#2a2130']) {
+      expect(key(dark), dark).toBe(0);
+    }
+    // Every colour a broken companion is painted with stays out of the lit pass.
+    for (const k of KEEPERS) {
+      for (const col of coloursOf(`hollow.${k}`, 'broken')) {
+        if (/^#[0-9a-f]{6}$/i.test(col)) expect(key(col), `${k} ${col}`).toBeLessThan(0.05);
+      }
+    }
+    const wgsl = spriteWgsl(2);
+    expect(wgsl).toContain(`mode == ${SPRITE_FROST}`);
+    expect(wgsl).toContain(`mode == ${SPRITE_RIM}`);
+    expect(wgsl).toContain('smoothstep(0.015, 0.06, s.g - max(s.r, s.b * 0.9))');
+    expect(wgsl).toContain('smoothstep(0.25, 0.45, s.g)');
   });
 });
 
