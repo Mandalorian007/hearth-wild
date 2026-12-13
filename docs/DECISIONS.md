@@ -308,3 +308,24 @@ code as it is.
 - **Decision:** Every sound effect sits in a weight class with a loudness target (`audio/levels.ts`: event, cue, impact, action, soft, tick), measured K-weighted, not by peak; a new sound without a class fails the build. The mood list grows from nine to fifteen: each region has its own key, tempo and voices, all in the blight's cold family (`regionMood`). Music stays 10 to 20 dB under effects. A quiet cue "under the music" means a quiet class, not bright, and a bounded amount over the music as played.
 - **Why:** Levelled by peak, sounds of one weight sat up to 3.6 dB apart, a daily supper cue was as loud as a fanfare, and a heal in a fight was as quiet as a button. Nobody has heard the result on speakers: it is a meter's judgement, not an ear's.
 - **Source:** `docs/workstreams/audio-r6.md`.
+
+## D-046 One set of controls at home and on the road; the verb for a thing at hand has its own place
+- **Date:** 2026-12-13
+- **Status:** Stands (amends D-015, D-041; built in rounds 6 and 7)
+- **Decision:** The traveller has the whole fighting kit at the hearth: Strike, Sidestep, blessings and Eat, on the same keys, pad buttons and touch buttons as on the road. On touch the innermost ring of the button cluster holds only what is always available (Strike, Sidestep), with blessings and Eat on the outer arc. The verb for a thing at hand (Use, Gather, Talk, Open, placing a plan) is not in that ring: it appears only when there is something at hand, in its own fixed place beside the cluster, and it never moves a fighting button. Pad Y is Eat everywhere; Plans at the hearth moves off Y. A thing the traveller's body touches is in reach, by one rule for keys, stick and tap-to-walk.
+- **Why:** The player's second and third playtests: skills should work at home so a change can be tried there, "the controls should remain consistent", and "the interaction items shouldn't be on the inner most button wheel since they are not always available options". Two cold reviews found a thing had to be stood on before its button appeared.
+- **Source:** `docs/workstreams/_round6.md` (hearth-r6 item 0), `_round7.md`, `gamepad-r6.md`, `cold-keys-3.md`, `cold-touch-3.md`.
+
+## D-047 A gamepad plays the whole game; prompts name the pad in hand
+- **Date:** 2026-12-13
+- **Status:** Stands. Checked with a mocked standard pad only, not a real controller.
+- **Decision:** Every scene is playable by pad alone. Glyphs follow the last device used and the pad's family (A/B/X/Y, Cross/Circle/Square/Triangle); the left stick picks left and right in menus (`menuLeft`, `menuRight`). A pad button that does nothing in a scene shows no keyboard name in its place.
+- **Why:** The pad column read "Q" for Eat at the hearth and "Button 14" for map arrows; a PlayStation pad kept Xbox names.
+- **Source:** `docs/workstreams/gamepad-r6.md`.
+
+## D-048 Round 7 direction from the third playtest
+- **Date:** 2026-12-13
+- **Status:** In progress
+- **Decision:** (1) Making gear is started in a moment and the bench works on its own, on the road too; the traveller never stands and waits. (2) Everything won (gear, a blessing, a keeper, a building, a hearth level, a Warden freed) lands with one shared moment: picture, name, what changed in plain numbers, light and a fanfare. (3) Gear is read at a glance: worn on the traveller, one plain line per piece. (4) The hearth has room for real choices at every point, and how the light grows is said and shown. (5) Each Warden has a voice and two or three phases that alternate pressure with an opening the player earns; the Warden is hurt in its openings.
+- **Why:** The player: crafting is a wait with nothing to do and no "hell yeah" when something is got; gear is hard to see and understand; Warden fights feel "run them down"; the base is cramped after the second keeper and it is not obvious how to make the lit area bigger.
+- **Source:** `docs/workstreams/_round7.md`.
