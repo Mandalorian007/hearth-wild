@@ -68,8 +68,9 @@ export const BINDINGS: Record<Action, Binding[]> = {
   interact: [{ key: 'KeyE' }, { padButton: 0 }],
   eat: [{ key: 'KeyQ' }, { padButton: 3 }],
   ledger: [{ key: 'Tab' }, { padButton: 8 }],
-  // Build has no pad button of its own yet (the owner decides); the hearth shows it on screen.
-  build: [{ key: 'KeyB' }],
+  // Plans are pad Y at the hearth. On the road Y eats and nothing reads `build`; the hearth's
+  // own context takes `eat` off Y while it is open.
+  build: [{ key: 'KeyB' }, { padButton: 3 }],
   pause: [{ key: 'Escape' }, { padButton: 9 }],
   menuUp: [
     { key: 'ArrowUp' },

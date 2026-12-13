@@ -17,6 +17,7 @@ import {
 } from '@thunderclap-engine/engine/ui';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
+import { inputMode, touchLabel } from './touch';
 
 export type ChipTone = 'parchment' | 'dusk' | 'lantern' | 'sage';
 
@@ -62,19 +63,32 @@ export function button(
 }
 
 /**
- * The key or button for an action. Holds both the keyboard and the gamepad glyph; CSS shows the
- * one for the device used last (`data-device` on the overlay root), so it never needs disposing.
+ * The key or button for an action. Holds the keyboard, the gamepad and the touch glyph; CSS shows
+ * the one for the device used last (`data-device` and `data-input` on the overlay root), so it
+ * never needs disposing.
  */
 export function keyGlyph(ctx: GameCtx, action: Action): HTMLElement {
-  return glyphPair(keyLabel(ctx, action), padLabel(ctx, action));
+  const el = glyphPair(keyboardLabel(ctx, action), padLabel(ctx, action), touchLabel(action));
+  const touch = el.querySelector<HTMLElement>('[data-for="touch"]');
+  if (touch) touch.dataset.act = action;
+  return el;
 }
 
 /** Standard-layout gamepad button names, by button index. */
 const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start'];
 
 /** The keyboard key bound to an action, as the player reads it ("E", "Space"), or null. */
-export function keyLabel(ctx: GameCtx, action: Action): string | null {
+export function keyboardLabel(ctx: GameCtx, action: Action): string | null {
   return ctx.input.glyphFor(action, 'keyboard')?.label ?? null;
+}
+
+/**
+ * What the hand in use presses for an action when it is not a gamepad, as plain text: the
+ * keyboard key ("E"), or on touch the name on the button ("Use"). Null when there is neither.
+ */
+export function keyLabel(ctx: GameCtx, action: Action): string | null {
+  const touch = inputMode(ctx.input.lastDevice) === 'touch' ? touchLabel(action) : null;
+  return touch ?? keyboardLabel(ctx, action);
 }
 
 /** The gamepad button bound to an action, by its usual name ("A", "LB", "Start"), or null. */
@@ -85,11 +99,19 @@ export function padLabel(ctx: GameCtx, action: Action): string | null {
   return (index !== undefined && PAD_NAMES[Number(index)]) || label;
 }
 
-/** A glyph pair from literal labels (for composites such as "W A S D"). */
-export function glyphPair(keys: string | null, pad: string | null): HTMLElement {
+/**
+ * A glyph set from literal labels (for composites such as "W A S D"). `touch` is what a finger
+ * taps; without it nothing shows on touch (menus are tapped where they are).
+ */
+export function glyphPair(
+  keys: string | null,
+  pad: string | null,
+  touch: string | null = null,
+): HTMLElement {
   const el = h('span', { class: 'hw-keys' });
   if (keys) el.append(h('kbd', { class: 'hw-key', 'data-for': 'keys' }, keys));
   if (pad) el.append(h('kbd', { class: 'hw-key', 'data-for': 'pad' }, pad));
+  if (touch) el.append(h('kbd', { class: 'hw-key', 'data-for': 'touch' }, touch));
   if (!keys || !pad) el.dataset.single = '';
   return el;
 }

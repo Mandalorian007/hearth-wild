@@ -185,6 +185,16 @@ const CSS = /* css */ `
 .tc-overlay .hw-keys { display: inline-flex; align-items: center; gap: 8px; }
 .tc-overlay[data-device="gamepad"] .hw-keys:not([data-single]) .hw-key[data-for="keys"],
 .tc-overlay:not([data-device="gamepad"]) .hw-key[data-for="pad"] { display: none; }
+/* Touch (ui/touch.ts sets data-input): the name on the button, round and gold like the button. */
+.tc-overlay .hw-key[data-for="touch"] {
+  border-radius: 999px; background: linear-gradient(168deg, var(--hw-glow) 0%, var(--hw-lantern) 80%);
+}
+.tc-overlay:not([data-input="touch"]) .hw-key[data-for="touch"],
+.tc-overlay[data-input="touch"] .hw-key[data-for="keys"],
+.tc-overlay[data-input="touch"] .hw-key[data-for="pad"] { display: none; }
+.tc-overlay:not([data-input="touch"]) .hw-controls [data-col="touch"],
+.tc-overlay[data-input="touch"] .hw-controls [data-col="keys"],
+.tc-overlay[data-input="touch"] .hw-controls [data-col="pad"] { display: none; }
 
 .tc-overlay .hw-objective::before {
   content: ''; width: 16px; height: 16px; flex: none; transform: rotate(45deg);
