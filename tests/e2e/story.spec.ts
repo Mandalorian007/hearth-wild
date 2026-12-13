@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
-import { action, boot, screen, stub } from './helpers';
+import { action, boot, DEV_URL, screen, stub } from './helpers';
 import {
+  clearStage,
   closeHomecoming,
   freeRegion,
   REGIONS,
@@ -57,14 +58,14 @@ test.describe('new story', () => {
 
   test('the whole story clicks through to an ending', async ({ page }) => {
     test.setTimeout(120_000);
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     // Each region: its chapter page, three stages, the keeper, the report, the turned page.
     for (const region of REGIONS) await freeRegion(page, region);
     // The Ringworks has two stages, then the last page (the real ending scene).
     await setOut(page, 'ringworks');
-    await action(page, 'clear-stage').click();
-    await action(page, 'clear-stage').click();
+    await clearStage(page);
+    await clearStage(page);
     await expect(screen(page, 'ending')).toBeVisible();
     await action(page, 'ending-mend').click();
     await readChapter(page, 'mend');

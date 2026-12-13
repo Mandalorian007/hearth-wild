@@ -40,9 +40,7 @@ test.describe('boot and title', () => {
 
   test('the dev server exposes the ctx and jumps to scenes', async ({ page }) => {
     await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=2`);
-    await expect(page.locator('.hw-screen[data-stub="expedition"] h3')).toContainText(
-      'stage 2 of 3',
-    );
+    await expect(screen(page, 'expedition')).toHaveAttribute('data-stage', '2');
     expect(await page.evaluate(() => '__hw' in window)).toBe(true);
   });
 

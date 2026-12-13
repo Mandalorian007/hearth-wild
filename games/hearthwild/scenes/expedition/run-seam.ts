@@ -74,6 +74,14 @@ function defaultKit(destination: DestinationId): ExpeditionKit {
 /** The kit and carry-over for the stage about to start. */
 export function openRun(ctx: GameCtx, destination: DestinationId): ExpeditionRun {
   const flow = runFlow(ctx);
+  // A stage opened straight from a dev route has no story behind it: give it the kit the
+  // campaign expects there (`&kit=save` keeps the saved hearth's kit).
+  if (import.meta.env.DEV) {
+    const q = new URLSearchParams(location.search);
+    if (q.get('scene') === 'expedition' && q.get('kit') !== 'save') {
+      return { kit: defaultKit(destination), carry: null };
+    }
+  }
   if (typeof flow.expeditionRun === 'function') {
     const run = flow.expeditionRun();
     if (run?.kit) return { kit: run.kit, carry: run.carry ?? null };

@@ -150,6 +150,8 @@ class ExpeditionScene implements GameScene {
     this.draw = new StageDraw(this.s);
     this.hud = new Hud(ctx, this.s);
     this.hud.fact('bot', bot ? '1' : '0');
+    this.hud.fact('stage', index + 1);
+    this.hud.fact('destination', this.params.destination);
     this.restoreRetreat = guardRetreat(ctx, () => resultOf(this.s));
     this.prepare(stage.destination === 'ringworks');
     ctx.post?.set(PICTURE_BOOK_POST);

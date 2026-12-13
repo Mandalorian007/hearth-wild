@@ -1,12 +1,15 @@
 /**
  * The journey: the map's states, the homecoming report, the last page and both endings, and
- * chapter pages that play once. The hearth, the stages and the keeper's meadow are whatever
- * scenes are present (stubs or real); these specs only use their flow buttons.
+ * chapter pages that play once. The hearth, the stages and the keeper's meadow are passed on the
+ * dev server through the flow (see journey-steps.ts); they have their own specs.
  */
 import { expect, test } from './fixtures';
-import { action, boot, panel, screen, shot } from './helpers';
+import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
 import {
+  clearStage,
   closeHomecoming,
+  fallInStage,
+  finishBefriend,
   freeRegion,
   REGIONS,
   readChapter,
@@ -21,7 +24,7 @@ test.describe('map', () => {
   test('shows the road: what is next, what is closed and why, and what you carry', async ({
     page,
   }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     await action(page, 'open-map').click();
     const map = screen(page, 'map');
@@ -57,7 +60,7 @@ test.describe('map', () => {
   });
 
   test('the keys walk the road and Backspace goes home', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     await action(page, 'open-map').click();
     const detail = screen(page, 'map').locator('.hw-map-detail');
@@ -82,7 +85,7 @@ test.describe('map', () => {
   test('a freed region is marked, the next opens, and its chapter page plays once', async ({
     page,
   }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     await freeRegion(page, 'highDraught');
 
@@ -100,18 +103,18 @@ test.describe('map', () => {
 
     // Going back to a freed region: no chapter page a second time.
     await action(page, 'embark-highDraught').click();
-    await expect(page.locator('.hw-screen[data-stub="expedition"]')).toBeVisible();
+    await expect(screen(page, 'expedition')).toBeVisible();
     await expect(screen(page, 'story')).toHaveCount(0);
   });
 });
 
 test.describe('homecoming', () => {
   test('reports the keeper who came home and what to do next', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     await setOut(page, 'highDraught');
-    for (let i = 0; i < 3; i++) await action(page, 'clear-stage').click();
-    await action(page, 'finish-befriend').click();
+    for (let i = 0; i < 3; i++) await clearStage(page);
+    await finishBefriend(page);
 
     const report = panel(page, 'hw-homecoming-panel');
     await expect(report).toBeVisible();
@@ -132,11 +135,11 @@ test.describe('homecoming', () => {
   });
 
   test('a fall is reported too, and the ground cleared stays cleared', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     await setOut(page, 'highDraught');
-    await action(page, 'clear-stage').click();
-    await action(page, 'fall').click();
+    await clearStage(page);
+    await fallInStage(page);
 
     const report = panel(page, 'hw-homecoming-panel');
     await expect(report.locator('.hw-home')).toHaveAttribute('data-kind', 'fell');
@@ -151,7 +154,7 @@ test.describe('homecoming', () => {
     await expect(screen(page, 'map').locator('.hw-map-detail')).toContainText('stage 2 of 3');
     // The chapter page was read on the first road: it does not play again.
     await action(page, 'embark-highDraught').click();
-    await expect(page.locator('.hw-screen[data-stub="expedition"] h3')).toContainText('stage 2');
+    await expect(screen(page, 'expedition')).toHaveAttribute('data-stage', '2');
   });
 });
 
@@ -160,14 +163,14 @@ test.describe('the last page', () => {
     page,
   }) => {
     test.setTimeout(120_000);
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     for (const region of REGIONS) await freeRegion(page, region);
 
     // The Ringworks: two stages, then the last page.
     await setOut(page, 'ringworks');
-    await action(page, 'clear-stage').click();
-    await action(page, 'clear-stage').click();
+    await clearStage(page);
+    await clearStage(page);
     const ending = screen(page, 'ending');
     await expect(ending).toBeVisible();
     await expect(action(page, 'ending-mend')).toContainText('Mend it');
@@ -219,7 +222,7 @@ test.describe('the last page', () => {
   });
 
   test('Continue says the chapter and the keepers home', async ({ page }) => {
-    await boot(page);
+    await boot(page, DEV_URL);
     await toFirstHearth(page);
     await freeRegion(page, 'highDraught');
     await page.reload();

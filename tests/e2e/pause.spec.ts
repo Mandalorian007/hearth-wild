@@ -49,7 +49,11 @@ test.describe('pause', () => {
     await tap(page, 'Escape');
     const pause = panel(page, 'hw-pause-panel');
     await pause.getByRole('button', { name: 'Walk home to the hearth' }).click();
-    await expect(pause).toHaveCount(0);
-    await expect(stub(page, 'hearth')).toBeVisible();
+    // Walking home gives up the stage, so it asks first.
+    const ask = page.locator('.tc-panel[data-confirm="retreat"]');
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: 'Walk home' }).click();
+    await expect(page.locator('.tc-panel[data-confirm="retreat"]')).toHaveCount(0);
+    await expect(screen(page, 'expedition')).toHaveCount(0);
   });
 });

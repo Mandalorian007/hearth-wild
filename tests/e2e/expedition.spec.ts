@@ -6,7 +6,7 @@
  */
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, stub } from './helpers';
+import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, stub, tap } from './helpers';
 
 const expedition = (page: Page) => screen(page, 'expedition');
 const url = (query: string) => `${DEV_URL}?scene=expedition&${query}`;
@@ -14,18 +14,6 @@ const url = (query: string) => `${DEV_URL}?scene=expedition&${query}`;
 /** A number the scene publishes on its root (`data-flame`, `data-tx`, `data-hollows`…). */
 async function fact(page: Page, name: string): Promise<number> {
   return Number(await expedition(page).getAttribute(`data-${name}`));
-}
-
-/**
- * Press a polled game key for two frames, so the game's fixed step sees it.
- * PM: after the merge with main, use `tap` from ./helpers instead (same behaviour).
- */
-async function tap(page: Page, key: string): Promise<void> {
-  await page.keyboard.down(key);
-  await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
-  );
-  await page.keyboard.up(key);
 }
 
 test.describe('expedition', () => {
@@ -100,7 +88,7 @@ test.describe('expedition', () => {
   test('the pause menu walks you home, after asking', async ({ page }) => {
     await boot(page, url('dest=highDraught&stage=1&seed=3'));
     await expect(expedition(page)).toBeVisible();
-    await page.keyboard.press('Escape');
+    await tap(page, 'Escape');
     const pause = panel(page, 'hw-pause-panel');
     await pause.getByRole('button', { name: 'Walk home to the hearth' }).click();
     const ask = page.locator('.tc-panel[data-confirm="retreat"]');
@@ -112,7 +100,7 @@ test.describe('expedition', () => {
     // Staying closes the question and the menu: you are back in the glade.
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await page.waitForTimeout(300);
-    await page.keyboard.press('Escape');
+    await tap(page, 'Escape');
     await expect(pause).toBeVisible();
     await pause.getByRole('button', { name: 'Walk home to the hearth' }).click();
     await page
