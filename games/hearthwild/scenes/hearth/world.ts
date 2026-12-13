@@ -189,7 +189,7 @@ export function resolveWalk(p: Vec, state: HearthState): Vec {
 // ── Things the traveller can use ─────────────────────────────────────────────────────────
 
 export type SpotKind =
-  'hearthstone' | 'store' | 'node' | 'site' | 'haul' | 'bench' | 'craft' | 'keeper' | 'sign';
+  'hearthstone' | 'store' | 'node' | 'site' | 'bench' | 'craft' | 'keeper' | 'sign';
 
 /** Something within reach of E. `id` is a building uid, a node id or a keeper's index. */
 export interface Spot {
@@ -287,15 +287,8 @@ export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out:
     const b = buildings[i]!;
     let kind = spotKindOf(b);
     if (!kind) continue;
-    // Gear in the making here: hands can help, as with a building going up.
-    // Gear in the making holds the spot even with goods waiting: E keeps one job at a time,
-    // and the goods wait (or a keeper carries them) till the gear is done.
-    if (
-      (kind === 'bench' || (kind === 'haul' && BENCHES.includes(b.kind))) &&
-      craftAt(state, b.uid)
-    ) {
-      kind = 'craft';
-    }
+    // Gear in the making here: the bench says so (it works alone, D-049.5).
+    if (kind === 'bench' && craftAt(state, b.uid)) kind = 'craft';
     const def = BUILDING_DEFS[b.kind];
     const s = put(out, n++, kind, b.uid, (b.x + def.w / 2) * CELL, (b.y + def.h / 2) * CELL);
     s.hw = (def.w * CELL) / 2 - SOLID.side;
@@ -463,6 +456,33 @@ export function keeperSpot(state: HearthState, k: KeeperState, index: number, ou
   out.x = Math.cos(a) * 190;
   out.y = Math.sin(a) * 110 + 70;
   return out;
+}
+
+/**
+ * The building a keeper rests beside because the store has plenty of what it makes (the saw at
+ * `HEARTH.woodTarget`, the still at `HEARTH.tonicTarget`): it is drawn there, by the full pile,
+ * so a keeper that is not working is never a puzzle. null when it is not resting at plenty.
+ */
+export function restingAt(state: HearthState, k: KeeperState): BuildingState | null {
+  if (k.activity !== 'idle' || k.blocked !== 'plenty') return null;
+  const jobs = JOBS_OF_KEEPER[k.id];
+  for (let i = 0; i < jobs.length; i++) {
+    const job = jobs[i]!;
+    if (job !== 'lumber' && job !== 'brewing') continue;
+    const kind = JOB_DEFS[job].site;
+    if (!kind) continue;
+    const buildings = state.buildings;
+    for (let j = 0; j < buildings.length; j++) {
+      const b = buildings[j]!;
+      if (b.kind === kind && b.built) return b;
+    }
+  }
+  return null;
+}
+
+/** What a keeper resting at plenty has plenty of. */
+export function plentyOf(b: BuildingState): ResourceId {
+  return b.kind === 'still' ? 'tonics' : 'wood';
 }
 
 /** The keeper sprite pose for what it is doing once it has arrived. */

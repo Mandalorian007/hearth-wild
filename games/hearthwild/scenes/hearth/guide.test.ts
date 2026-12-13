@@ -12,6 +12,7 @@ import {
   placePlan,
   queueUpgrade,
   setPin,
+  supperNeed,
 } from '../../rules/hearth';
 import { build, clear, home, nestAll, run } from '../../rules/hearth/testkit';
 import { RESOURCES } from '../../rules/types';
@@ -45,13 +46,13 @@ describe('the first berries', () => {
 });
 
 describe('what to do next', () => {
-  it('asks for berries when the pack is empty and the store has none', () => {
-    expect(nextGoal(createHearth(1), view()).step).toBe('pickForPack');
+  it('asks for berries when the store has none for the road', () => {
+    expect(nextGoal(createHearth(1), view()).step).toBe('pickForRoad');
   });
 
-  it('points to the road when the pack is ready and nobody is home yet', () => {
+  it('points to the road when there is food for the road and nobody is home yet', () => {
     const state = createHearth(1);
-    state.pack.berries = 4;
+    state.stock.berries = 4;
     // The first staff is a step of the opening (D-049.5): it is behind any hearth that is left.
     state.gear.staff = 1;
     expect(nextGoal(state, view())).toEqual({
@@ -63,20 +64,30 @@ describe('what to do next', () => {
     });
   });
 
-  it('asks for more berries while the pack is light, and never once it holds a few', () => {
+  it('asks for more berries while the sign would pack few, and never once it would pack a few', () => {
     const state = createHearth(1);
-    state.pack.berries = 2;
+    state.stock.berries = 2;
     expect(packLight(state)).toBe(true);
-    expect(nextGoal(state, view()).step).toBe('pickForPack');
-    state.stock.berries = 5;
-    expect(nextGoal(state, view()).step).toBe('fillPack');
-    state.pack.berries = 3;
+    expect(nextGoal(state, view()).step).toBe('pickForRoad');
+    state.stock.berries = 3;
+    expect(packLight(state)).toBe(false);
+    expect(nextGoal(state, view()).step).not.toBe('pickForRoad');
+    // Nothing is carried at home (D-055): the pack itself is never what is asked about.
+    expect(state.pack.berries).toBe(0);
+  });
+
+  it('leaves the keepers their supper when it counts what the sign would pack', () => {
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    state.stock.berries = supperNeed(state) + 1;
+    expect(packLight(state)).toBe(true);
+    state.stock.berries = supperNeed(state) + 3;
     expect(packLight(state)).toBe(false);
   });
 
   it('says to stay when there is no road left', () => {
     const state = createHearth(1);
-    state.pack.berries = 4;
+    state.stock.berries = 4;
     state.gear.staff = 1;
     expect(nextGoal(state, view({ roadAhead: false })).step).toBe('stay');
   });
@@ -113,7 +124,7 @@ describe('what to do next', () => {
   it('always has something to do once a keeper is home', () => {
     const state = createHearth(1);
     addKeeper(state, 'twigjack');
-    state.pack.berries = 4;
+    state.stock.berries = 4;
     const steps = new Set<string>();
     for (const roadAhead of [true, false]) {
       for (const atHearthstone of [true, false]) {
@@ -140,7 +151,6 @@ describe('never at a loose end (hearth-truth)', () => {
   const settled = (stock: Parameters<typeof home>[1]) => {
     const state = home(['twigjack'], stock);
     nestAll(state);
-    state.pack.berries = 6;
     state.loadout[0] = 'galeStep';
     return state;
   };
@@ -158,7 +168,6 @@ describe('never at a loose end (hearth-truth)', () => {
     // The cloak is the piece with a bench of its own (the first staff is bound at the store).
     const state = home(['twigjack', 'tumblemoss'], { berries: 40, wood: 60, stone: 60, fibre: 60 });
     nestAll(state);
-    state.pack.berries = 6;
     state.loadout[0] = 'galeStep';
     state.loadout[1] = 'rootSnare';
     state.gear.staff = 1;
@@ -183,8 +192,9 @@ describe('never at a loose end (hearth-truth)', () => {
     if (!r.ok) throw new Error('setup');
     // Twigjack raises it by day: hands are only offered ("lend a hand"), after any errand.
     expect(nextGoal(state, view()).step).toBe('helpRaise');
-    state.pack.berries = 0;
-    expect(nextGoal(state, view()).step).toBe('fillPack');
+    state.stock.berries = 0;
+    expect(nextGoal(state, view()).step).toBe('pickForRoad');
+    state.stock.berries = 40;
     // Pinned to its job, nobody will: then the hands are wanted.
     setPin(state, 'twigjack', 'lumber');
     expect(nextGoal(state, view())).toEqual({ step: 'raisePlan', building: 'sawmill', uid: r.uid });
@@ -217,11 +227,10 @@ describe('never at a loose end (hearth-truth)', () => {
 });
 
 describe('a plan waiting on goods, and a hearth with nothing left to build (H-5, H-7)', () => {
-  /** Twigjack home and nested, the pack full, its blessing carried, the ledger read. */
+  /** Twigjack home and nested, the store stocked, its blessing carried, the ledger read. */
   const late = (stock: Parameters<typeof home>[1]) => {
     const state = home(['twigjack'], stock);
     nestAll(state);
-    state.pack.berries = 6;
     state.loadout[0] = 'galeStep';
     return state;
   };

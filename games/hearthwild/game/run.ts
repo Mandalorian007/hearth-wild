@@ -172,9 +172,6 @@ function fromCare(lines: readonly ReportLine[]): HomecomingResult['next'] | null
       case 'home.idle.noBuilding.short':
         // The store cannot pay for the plan yet: say what to gather, not "set it down".
         return { id: 'fix.planShort', params: l.params };
-      case 'home.idle.siteFull':
-      case 'home.waiting':
-        return { id: 'journey.next.haul', params: l.params };
       case 'home.idle.storeFull':
         return { id: 'journey.next.store', params: l.params };
       case 'home.lacks.ore':

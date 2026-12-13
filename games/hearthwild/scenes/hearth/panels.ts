@@ -12,6 +12,7 @@ import { line } from '../../content/lines';
 import {
   BLESSING_NAMES,
   BUILDING_NAMES,
+  goodsList,
   hearthLine,
   JOB_NAMES,
   KEEPER_NAMES,
@@ -25,7 +26,6 @@ import {
   blessingStatus,
   cancelPlan,
   effortOf,
-  fillPack,
   type HearthState,
   type HomecomingReport,
   hasNest,
@@ -35,12 +35,12 @@ import {
   openSlots,
   packCapacity,
   queueUpgrade,
+  roadPack,
   setLoadout,
   setPin,
-  spareBerries,
+  shown,
   stockChips,
   supperNeed,
-  topUpRoom,
   underWork,
   upgradeBuilding,
   warmthProgress,
@@ -55,7 +55,6 @@ import {
   type KeeperId,
   MAX_SLOTS,
   RESOURCES,
-  type ResourceId,
   type Stock,
 } from '../../rules/types';
 import { button, openPanel } from '../../ui/kit';
@@ -830,38 +829,42 @@ export class HomePanels {
     );
   }
 
-  // ── The store and the pack ─────────────────────────────────────────────────────────────
+  // ── The store ──────────────────────────────────────────────────────────────────────────
 
+  /**
+   * The store is a list (D-055): what it holds, what supper keeps, and what the road sign will
+   * pack. Nothing is taken or put back by hand, so the card has one button: Close.
+   */
   store(): void {
     this.show(
       'store',
       line('ui.store.title'),
       (root) => {
         const state = this.host.state();
-        const size = packCapacity(state);
-        const packed = state.pack.berries + state.pack.tonics;
         root.append(p('hw-lead', line('ui.store.lead')));
-        root.append(h('h3', null, line('ui.store.stock')));
         const chips = stockChips(state);
-        const stock = h('div', { class: 'hw-costs' });
+        if (chips.length === 0) {
+          root.append(p(null, line('hearthScene.store.empty')), this.closeRow());
+          return;
+        }
+        const list = h('ul', { class: 'hw-store-list' });
         for (const c of chips) {
-          stock.append(
+          const what =
+            c.res === 'berries' || c.res === 'tonics' ? line(`hearthScene.store.${c.res}`) : '';
+          list.append(
             h(
-              'span',
-              { class: 'hw-cost', 'data-res': c.res },
-              this.icon(`resource:${c.res}`, 34),
-              h('span', null, `${RESOURCE_LABELS[c.res]} ${c.n}`),
+              'li',
+              { class: 'hw-store-row', 'data-res': c.res, 'data-full': c.n >= c.cap ? '' : null },
+              this.icon(`resource:${c.res}`, 40),
+              h('span', { class: 'hw-store-name' }, RESOURCE_LABELS[c.res]),
+              h('b', null, String(c.n)),
+              h('span', { class: 'hw-dim' }, line('hearthScene.store.of', { cap: c.cap })),
+              h('span', { class: 'hw-store-what' }, what),
             ),
           );
         }
-        if (chips.length === 0) stock.append(h('span', null, line('hearthScene.store.empty')));
-        else {
-          stock.append(
-            h('span', { class: 'hw-dim' }, line('hearthScene.store.room', { cap: chips[0]!.cap })),
-          );
-        }
-        root.append(stock);
-        // What the keepers eat at dusk, said where the food is: the pack never takes it.
+        root.append(list);
+        // What the keepers eat at dusk, said where the food is: the road never takes it.
         const supper = supperNeed(state);
         if (supper > 0) {
           root.append(
@@ -873,94 +876,21 @@ export class HomePanels {
             ),
           );
         }
-
-        root.append(
-          h(
-            'h3',
-            null,
-            `${line('ui.store.pack')} · ${line('ui.store.packRoom', { count: packed, max: size })}`,
-          ),
-        );
-        const setPack = (berries: number, tonics: number): void => {
-          const r = fillPack(this.host.state(), { berries, tonics });
-          if (!r.ok) {
-            this.refuse({ id: r.reason, params: r.params });
-            return;
-          }
-          this.ctx.sfx('gather');
-          this.did();
-        };
-        const rowOf = (res: 'berries' | 'tonics'): HTMLElement => {
-          const have = state.pack[res];
-          const inStore = state.stock[res];
-          const full = packed >= size;
-          // Berries beyond supper only: the rest is the keepers'.
-          const kept = res === 'berries' && inStore >= 1 && spareBerries(state) < 1;
-          const take = this.act(
-            `pack-${res}-take`,
-            line('ui.store.take'),
-            () => {
-              const s = this.host.state();
-              setPack(
-                s.pack.berries + (res === 'berries' ? 1 : 0),
-                s.pack.tonics + (res === 'tonics' ? 1 : 0),
-              );
-            },
-            { disabled: full || inStore < 1 || kept },
+        // What the road sign will pack: shown once the store has held food (D-054).
+        if (shown(state, 'pack')) {
+          const road = roadPack(state);
+          const n = road.berries + road.tonics;
+          root.append(
+            h(
+              'p',
+              { class: 'hw-road', 'data-road': String(n), 'data-max': packCapacity(state) },
+              n > 0 ? line('ui.store.road', { goods: goodsList(road) }) : line('ui.store.roadNone'),
+            ),
           );
-          const back = this.act(
-            `pack-${res}-back`,
-            line('ui.store.putBack'),
-            () => {
-              const s = this.host.state();
-              setPack(
-                s.pack.berries - (res === 'berries' ? 1 : 0),
-                s.pack.tonics - (res === 'tonics' ? 1 : 0),
-              );
-            },
-            { disabled: have < 1 },
-          );
-          const why =
-            inStore < 1
-              ? line('ui.store.none')
-              : full
-                ? line('ui.store.packFull')
-                : kept
-                  ? line('hearthScene.store.supperKept')
-                  : '';
-          const text = h('div', null, p(null, line(`hearthScene.store.${res}`)));
-          if (why) text.append(p('hw-why', why));
-          return h(
-            'div',
-            { class: 'hw-pack-row', 'data-res': res },
-            this.icon(`resource:${res}`, 52),
-            h('span', null, RESOURCE_LABELS[res as ResourceId], ' ', h('b', null, String(have))),
-            text,
-            take,
-            back,
-          );
-        };
-        root.append(rowOf('berries'), h('hr', { class: 'hw-rule' }), rowOf('tonics'));
-        const fill = this.act(
-          'pack-fill',
-          line('ui.store.fill'),
-          () => {
-            const r = fillPack(this.host.state());
-            if (!r.ok) {
-              this.refuse({ id: r.reason, params: r.params });
-              return;
-            }
-            this.ctx.sfx('gather');
-            this.did();
-          },
-          {
-            primary: true,
-            disabled: topUpRoom(state) < 1,
-          },
-        );
-        root.append(this.closeRow(fill));
+        }
+        root.append(this.closeRow());
       },
-      'pack-fill',
+      'close',
     );
   }
 
@@ -996,10 +926,7 @@ export class HomePanels {
 
 /** Advice to an idle keeper is a suggestion, not a fault: warning colour is for real trouble. */
 function fixTone(state: string): string {
-  return state === 'state.idle' ||
-    state === 'state.waiting' ||
-    state === 'state.foraging' ||
-    state === 'state.content'
+  return state === 'state.idle' || state === 'state.waiting' || state === 'state.content'
     ? 'hw-advice'
     : 'hw-why';
 }

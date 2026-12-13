@@ -153,7 +153,7 @@ describe('what the chip says about gear', () => {
   it('leaves every nearer goal alone', () => {
     const state = home();
     const say = newGearSay();
-    const goal: Goal = { step: 'fillPack' };
+    const goal: Goal = { step: 'pickForRoad' };
     expect(gearGoal(goal, state, view(), say)).toBe(goal);
     expect(say.kind).toBeNull();
     expect(say.sig).toBe(0);

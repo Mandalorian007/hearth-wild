@@ -252,7 +252,6 @@ describe('no carrying, and no deadlock', () => {
     // Every berry and plank made is in the store or was eaten: none waits anywhere.
     expect(state.stock.wood).toBe(state.tally.made.wood);
     expect(state.tally.made.berries).toBeGreaterThan(0);
-    expect(report.lines.some((l) => l.id === 'home.waiting')).toBe(false);
     const ate = report.events.filter((e) => e.type === 'ate');
     expect(ate.length).toBeGreaterThanOrEqual(4);
     expect(blessingStatus(state, 'twigjack')?.dimmed).toBe(false);

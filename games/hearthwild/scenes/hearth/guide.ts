@@ -14,17 +14,15 @@ import {
   craftAt,
   gearRows,
   type HearthState,
-  hungerShort,
   type LedgerRow,
   ledgerRows,
   nestOf,
   openSlots,
   packCapacity,
-  packRoom,
   planCost,
   planLock,
+  roadPack,
   suggest,
-  topUpRoom,
   underWork,
 } from '../../rules/hearth';
 import {
@@ -60,16 +58,16 @@ export type Goal =
   | { step: 'gatherFor'; building: BuildingId; res: ResourceId; short: number }
   | { step: 'chooseBlessing' }
   | { step: 'carryBlessing'; blessing: BlessingId }
-  | { step: 'fillPack' }
-  | { step: 'feed'; keeper: KeeperId; from: 'pack' | 'bush' }
-  | { step: 'pickForPack' }
+  /** A keeper went hungry: it eats the moment the store holds its supper, so pick berries. */
+  | { step: 'feed'; keeper: KeeperId }
+  /** The road sign would pack little: pick berries, which land in the store. */
+  | { step: 'pickForRoad' }
   | { step: 'openLedger' }
   | { step: 'buildWork'; building: BuildingId; keeper: KeeperId }
   | { step: 'makeGear'; gear: GearId; level: number; at: BuildingId }
   | { step: 'helpRaise'; building: BuildingId; uid: number }
   | { step: 'helpGear'; gear: GearId; level: number; uid: number }
   | { step: 'gatherForGear'; gear: GearId; level: number; res: ResourceId; short: number }
-  | { step: 'haul'; uid: number }
   /**
    * `res`: a plan waits on goods the meadow has none of (`short` more, for `building`), so the
    * chip can name the good and the road that has it. null when no plan waits.
@@ -181,9 +179,10 @@ export function packWanted(state: HearthState): number {
   return Math.min(HEARTH.fewBerries, packCapacity(state));
 }
 
-/** The pack is lighter than the road wants. */
+/** What the road sign would pack now (`roadPack`) is lighter than the road wants. */
 export function packLight(state: HearthState): boolean {
-  return state.pack.berries + state.pack.tonics < packWanted(state);
+  const pack = roadPack(state);
+  return pack.berries + pack.tonics < packWanted(state);
 }
 
 /** Anything is going up or being made, so there is work that carries on. */
@@ -283,8 +282,6 @@ export function roadWith(
   return null;
 }
 
-/** Goods waiting at a worksite before the chip asks the traveller to carry them. */
-
 /** The goal once the first visit is behind the traveller. */
 export function nextGoal(state: HearthState, view: GuideView): Goal {
   if (view.placing) return { step: 'placePlan', building: view.placing };
@@ -303,12 +300,8 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
 
   // A keeper that went hungry eats the moment the store holds its supper: say how.
   const hungry = hungryKeeper(state);
-  if (hungry) {
-    const lack = hungerShort(state);
-    if (lack > 0 && state.pack.berries > 0) return { step: 'feed', keeper: hungry, from: 'pack' };
-    if (state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
-      return { step: 'feed', keeper: hungry, from: 'bush' };
-    }
+  if (hungry && state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
+    return { step: 'feed', keeper: hungry };
   }
 
   const blessing = blessingToCarry(state);
@@ -330,14 +323,15 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     if (a.kind === 'makeGear') return { step: 'makeGear', gear: a.gear, level: a.level, at: a.at };
   }
 
-  // Something to do while work is under way, which finishes without the traveller: carry,
-  // fill the pack, gather for the next plan; only then lend a hand.
-  // A fuller pack before setting out: from the store while it has food, else a few by hand.
-  if (view.roadAhead && packRoom(state) > 0) {
-    if (topUpRoom(state) > 0) return { step: 'fillPack' };
-    if (packLight(state) && state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
-      return { step: 'pickForPack' };
-    }
+  // Something to do while work is under way, which finishes without the traveller: pick for
+  // the road, gather for the next plan; only then lend a hand.
+  // The road sign packs from the store (D-055): when that would be little, a few by hand.
+  if (
+    view.roadAhead &&
+    packLight(state) &&
+    state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)
+  ) {
+    return { step: 'pickForRoad' };
   }
 
   // Nothing can be set down or asked for: gather what the next plan, then the next gear, lacks.

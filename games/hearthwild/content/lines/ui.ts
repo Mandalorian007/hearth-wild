@@ -132,15 +132,10 @@ export const UI = {
 
   // ------------------------------------------------------------------ store and pack
   'ui.store.title': 'The store',
-  'ui.store.lead': 'Everything the keepers have carried home.',
+  'ui.store.lead': 'Everything gathered, made and brought home.',
   'ui.store.stock': 'In the store',
-  'ui.store.pack': 'Your pack',
-  'ui.store.packRoom': '{count} of {max}',
-  'ui.store.take': 'Pack one',
-  'ui.store.putBack': 'Put one back',
-  'ui.store.fill': 'Fill the pack',
-  'ui.store.packFull': 'Your pack is full',
-  'ui.store.none': 'None in the store',
+  'ui.store.road': 'For the road: {goods}. The road sign packs it.',
+  'ui.store.roadNone': 'Nothing for the road yet. The road sign packs berries beyond supper.',
 
   // ------------------------------------------------------------------ forge and workbench
   'ui.forge.title': 'The forge',
@@ -171,7 +166,7 @@ export const UI = {
   'ui.map.notYet': 'The road does not reach here yet',
   'ui.map.next': 'The road leads here',
   'ui.map.stage': 'Stage {stage} of 3',
-  'ui.map.packEmpty': 'Your pack is empty. Fill it at the store first?',
+  'ui.map.packEmpty': 'Your pack is empty. Pick berries at home first?',
 
   // ------------------------------------------------------------------ homecoming report
   'ui.homecoming.title': 'When you come home',
@@ -310,7 +305,7 @@ export const UI_PARAMS: Partial<Record<UiLineId, Readonly<Record<string, string>
     comfort: 'one of the `ui.ledger.comfort.*` words',
   },
   'ui.ledger.pin.pinned': { job: 'job name, lower case' },
-  'ui.store.packRoom': { count: 'items in the pack', max: 'pack size' },
+  'ui.store.road': { goods: 'what the road sign would pack, as "4 berries and 2 tonics"' },
   'ui.map.heldBy': { warden: 'Warden name ("Gale")' },
   'ui.map.stage': { stage: 'stage number, 1 to 3' },
   'ui.title.edition': { edition: 'the version and short commit, as "v0.1.0 · 9e8653a"' },

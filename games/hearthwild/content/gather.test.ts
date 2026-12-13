@@ -13,6 +13,5 @@ describe('gathering reads the same in a glade and at the hearth', () => {
     // The hearth's HUD puts the key glyph in for `{key}` itself.
     expect(line('hearthScene.prompt.gather', { what: 'wood' })).toBe(glade.replace('E', '{key}'));
     expect(line('tutorial.prompt.gather')).toBe('Hold {key} to pick berries');
-    expect(line('hearthScene.prompt.packFull')).toBe('Pack full. Hold {key} to pick for the store');
   });
 });

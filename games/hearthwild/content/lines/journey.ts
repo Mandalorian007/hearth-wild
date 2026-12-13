@@ -54,7 +54,7 @@ export const JOURNEY = {
   'journey.map.carry': 'You carry',
   'journey.map.carry.flame': 'Flame {flame}',
   'journey.map.carry.pack': 'Pack: {goods}',
-  'journey.map.carry.packEmpty': 'Pack empty. Fill it at the store first.',
+  'journey.map.carry.packEmpty': 'Pack empty. Pick berries at home first.',
   'journey.map.carry.noBlessing': 'No blessing yet. The first keeper lends one.',
   // A slot with a blessing waiting for it at home: name the blessing.
   'journey.map.carry.emptySlot': 'An empty slot. Set {blessing} in it at the hearthstone.',
@@ -141,11 +141,10 @@ export const JOURNEY = {
   'journey.next.build': 'Put a keeper to building, so the {building} gets raised.',
   'journey.next.food': 'Bring in more berries. Supper comes first.',
   'journey.next.plan': 'Set down the {building} plan, so {keeper} has work.',
-  'journey.next.haul': 'Carry the goods from the {building} to the store.',
   'journey.next.store': 'Build up the store, so more fits.',
   'journey.next.ore': 'Bring ore home for the forge.',
   'journey.next.light': 'Keep the {building} inside the warm light.',
-  'journey.next.pack': 'Fill your pack at the store before you set out.',
+  'journey.next.pack': 'Pick berries before you set out. The road sign packs them.',
   'journey.next.road': 'The road leads to {place}. Open the map when you are ready.',
   // After a walk home (or a fall) from the meadow: the Warden is broken and the keeper waits.
   'journey.next.keeperWaits': 'Open the map and set out for {place} to bring {keeper} home.',

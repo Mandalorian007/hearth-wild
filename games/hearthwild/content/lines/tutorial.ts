@@ -21,7 +21,7 @@ export const PROMPT_MAX = 90;
 
 export const TUTORIAL = {
   // ------------------------------------------------------------------ a hearth at dusk
-  'tutorial.objective.carryFlame': 'Carry your flame to the hearthstone',
+  'tutorial.objective.carryFlame': 'Bring your flame to the hearthstone',
   'tutorial.prompt.move': 'Walk with {key}',
   'tutorial.note.gold': 'Gold light marks what is yours. Follow it.',
 
@@ -77,13 +77,11 @@ export const TUTORIAL = {
 
   'tutorial.objective.chooseBlessing': 'Choose your blessing at the hearthstone',
   'tutorial.prompt.hearthstone': 'Press {key} to open the hearthstone',
-  'tutorial.objective.carryBlessing': 'Carry {blessing} in your open slot',
+  'tutorial.objective.carryBlessing': 'Set {blessing} in your open slot',
   'tutorial.note.blessing':
     'A blessing is a power you call in a fight. Each keeper lends one. Choose here.',
 
-  'tutorial.objective.fillPack': 'Fill your pack at the store',
   'tutorial.prompt.store': 'Press {key} to open the store',
-  'tutorial.note.haulage': 'Twigjack hauls goods to the store now. You no longer have to.',
 
   // ------------------------------------------------------------------ the Greenwake and home
   'tutorial.prompt.blessing': 'Call {blessing} with {key}',

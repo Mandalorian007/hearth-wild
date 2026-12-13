@@ -516,7 +516,9 @@ export class HearthHud {
       this.pack.dataset.bump = '';
     }
     this.packText.textContent =
-      count === 0 ? line('ui.hud.packEmpty') : line('hearthScene.hud.packCount', { count, max });
+      count === 0
+        ? line('hearthScene.hud.packNone')
+        : line('hearthScene.hud.packCount', { count, max });
     this.pack.toggleAttribute('data-empty', count === 0);
     this.pack.dataset.berries = String(berries);
     this.pack.setAttribute('aria-label', line('hearthScene.hud.packAria', { count, max }));
