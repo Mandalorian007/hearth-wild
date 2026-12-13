@@ -34,7 +34,7 @@ entry points, and `rules/` does not import it at all.
 
 - `.github/workflows/ci.yml`: `pnpm check` and `pnpm build` on every push and pull request to `main`.
 - `.github/workflows/pages.yml`: `pnpm check`, `pnpm build`, then deploys `dist/` to GitHub Pages on every push to `main`.
-- `.github/workflows/e2e.yml`: the browser suite, started by hand only. It is not a gate, and it has never been run on a GitHub runner: the Linux WebGPU flags in `playwright.config.ts` are unproven.
+- `.github/workflows/e2e.yml`: the browser suite, started by hand only. It is not a gate. Two runs on GitHub's runners (2026-12-13, software WebGPU) had many tests fail on time limits and hit the job's 30 minute limit; the suite is gated locally on macOS instead.
 
 ## The browser suite
 
