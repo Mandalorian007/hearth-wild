@@ -1,9 +1,11 @@
 /**
  * The hearth's own stylesheet (hearth-scene): the heads-up chips and the home panels, on top
- * of the parchment kit. Design px (1920×1080), scaled like the kit's sheet. Gold is the only
- * accent; nothing here is frost.
+ * of the parchment kit. Design px (1920×1080), scaled like the kit's sheet. Gold is the
+ * accent. Frost appears in exactly two places, both harm: the warning for a plan held outside
+ * the warm light, and the arrow toward a Hollow that is off the page.
  */
 import { scaleFontSizes, toFrameUnits } from '@thunderclap-engine/engine/ui';
+import { PALETTE } from '../../ui/theme';
 
 const CSS = /* css */ `
 .tc-overlay .hw-hearth { pointer-events: none; }
@@ -124,6 +126,16 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-hearth-prompt .hw-chip[data-tone="why"] {
   background: #e8d9b4; border-style: dashed; font-weight: 500; font-size: 26px;
+}
+.tc-overlay .hw-hearth-prompt .hw-chip[data-tone="cold"] {
+  background: rgba(31, 26, 40, 0.94); color: ${PALETTE.frost}; border-color: ${PALETTE.frost};
+  box-shadow: 0 0 18px rgba(191, 238, 230, 0.45); font-weight: 600; font-size: 27px;
+}
+/* A Hollow off the page: frost, because it is harm. */
+.tc-overlay .hw-hearth-arrow {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -15px 0 0 -26px;
+  border-top: 15px solid transparent; border-bottom: 15px solid transparent; border-left: 52px solid ${PALETTE.frost};
+  filter: drop-shadow(0 0 3px var(--hw-ink)) drop-shadow(0 0 10px rgba(191, 238, 230, 0.8));
 }
 .tc-overlay .hw-hearth-bar {
   position: absolute; left: 28px; bottom: 26px; display: flex; gap: 14px; align-items: center;

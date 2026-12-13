@@ -195,18 +195,40 @@ export interface Spot {
   hh: number;
   /** How close the traveller must stand, measured from the box. */
   reach: number;
+  /** Nothing to do here just now (a picked-clean node): any live thing in reach comes first. */
+  dull: boolean;
 }
 
-const newSpot = (): Spot => ({ kind: 'sign', id: -1, x: 0, y: 0, hw: 0, hh: 0, reach: 0 });
+const newSpot = (): Spot => ({
+  kind: 'sign',
+  id: -1,
+  x: 0,
+  y: 0,
+  hw: 0,
+  hh: 0,
+  reach: 0,
+  dull: false,
+});
+
+/**
+ * Reach is measured from a box about what is drawn, so standing where the picture says you
+ * touch the thing offers it: the hearthstone's box runs down to its drawn foot, the
+ * road sign's up its post from `SIGN`.
+ */
+export const STONE_BOX = { y: 10, hw: 60, hh: 40 } as const;
+export const SIGN_BOX = { up: 60, hw: 50, hh: 70 } as const;
 
 const REACH = {
-  hearthstone: 190,
+  hearthstone: 180,
   building: 95,
   /** From the node's box, so standing beside it anywhere is near enough. */
   node: GATHER.reach - NODE_BOX.hw,
   keeper: 105,
-  sign: 130,
+  sign: 120,
 } as const;
+
+/** What a dull spot gives up to a live one: more than any reach, so the live one always wins. */
+const DULL = 1000;
 
 /** Buildings whose bench makes gear (the forge panel opens there). */
 const BENCHES: readonly BuildingId[] = ['sawmill', 'forge', 'gardenBed', 'storeShelf'];
@@ -224,6 +246,7 @@ function put(out: Spot[], n: number, kind: SpotKind, id: number, x: number, y: n
   s.hw = 0;
   s.hh = 0;
   s.reach = 0;
+  s.dull = false;
   return s;
 }
 
@@ -233,8 +256,14 @@ function put(out: Spot[], n: number, kind: SpotKind, id: number, x: number, y: n
  */
 export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out: Spot[]): number {
   let n = 0;
-  put(out, n++, 'hearthstone', -1, 0, 0).reach = REACH.hearthstone;
-  put(out, n++, 'sign', -1, SIGN.x, SIGN.y).reach = REACH.sign;
+  const stone = put(out, n++, 'hearthstone', -1, 0, STONE_BOX.y);
+  stone.hw = STONE_BOX.hw;
+  stone.hh = STONE_BOX.hh;
+  stone.reach = REACH.hearthstone;
+  const sign = put(out, n++, 'sign', -1, SIGN.x, SIGN.y - SIGN_BOX.up);
+  sign.hw = SIGN_BOX.hw;
+  sign.hh = SIGN_BOX.hh;
+  sign.reach = REACH.sign;
   const nodes = state.nodes;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i]!;
@@ -242,6 +271,7 @@ export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out:
     s.hw = NODE_BOX.hw;
     s.hh = (NODE_BOX.up + NODE_BOX.down) / 2;
     s.reach = REACH.node;
+    s.dull = node.amount < 1;
   }
   const buildings = state.buildings;
   for (let i = 0; i < buildings.length; i++) {
@@ -289,7 +319,9 @@ export function nearestSpot(spots: readonly Spot[], n: number, x: number, y: num
     if (d > s.reach) continue;
     // A keeper standing at a building should not hide the building: prefer the smaller box.
     // Nor should one waiting by the hearthstone take the hearthstone's place under E.
-    const score = d + (s.kind === 'keeper' ? 30 : s.kind === 'hearthstone' ? -60 : 0);
+    // A picked-clean node never talks over something that can be used.
+    const score =
+      d + (s.kind === 'keeper' ? 30 : s.kind === 'hearthstone' ? -60 : 0) + (s.dull ? DULL : 0);
     if (score < bestD) {
       bestD = score;
       best = s;

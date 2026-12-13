@@ -60,7 +60,8 @@ function move(ctx: GameCtx, action: KeyOf): HTMLElement {
   return el;
 }
 
-export type PromptTone = 'gold' | 'plain' | 'quiet' | 'why';
+/** `cold` is for harm only (frost): a plan set outside the warm light, a Hollow. */
+export type PromptTone = 'gold' | 'plain' | 'quiet' | 'why' | 'cold';
 
 export interface KeeperChip {
   id: KeeperId;
@@ -110,8 +111,16 @@ export class HearthHud {
   private dayF = -1;
   private rankKey = '';
   private keeperKey = '';
-  private promptKey = '';
-  private hintKey = '';
+  private promptText = '';
+  private promptAction: KeyOf | null = null;
+  private promptTone: PromptTone = 'plain';
+  private hintText = '';
+  private hintAction: KeyOf | null = null;
+  private hintTone: PromptTone = 'plain';
+  private readonly arrow = h('div', { class: 'hw-hearth-arrow', 'aria-hidden': 'true' });
+  private arrowX = -1;
+  private arrowY = -1;
+  private arrowA = -99;
   private hold = -1;
   private packKey = '';
   private packN = 0;
@@ -153,6 +162,8 @@ export class HearthHud {
     this.prompt.setAttribute('role', 'status');
     this.hint.hidden = true;
     root.append(h('div', { class: 'hw-hearth-prompt' }, this.hint, this.prompt));
+    this.arrow.hidden = true;
+    root.append(this.arrow);
 
     this.plansBtn = this.barButton('plans', line('hearthScene.button.plans'), 'build', () =>
       actions.plans(),
@@ -323,9 +334,13 @@ export class HearthHud {
 
   /** The prompt for the nearest thing. `text` may hold `{key}`; '' hides it. */
   setPrompt(text: string, action: KeyOf | null, tone: PromptTone): void {
-    const key = `${tone}|${action}|${text}`;
-    if (key === this.promptKey) return;
-    this.promptKey = key;
+    // Compared field by field: called every frame, so it must not build a string to do it.
+    if (text === this.promptText && action === this.promptAction && tone === this.promptTone) {
+      return;
+    }
+    this.promptText = text;
+    this.promptAction = action;
+    this.promptTone = tone;
     this.prompt.hidden = text === '';
     this.prompt.textContent = '';
     if (!text) return;
@@ -338,9 +353,10 @@ export class HearthHud {
 
   /** A second line above the prompt (placement: does it fit, and why not). */
   setHint(text: string, action: KeyOf | null, tone: PromptTone): void {
-    const key = `${tone}|${action}|${text}`;
-    if (key === this.hintKey) return;
-    this.hintKey = key;
+    if (text === this.hintText && action === this.hintAction && tone === this.hintTone) return;
+    this.hintText = text;
+    this.hintAction = action;
+    this.hintTone = tone;
     this.hint.hidden = text === '';
     this.hint.textContent = '';
     if (!text) return;
@@ -357,6 +373,24 @@ export class HearthHud {
     this.hold = v;
     this.prompt.style.setProperty('--hold', String(v));
     this.root.dataset.hold = String(v);
+  }
+
+  /**
+   * The frost arrow toward a Hollow that is off the page; frame px, or hidden. Frost because
+   * what it points at is harm. Quantised, so a still arrow writes nothing.
+   */
+  point(show: boolean, x = 0, y = 0, angle = 0): void {
+    const qx = show ? Math.round(x / 4) : -1;
+    const qy = show ? Math.round(y / 4) : -1;
+    const qa = show ? Math.round(angle * 20) : -99;
+    if (qx === this.arrowX && qy === this.arrowY && qa === this.arrowA) return;
+    this.arrowX = qx;
+    this.arrowY = qy;
+    this.arrowA = qa;
+    this.arrow.hidden = !show;
+    if (show) {
+      this.arrow.style.transform = `translate(calc(${qx * 4} * var(--tc-unit, 1px)), calc(${qy * 4} * var(--tc-unit, 1px))) rotate(${(qa / 20).toFixed(2)}rad)`;
+    }
   }
 
   setPack(berries: number, tonics: number, max: number): void {

@@ -61,7 +61,7 @@ export {
   warmRadius,
   warmth,
 } from './core';
-export { fetchingLoose } from './keepers';
+export { chooseTask, fetchingLoose } from './keepers';
 export { restUntilMorning, simulateAway } from './report';
 export {
   availablePlans,
