@@ -28,6 +28,7 @@ export {
   wardenSnagged,
   wardenTired,
 } from './facts';
+export { gladeSeat, openMended, settleGlade, standOff, walkGlade, wardenGround } from './glade';
 export type { BandShape, CircleShape, ConeShape, Shape } from './geom';
 export { pointInShape } from './geom';
 export { type CombatOptions, createCombat, MAX_STEP, NO_INPUT, stepCombat } from './sim';
