@@ -89,6 +89,7 @@ const CSS = /* css */ `
   margin: -6px 0 6px; text-align: center; font-size: 24px; line-height: 1.3; color: #f6e6bd;
   text-shadow: 0 2px 0 var(--hw-ink), 0 0 12px rgba(30, 25, 38, 0.9);
 }
+.tc-overlay .hw-where > span { white-space: nowrap; }
 .tc-overlay .hw-title[data-cover] .hw-where {
   background: rgba(30, 25, 38, 0.72); border-radius: 12px 16px 12px 18px; padding: 6px 14px; text-shadow: none;
 }
@@ -161,7 +162,12 @@ export class TitleScene implements GameScene {
     settings.dataset.action = 'settings';
 
     const where = canContinue ? whereLine(ctx.save.get()) : '';
-    const whereEl = h('p', { class: 'hw-where', 'data-role': 'where' }, where);
+    // Each part stays whole on a narrow screen: the line breaks at a dot, never inside a part.
+    const whereEl = h('p', { class: 'hw-where', 'data-role': 'where' });
+    where.split(' · ').forEach((part, i) => {
+      if (i > 0) whereEl.append(' · ');
+      whereEl.append(h('span', null, part));
+    });
 
     this.primary = canContinue ? resume : fresh;
     this.menu = h(

@@ -13,6 +13,7 @@
 import type { Frame } from '@thunderclap-engine/engine/render';
 import { h, menuNav } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
+import { GEAR_NAMES } from '../../content/lines/hearth';
 import { type JourneyLineId, journeyLine } from '../../content/lines/journey';
 import { STAGES } from '../../content/regions';
 import type { GameCtx, GameScene } from '../../game/ctx';
@@ -35,6 +36,7 @@ import {
   KEEPER_OF_REGION,
 } from '../../rules/types';
 import { button, chip, keyGlyph, mountScreen, type Screen } from '../../ui/kit';
+import { dimmedCarried, dimmedChip, dimmedNote } from './carry';
 import { lockedReason, ROAD_POINTS as MAP_POINTS } from './road';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
@@ -408,7 +410,8 @@ class MapScene implements GameScene {
     const badge: 'freed' | 'next' | 'locked' =
       state === 'freed' || state === 'ended' ? 'freed' : state === 'locked' ? 'locked' : 'next';
     const badgeChip = chip(
-      journeyLine(`journey.map.badge.${badge}`),
+      // The Ringworks is not a region to free: with the last page chosen, the book is read.
+      journeyLine(state === 'ended' ? 'journey.map.badge.read' : `journey.map.badge.${badge}`),
       badge === 'freed' ? 'sage' : badge === 'next' ? 'lantern' : 'parchment',
     );
     badgeChip.dataset.badge = badge;
@@ -509,6 +512,16 @@ class MapScene implements GameScene {
         'div',
         { class: 'hw-map-foot' },
         ...(away ? [h('p', { class: 'hw-map-away', 'data-role': 'away' }, this.awayLine())] : []),
+        // What the button below does, before it is pressed.
+        ...(state === 'ended'
+          ? [
+              h(
+                'p',
+                { class: 'hw-map-away', 'data-role': 'turn-back-note' },
+                journeyLine('journey.map.ended.turnBack'),
+              ),
+            ]
+          : []),
         go,
         back,
       ),
@@ -533,7 +546,8 @@ class MapScene implements GameScene {
     const row = h('div', { class: 'hw-row' });
     row.append(
       chip(journeyLine('journey.map.carry.flame', { flame: kit.maxFlame }), 'lantern'),
-      chip(journeyLine('journey.map.carry.staff', { level: kit.staffLevel })),
+      // The staff by the name the forge gives it ("Untempered staff"), not a bare level.
+      chip(GEAR_NAMES.staff[kit.staffLevel] ?? GEAR_NAMES.staff[0]),
     );
     if (kit.loadout.length === 0) {
       const none = chip(journeyLine('journey.map.carry.noBlessing'));
@@ -542,15 +556,20 @@ class MapScene implements GameScene {
     }
     // Empty slots say so once, after the blessings that are set.
     const empties = kit.loadout.filter((slot) => !slot).length;
+    const dimmed = dimmedCarried(hearth);
     for (const slot of kit.loadout) {
       if (!slot) continue;
+      const dim = slot.dimmed ? dimmed.find((d) => d.blessing === slot.blessing) : undefined;
+      const said = dim ? dimmedChip(dim) : null;
       const c = chip(
-        journeyLine(slot.dimmed ? 'journey.map.carry.dimmed' : 'journey.map.carry.blessing', {
-          blessing: slot.blessing,
-          tier: slot.tier,
-        }),
+        said
+          ? journeyLine(said.id, said.params)
+          : journeyLine('journey.map.carry.blessing', {
+              blessing: slot.blessing,
+              tier: slot.tier,
+            }),
       );
-      if (slot.dimmed) c.dataset.dimmed = '';
+      if (dim) c.dataset.dimmed = '';
       const icon = this.icon(`blessing:${slot.blessing}`, 80);
       if (icon) c.prepend(icon);
       row.append(c);
@@ -584,6 +603,13 @@ class MapScene implements GameScene {
     // Until a keeper is home, say once what a keeper and a blessing are.
     if (this.progress.freed.length === 0) {
       section.append(h('p', { 'data-role': 'gloss' }, journeyLine('journey.map.gloss')));
+    }
+    // A dimmed blessing says why, what it costs on this road, and what undoes it.
+    const note = dimmedNote(dimmed);
+    if (note) {
+      section.append(
+        h('p', { 'data-role': 'dimmed', 'data-line': note.id }, journeyLine(note.id, note.params)),
+      );
     }
     return section;
   }

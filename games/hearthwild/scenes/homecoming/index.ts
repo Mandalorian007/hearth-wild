@@ -70,8 +70,13 @@ const REPORT_ROOM = 5;
 const count = (stock: Record<string, number | undefined>): number =>
   Object.values(stock).reduce<number>((n, v) => n + (v ?? 0), 0);
 
-function headline(r: HomecomingResult): string {
+/** Home from the Ringworks with the last page chosen: the story is finished, the play is not. */
+const storyEnded = (ctx: GameCtx, r: HomecomingResult): boolean =>
+  r.kind === 'home' && r.destination === 'ringworks' && ctx.save.get().progress.ending !== null;
+
+function headline(ctx: GameCtx, r: HomecomingResult): string {
   const place = r.destination;
+  if (storyEnded(ctx, r)) return journeyLine('journey.home.ended');
   if (r.kind === 'keeper' && r.keeper)
     return journeyLine('journey.home.keeper', { keeper: r.keeper, place });
   if (r.kind === 'fell') return journeyLine('journey.home.fell', { place });
@@ -159,7 +164,12 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
   const root = h(
     'div',
     { class: 'hw-home', 'data-kind': r.kind },
-    h('div', { class: 'hw-home-head' }, h('p', { 'data-role': 'headline' }, headline(r)), rank),
+    h(
+      'div',
+      { class: 'hw-home-head' },
+      h('p', { 'data-role': 'headline' }, headline(ctx, r)),
+      rank,
+    ),
     h(
       'p',
       null,
@@ -173,6 +183,23 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
       ),
     ),
   );
+  // "What to do next" comes straight after the headline and the days, in the page itself
+  // (D-044): a screen reader and a small screen both meet it before the night's report.
+  const next = nextStep(ctx, r);
+  if (next.text) {
+    root.append(
+      h(
+        'div',
+        { class: 'hw-home-next', 'data-role': 'next', 'data-next': next.id },
+        h('h3', null, journeyLine('journey.home.nextTitle')),
+        h('p', null, next.text),
+      ),
+    );
+  }
+  // The book is finished and the hearth is not: say that play goes on, and how to choose again.
+  if (storyEnded(ctx, r)) {
+    root.append(h('p', { 'data-role': 'after' }, journeyLine('journey.home.after')));
+  }
   const again = resume(ctx, r);
   if (again) root.append(h('p', { 'data-role': 'resume' }, again));
   if (count(r.left) > 0) {
@@ -254,17 +281,6 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
     root.append(h('section', null, h('h3', null, journeyLine('journey.home.while')), list));
   }
 
-  const next = nextStep(ctx, r);
-  if (next.text) {
-    root.append(
-      h(
-        'div',
-        { class: 'hw-home-next', 'data-role': 'next', 'data-next': next.id },
-        h('h3', null, journeyLine('journey.home.nextTitle')),
-        h('p', null, next.text),
-      ),
-    );
-  }
   root.append(h('div', { class: 'hw-row', 'data-end': '' }, done));
   return root;
 }

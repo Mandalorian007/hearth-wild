@@ -12,7 +12,7 @@ import { line } from '../../content/lines';
 import { journeyLine } from '../../content/lines/journey';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import { ensureSceneCss } from '../../game/scene-css';
-import { button, mountScreen, type Screen } from '../../ui/kit';
+import { button, keyGlyph, mountScreen, type Screen } from '../../ui/kit';
 import { storyPlate } from '../story/plates';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
@@ -40,6 +40,12 @@ const CSS = /* css */ `
 .tc-overlay .hw-choice span { font-size: 26px; line-height: 1.3; }
 .tc-overlay .hw-choice span[data-role="then"] { font-weight: 600; border-top: 3px dashed rgba(42, 33, 48, 0.4); padding-top: 8px; }
 .tc-overlay .hw-ending-note { margin: 0; font-size: 24px; color: rgba(42, 33, 48, 0.8); }
+/* How to answer, for the hand in use: no answer starts focused, so the page says how to pick. */
+.tc-overlay .hw-ending-keys { margin: 0; font-size: 24px; font-weight: 600; color: var(--hw-ink); }
+.tc-overlay .hw-ending-keys > span { display: flex; align-items: center; gap: 10px; }
+.tc-overlay .hw-ending-keys .hw-key { min-width: 36px; height: 36px; font-size: 19px; }
+.tc-overlay:not([data-input="touch"]) .hw-ending-keys > [data-for="touch"],
+.tc-overlay[data-input="touch"] .hw-ending-keys > [data-for="keys"] { display: none; }
 `;
 
 class EndingScene implements GameScene {
@@ -91,6 +97,20 @@ class EndingScene implements GameScene {
           { class: 'hw-page-body' },
           h('p', null, line('story.ending.choice.a')),
           h('p', null, line('story.ending.choice.b')),
+        ),
+        h(
+          'p',
+          { class: 'hw-ending-keys', 'data-role': 'how', 'aria-hidden': 'true' },
+          h(
+            'span',
+            { 'data-for': 'keys' },
+            keyGlyph(ctx, 'menuLeft'),
+            keyGlyph(ctx, 'menuRight'),
+            journeyLine('journey.ending.keys'),
+            keyGlyph(ctx, 'confirm'),
+            journeyLine('journey.ending.choose'),
+          ),
+          h('span', { 'data-for': 'touch' }, journeyLine('journey.ending.touch')),
         ),
         h('div', { class: 'hw-choices', role: 'group' }, choice('mend'), choice('keep')),
         h(

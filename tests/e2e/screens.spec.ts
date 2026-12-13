@@ -140,7 +140,7 @@ for (const size of SIZES) {
           for (let i = 1; i < 12; i++) {
             await shotAndCheck(page, `story-${chapter}-${i}-${tag}`);
             const turn = action(page, 'turn-page');
-            if ((await turn.textContent()) === 'Begin') break;
+            if ((await turn.getAttribute('data-last')) === 'true') break;
             await turn.click();
           }
         }
