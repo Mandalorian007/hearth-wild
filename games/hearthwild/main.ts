@@ -71,7 +71,11 @@ const fn = (mod: unknown, name: string): ((...args: unknown[]) => unknown) | nul
 async function attachOptional(ctx: GameCtx): Promise<void> {
   try {
     const createArt = ART && fn(await ART(), 'createArt');
-    if (createArt) ctx.art = (await createArt(ctx)) as GameCtx['art'];
+    if (createArt) {
+      ctx.art = (await createArt(ctx)) as GameCtx['art'];
+      const post = (await ART?.()) as { PICTURE_BOOK_POST?: Parameters<typeof ctx.post.set>[0] };
+      if (post.PICTURE_BOOK_POST) ctx.post.set(post.PICTURE_BOOK_POST);
+    }
   } catch (err) {
     console.error('[hearthwild] art failed to start', err);
   }

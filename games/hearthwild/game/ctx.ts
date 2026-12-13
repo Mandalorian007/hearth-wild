@@ -8,6 +8,7 @@ import type { Scene } from '@thunderclap-engine/engine/core';
 import { isReducedMotion, watchReducedMotion } from '@thunderclap-engine/engine/platform';
 import type { Frame } from '@thunderclap-engine/engine/render';
 import { applyTextScale } from '@thunderclap-engine/engine/ui';
+import type { Art } from '../art';
 import type { GameAudio, Mood, SfxName, SfxOptions } from '../audio';
 import { line } from '../content/lines';
 import { createPanels, type Panels } from '../ui/panels';
@@ -29,7 +30,11 @@ export type Scenes = SceneFactories<GameScene, GameCtx>;
  * The art seam (contract C5, art workstream): `createArt(ctx)`. Typed loosely until it merges;
  * scenes test `ctx.art` and fall back to their own DOM and CSS when it is null.
  */
-export type ArtLike = Record<string, unknown>;
+export type ArtLike = Art & {
+  /** Optional seams the title and story reader look for (plates workstream). */
+  titleCover?: unknown;
+  storyPlate?: unknown;
+};
 
 /** The audio seam (contract C8, story-audio workstream): `createGameAudio(ctx)`. */
 export type GameAudioLike = GameAudio;
