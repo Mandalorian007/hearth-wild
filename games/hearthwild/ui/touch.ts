@@ -131,7 +131,7 @@ export function touchWords(action: Action): string | null {
   return action.startsWith('blessing') ? line('touch.key.blessing') : touchLabel(action);
 }
 
-/** The stick's reach in CSS px, and the fractions of it that read as nothing and as full tilt. */
+/** The stick's reach in CSS px on a phone, and the fractions of it that read as nothing and as full tilt. */
 export const STICK_RADIUS = 56;
 const DEAD = 0.14;
 const FULL = 0.9;
@@ -187,7 +187,8 @@ export class Stick {
   readonly v: [number, number] = [0, 0];
   active = false;
 
-  constructor(readonly radius = STICK_RADIUS) {}
+  /** Its reach in CSS px: it grows with the buttons on a big screen (`stickRadius`). */
+  constructor(public radius = STICK_RADIUS) {}
 
   /** A thumb came down at (px, py) with the stick's centre at (ox, oy). */
   begin(px: number, py: number, ox = px, oy = py): void {
@@ -453,9 +454,55 @@ export function touchUnit(view: { width: number; height: number }): number {
 
 const EDGE = 14;
 const RAD = Math.PI / 180;
-/** Degrees round the big button, 180 = level with it towards the screen's middle, 90 = above. */
-const INNER = [132, 180, 84] as const; // Use, Step, Eat
-const OUTER = [174, 144, 114, 84] as const; // blessings 1..4
+/**
+ * Degrees round the big button, 180 = level with it towards the screen's middle, 90 = above.
+ * With the gaps below they leave at least `BUTTON_GAP` CSS px between any two buttons on every
+ * screen from 667x375 up (the blessings are rounded squares: their corners count).
+ */
+const INNER = [134, 186, 82] as const; // Use, Step, Eat
+const OUTER = [174, 145, 115, 85] as const; // blessings 1..4
+/** CSS px from the big button to the inner arc, and from the inner arc to the outer one. */
+const INNER_GAP = 14;
+const OUTER_GAP = 12;
+/** The least room between two buttons, so a thumb on one never lands on its neighbour. */
+export const BUTTON_GAP = 8;
+
+/** The stick's reach for a view: the phone size, grown with the buttons on a tablet. */
+export function stickRadius(view: { width: number; height: number }): number {
+  return Math.max(STICK_RADIUS, Math.round(touchUnit(view) * 1.04));
+}
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * Where a fixed stick rests: in the bottom corner on the walking thumb's side, inside the frame
+ * (the canvas), so it never sits on the dark bar beside a letterboxed picture. `frame` is in the
+ * same px as the result.
+ */
+export function stickRest(
+  frame: Box,
+  leftHanded: boolean,
+  radius: number,
+  out: { x: number; y: number },
+): { x: number; y: number } {
+  const inset = EDGE + radius + 22;
+  out.x = leftHanded ? frame.right - inset : frame.left + inset;
+  out.y = frame.bottom - EDGE - radius - 12;
+  return out;
+}
+
+/** True when (x, y) is on a button at `spot`, or within `margin` px of its rim. */
+export function onSpot(x: number, y: number, spot: Spot, margin = 0): boolean {
+  const r = spot.size / 2 + margin;
+  const dx = x - spot.x;
+  const dy = y - spot.y;
+  return dx * dx + dy * dy <= r * r;
+}
 
 /**
  * Where the action buttons go: the big one in the bottom corner under the thumb, Use, Step and
@@ -474,8 +521,8 @@ export function clusterLayout(
   const cx = view.width - EDGE - s / 2;
   const cy = view.height - EDGE - s / 2;
   const useR = (t * 1.15) / 2;
-  const r1 = s / 2 + 10 + useR;
-  const r2 = r1 + useR + 8 + t / 2;
+  const r1 = s / 2 + INNER_GAP + useR;
+  const r2 = r1 + useR + OUTER_GAP + t / 2;
   const put = (i: number, x: number, y: number, size: number): void => {
     const spot = out[i] ?? { x: 0, y: 0, size: 0 };
     out[i] = spot;
@@ -612,15 +659,18 @@ const CSS = /* css */ `
 .tc-overlay .hw-touch { pointer-events: none; --ta: 0.9; }
 .tc-overlay .hw-touch-pad[hidden], .tc-overlay .hw-touch[hidden] { display: none; }
 
-/* The stick: a gold ring where the thumb came down, and a knob under the thumb. */
+/* The stick: a gold ring where the thumb came down, and a knob under the thumb. --r is its
+   reach (stickRadius): bigger on a tablet, with the buttons. */
 .tc-overlay .hw-touch-stick {
-  position: absolute; left: 0; top: 0; width: 112px; height: 112px; margin: -56px 0 0 -56px;
+  position: absolute; left: 0; top: 0; width: calc(var(--r, 56px) * 2); height: calc(var(--r, 56px) * 2);
+  margin: calc(var(--r, 56px) * -1) 0 0 calc(var(--r, 56px) * -1);
   box-sizing: border-box; border-radius: 50%; pointer-events: none;
   border: 3px solid rgba(255, 217, 131, 0.6); background: rgba(42, 33, 48, 0.24);
   opacity: var(--ta); transition: opacity 160ms ease-out;
 }
 .tc-overlay .hw-touch-knob {
-  position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px;
+  position: absolute; left: 50%; top: 50%; width: calc(var(--r, 56px) * 0.86); height: calc(var(--r, 56px) * 0.86);
+  margin: calc(var(--r, 56px) * -0.43) 0 0 calc(var(--r, 56px) * -0.43);
   box-sizing: border-box; border-radius: 50%; border: 3px solid var(--hw-ink);
   background: radial-gradient(circle at 40% 35%, var(--hw-glow), var(--hw-lantern) 75%);
   box-shadow: 0 0 14px rgba(255, 217, 131, 0.55);
@@ -924,8 +974,62 @@ export function touchSettingsSection(ctx: GameCtx): HTMLElement {
   );
 }
 
+/**
+ * What the touch controls cover, for scenes that must keep a sign, an exit or an arrow out from
+ * under a thumb. Boxes are in client px (as `getBoundingClientRect` and
+ * `ctx.surface.logicalToClient` give). A box with nothing in it is all zeros: the buttons and
+ * the stick are both empty while the hands are hidden (keys, a pad, a panel, a menu).
+ *
+ * The same, as CSS lengths on the overlay root, for HUD rules: `--hw-touch-left-w` and
+ * `--hw-touch-left-h` are how far the controls in the frame's bottom left corner reach into the
+ * frame (right and up from that corner); `--hw-touch-right-w` and `--hw-touch-right-h` the same
+ * for the bottom right. Whichever hand is set, `0px` while the hands are hidden. For example
+ * `right: max(16px, calc(var(--hw-touch-right-w, 0px) + 12px))`.
+ */
+export interface TouchKeepOut {
+  /** The hands are on the field. */
+  readonly shown: boolean;
+  /** The action buttons (Strike, Use and round them), with Use's place kept while it is hidden. */
+  readonly buttons: Readonly<Box>;
+  /** The stick at rest (fixed, or a free stick's resting place). Empty when tapping to walk. */
+  readonly stick: Readonly<Box>;
+  /** The pause button. */
+  readonly pause: Readonly<Box>;
+}
+
+const keepOuts = new WeakMap<HTMLElement, TouchKeepOut>();
+
+/**
+ * The touch controls' boxes on the overlay `root` (`ctx.ui.root`), or null before the touch
+ * layer is installed. The object is live (it changes as the layout does): read it, do not keep it.
+ */
+export function touchKeepOut(root: HTMLElement): Readonly<TouchKeepOut> | null {
+  return keepOuts.get(root) ?? null;
+}
+
+/** True when a client point is under a shown touch control, or within `margin` px of one. */
+export function touchCovers(root: HTMLElement, x: number, y: number, margin = 0): boolean {
+  const k = keepOuts.get(root);
+  if (!k?.shown) return false;
+  return (
+    inBox(k.buttons, x, y, margin) || inBox(k.stick, x, y, margin) || inBox(k.pause, x, y, margin)
+  );
+}
+
+function inBox(b: Readonly<Box>, x: number, y: number, margin: number): boolean {
+  return (
+    b.right > b.left &&
+    x >= b.left - margin &&
+    x <= b.right + margin &&
+    y >= b.top - margin &&
+    y <= b.bottom + margin
+  );
+}
+
 export interface TouchControls {
   readonly state: TouchState;
+  /** What the controls cover (`touchKeepOut`). */
+  keepOut(): Readonly<TouchKeepOut>;
   /**
    * Where a tap is walking the traveller, in world px, or null. The layer steers the ordinary
    * move actions towards it, so a scene needs nothing; one that wants to path round things can
@@ -954,6 +1058,16 @@ type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number 
 const USE = 0;
 const STRIKE = 1;
 const PAUSE = 8;
+/**
+ * CSS px round a button's rim that still count as the button for a finger on the field: a thumb
+ * that misses a button by a little is pressing it, not walking.
+ */
+const CONTROL_SLOP = 10;
+/**
+ * World px: tapping to walk, a finger this near the traveller while Use is live is on the thing
+ * they stand at. It uses it (a hold is the same hold as on the button) and never walks.
+ */
+export const TAP_HAND = 110;
 
 /** Build the touch layer on the overlay and feed it into the game's input. */
 export function installTouch(ctx: GameCtx): TouchControls {
@@ -1037,13 +1151,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
   for (let i = 0; i < 4; i++) {
     const img = h('img', { alt: '' }) as HTMLImageElement;
     const sweep = h('i', { class: 'hw-tb-sweep' });
-    const el = make(
-      TOUCH_BUTTONS[4 + i]!,
-      line('touch.blessing', { n: i + 1 }),
-      img,
-      sweep,
-      h('b', null, String(i + 1)),
-    );
+    const el = make(TOUCH_BUTTONS[4 + i]!, line('touch.blessing', { n: i + 1 }), img, sweep);
     el.hidden = true;
     blessings.push({ el, img, sweep, from: null, state: '', cd: '' });
     blessingRow.append(el);
@@ -1179,14 +1287,22 @@ export function installTouch(ctx: GameCtx): TouchControls {
     },
     true,
   );
-  // No long-press menu, no text selection and no pinch while a finger is the hand in use.
+  // No long-press menu, no text selection and no pinch while a finger is the hand in use. A
+  // touch that starts on an open panel is the panel's: none of this touches it.
+  const panelsLayer = ui.layers.panels;
+  const onPanel = (e: Event): boolean => {
+    const t = e.target;
+    return t instanceof Node && panelsLayer.contains(t);
+  };
   on(doc, 'contextmenu', (e: Event) => {
-    if (mode === 'touch') e.preventDefault();
+    if (mode === 'touch' && !onPanel(e)) e.preventDefault();
   });
   on(doc, 'selectstart', (e: Event) => {
-    if (mode === 'touch' && shown) e.preventDefault();
+    if (mode === 'touch' && shown && !onPanel(e)) e.preventDefault();
   });
-  on(doc, 'gesturestart', (e: Event) => e.preventDefault());
+  on(doc, 'gesturestart', (e: Event) => {
+    if (!onPanel(e)) e.preventDefault();
+  });
   if (isTouchOnly()) input.lastDevice = 'touch';
   syncMode();
 
@@ -1197,6 +1313,8 @@ export function installTouch(ctx: GameCtx): TouchControls {
   let viewH = 1;
   let restX = 0;
   let restY = 0;
+  const rest = { x: 0, y: 0 };
+  const frame: Box = { left: 0, top: 0, right: 1, bottom: 1 };
   const spots: Spot[] = [];
   for (let i = 0; i < TOUCH_BUTTONS.length; i++) spots.push({ x: 0, y: 0, size: 48 });
 
@@ -1226,7 +1344,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (autoSlot === -1) return;
     const slot = autoSlot;
     autoSlot = -1;
-    if (ids[slot] === -1) setDown(slot, false);
+    if (ids[slot] === -1 && !(slot === USE && handUse)) setDown(slot, false);
   };
   const startAuto = (slot: number, seconds: number): void => {
     endAuto();
@@ -1238,6 +1356,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
   for (let slot = 0; slot < buttons.length; slot++) {
     const el = buttons[slot]!;
     on(el, 'pointerdown', (e: PointerEvent) => {
+      if (ui.stack.hasModal) return;
       e.preventDefault();
       // Pause is not a held button: it shows the press and opens on the tap's click, below.
       if (slot === PAUSE) {
@@ -1287,6 +1406,16 @@ export function installTouch(ctx: GameCtx): TouchControls {
     buzz(8);
     ctx.panels.pause();
   });
+  /**
+   * The button has a place in this scene (the sheet's "which buttons each place has"). Use's
+   * place is kept while it is hidden: it comes and goes with what is in reach.
+   */
+  const present = (slot: number): boolean => {
+    if (slot === USE) return true;
+    if (slot === STRIKE) return scene !== 'befriend';
+    if (scene !== 'expedition') return false;
+    return slot < 4 || !buttons[slot]!.hidden;
+  };
   const dropButtons = (): void => {
     autoSlot = -1;
     for (let slot = 0; slot < buttons.length; slot++) {
@@ -1298,12 +1427,15 @@ export function installTouch(ctx: GameCtx): TouchControls {
 
   // ---- the walking thumb: a stick, or taps on the ground ----
   const stick = new Stick(STICK_RADIUS);
+  let handUse = false;
   const walk = new TapWalk();
   const logical = { x: 0, y: 0 };
   const world = { x: 0, y: 0, z: 0 };
   const target = { x: 0, y: 0 };
   let padId = -1;
-  let padKind: TouchMove = 'float';
+  /** What the finger on the field is doing: moving one of three ways, or using the thing at hand. */
+  let padKind: TouchMove | 'use' = 'float';
+  // (`handUse`, above: that finger is holding Use; let go when it lifts or Use goes.)
   let tapX = 0;
   let tapY = 0;
   let tapX0 = 0;
@@ -1356,8 +1488,14 @@ export function installTouch(ctx: GameCtx): TouchControls {
     no.style.transform = mark.style.transform;
     no.hidden = false;
   };
+  const releaseHand = (): void => {
+    if (!handUse) return;
+    handUse = false;
+    if (ids[USE] === -1 && autoSlot !== USE) setDown(USE, false);
+  };
   const restPad = (): void => {
     padId = -1;
+    releaseHand();
     stick.end();
     stopWalk();
     hideNo();
@@ -1379,11 +1517,55 @@ export function installTouch(ctx: GameCtx): TouchControls {
     return (screenEl as HollowPick).hwHollowAt?.(logical.x, logical.y) ?? -1;
   };
 
+  /**
+   * A finger on the field where a control is (or Use, while it is hidden: it fades away when a
+   * bush is bare, and the thumb that was going for it lands there). That finger is the
+   * control's, never a walk.
+   */
+  const onControls = (x: number, y: number): boolean => {
+    for (let i = 0; i < PAUSE; i++) {
+      if (present(i) && onSpot(x, y, spots[i]!, CONTROL_SLOP)) return true;
+    }
+    return false;
+  };
+
+  /**
+   * Tapping to walk, with Use live: the finger is on the traveller or the thing they stand at.
+   * Not in a meadow (the offer is the button's), nor with a plan in the hand.
+   */
+  const atHand = (x: number, y: number): boolean => {
+    if (!useLive || scene === 'befriend' || (screenEl?.dataset.placing ?? '') !== '') return false;
+    if (!readHero()) return false;
+    ctx.surface.clientToLogical(x + viewL, y + viewT, logical);
+    ctx.camera.screenToWorld(logical.x, logical.y, world);
+    return Math.hypot(world.x - hx, world.y - hy) <= TAP_HAND;
+  };
+
   on(pad, 'pointerdown', (e: PointerEvent) => {
+    if (!shown || ui.stack.hasModal) return;
     e.preventDefault();
     if (padId !== -1) return;
     const x = e.clientX - viewL;
     const y = e.clientY - viewT;
+    if (onControls(x, y)) return;
+    if (kind === 'tap' && atHand(x, y)) {
+      // The same as a finger on Use: a tap uses it, a hold holds it (and fills the ring).
+      endAuto();
+      stopWalk();
+      hideNo();
+      state.setStick(0, 0);
+      handUse = true;
+      setDown(USE, true);
+      buzz(8);
+      padId = e.pointerId;
+      padKind = 'use';
+      try {
+        pad.setPointerCapture(e.pointerId);
+      } catch {
+        // As below.
+      }
+      return;
+    }
     if (kind === 'tap') {
       endAuto();
       hideNo();
@@ -1402,7 +1584,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
         return;
       }
       if (kind === 'fixed') {
-        if (Math.hypot(x - restX, y - restY) > STICK_RADIUS * FIXED_REACH) return;
+        if (Math.hypot(x - restX, y - restY) > stick.radius * FIXED_REACH) return;
         stick.begin(x, y, restX, restY);
       } else stick.begin(x, y);
       state.setStick(stick.v[0], stick.v[1]);
@@ -1419,7 +1601,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     }
   });
   on(pad, 'pointermove', (e: PointerEvent) => {
-    if (e.pointerId !== padId) return;
+    if (e.pointerId !== padId || padKind === 'use') return;
     const x = e.clientX - viewL;
     const y = e.clientY - viewT;
     if (padKind === 'tap') {
@@ -1434,6 +1616,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
   });
   const padUp = (e: PointerEvent): void => {
     if (e.pointerId !== padId) return;
+    if (padKind === 'use') {
+      padId = -1;
+      releaseHand();
+      return;
+    }
     if (padKind !== 'tap') {
       restPad();
       return;
@@ -1523,7 +1710,73 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (intent === 'strike') startAuto(STRIKE, 0.4);
     // (A meadow has nothing in the way but the creature itself: walking up to it is no failure.)
     else if (short && scene !== 'befriend') showNo();
-    else if (intent === 'use') startAuto(USE, useHolds ? 6 : 0.12);
+    // A press (a door, a sign, a word) is done on arriving. A hold (gathering, lighting) is the
+    // player's own, the same everywhere (D-033): Use is there, says "hold" and pulses.
+    else if (intent === 'use' && !useHolds) startAuto(USE, 0.12);
+  };
+
+  // ---- what the controls cover (touchKeepOut) ----
+  const keep = {
+    shown: false,
+    buttons: { left: 0, top: 0, right: 0, bottom: 0 },
+    stick: { left: 0, top: 0, right: 0, bottom: 0 },
+    pause: { left: 0, top: 0, right: 0, bottom: 0 },
+  };
+  keepOuts.set(root, keep);
+  offs.push(() => keepOuts.delete(root));
+  const clear = (b: Box): void => {
+    b.left = 0;
+    b.top = 0;
+    b.right = 0;
+    b.bottom = 0;
+  };
+  const grow = (b: Box, x: number, y: number, r: number): void => {
+    if (b.right <= b.left) {
+      b.left = x - r;
+      b.top = y - r;
+      b.right = x + r;
+      b.bottom = y + r;
+      return;
+    }
+    b.left = Math.min(b.left, x - r);
+    b.top = Math.min(b.top, y - r);
+    b.right = Math.max(b.right, x + r);
+    b.bottom = Math.max(b.bottom, y + r);
+  };
+  const cssVars = ['', '', '', ''];
+  const setVar = (i: number, name: string, px: number): void => {
+    const v = `${Math.max(0, Math.round(px))}px`;
+    if (cssVars[i] === v) return;
+    cssVars[i] = v;
+    root.style.setProperty(name, v);
+  };
+  /** Work out the boxes from the layout, and publish them. Called on layout and show. */
+  const publishKeep = (): void => {
+    keep.shown = shown;
+    clear(keep.buttons);
+    clear(keep.stick);
+    clear(keep.pause);
+    if (shown) {
+      for (let i = 0; i < PAUSE; i++) {
+        if (!present(i)) continue;
+        const sp = spots[i]!;
+        grow(keep.buttons, sp.x + viewL, sp.y + viewT, sp.size / 2 + 4);
+      }
+      if (kind !== 'tap') grow(keep.stick, restX + viewL, restY + viewT, stick.radius);
+      const ps = spots[PAUSE]!;
+      grow(keep.pause, ps.x + viewL, ps.y + viewT, 24);
+    }
+    // As CSS lengths into the frame from its bottom corners.
+    const fl = frame.left + viewL;
+    const fr = frame.right + viewL;
+    const fb = frame.bottom + viewT;
+    const leftBox = leftHanded ? keep.buttons : keep.stick;
+    const rightBox = leftHanded ? keep.stick : keep.buttons;
+    const has = (b: Box): boolean => b.right > b.left;
+    setVar(0, '--hw-touch-left-w', has(leftBox) ? leftBox.right - fl : 0);
+    setVar(1, '--hw-touch-left-h', has(leftBox) ? fb - leftBox.top : 0);
+    setVar(2, '--hw-touch-right-w', has(rightBox) ? fr - rightBox.left : 0);
+    setVar(3, '--hw-touch-right-h', has(rightBox) ? fb - rightBox.top : 0);
   };
 
   // ---- layout ----
@@ -1534,15 +1787,18 @@ export function installTouch(ctx: GameCtx): TouchControls {
     viewT = view.top;
     viewW = Math.max(1, view.width);
     viewH = Math.max(1, view.height);
-    const at = pausePlace(
-      { width: view.width, height: view.height },
-      {
-        left: canvas.left - view.left,
-        top: canvas.top - view.top,
-        right: canvas.right - view.left,
-        bottom: canvas.bottom - view.top,
-      },
-    );
+    frame.left = canvas.left - view.left;
+    frame.top = canvas.top - view.top;
+    frame.right = canvas.right - view.left;
+    frame.bottom = canvas.bottom - view.top;
+    // No canvas size yet: the whole view.
+    if (frame.right - frame.left < 1 || frame.bottom - frame.top < 1) {
+      frame.left = 0;
+      frame.top = 0;
+      frame.right = viewW;
+      frame.bottom = viewH;
+    }
+    const at = pausePlace({ width: view.width, height: view.height }, frame);
     pause.style.right = `${at.right}px`;
     pause.style.top = `${at.top}px`;
     const ps = spots[PAUSE]!;
@@ -1556,12 +1812,16 @@ export function installTouch(ctx: GameCtx): TouchControls {
       st.top = `${Math.round(spot.y)}px`;
       st.setProperty('--s', `${Math.round(spot.size)}px`);
     }
-    const rx = EDGE + STICK_RADIUS + 22;
-    restX = leftHanded ? viewW - rx : rx;
-    restY = viewH - EDGE - STICK_RADIUS - 12;
+    // The stick grows with the buttons, and rests inside the picture, clear of a dark side bar.
+    stick.radius = stickRadius({ width: viewW, height: viewH });
+    pad.style.setProperty('--r', `${stick.radius}px`);
+    stickRest(frame, leftHanded, stick.radius, rest);
+    restX = rest.x;
+    restY = rest.y;
     hint.style.left = `${Math.round(viewW * (leftHanded ? 0.72 : 0.28))}px`;
     hint.style.top = `${Math.round(viewH * 0.8)}px`;
     drawStick();
+    publishKeep();
   };
   const resize = new ResizeObserver(layout);
   resize.observe(root);
@@ -1647,6 +1907,9 @@ export function installTouch(ctx: GameCtx): TouchControls {
     screenEl = el;
     const name = el?.dataset.screen ?? '';
     if (name !== scene) {
+      // A new place starts with empty hands: a thumb still on the stick or a button from the
+      // last one moves and presses nothing here until it lifts and comes down again.
+      if (scene !== '') dropAll();
       scene = name;
       layer.dataset.scene = name;
       heroStr = '';
@@ -1727,6 +1990,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     setUse(word, hold, live);
     if ((layer.dataset.want ?? '') !== want) layer.dataset.want = want;
     pad.toggleAttribute('data-want', want === 'move');
+    publishKeep();
   };
 
   /** Cooldowns and what is in the pack, copied from the scene's own HUD. */
@@ -1788,12 +2052,15 @@ export function installTouch(ctx: GameCtx): TouchControls {
     pad.hidden = !next;
     layer.hidden = !next;
     if (!next) dropAll();
+    publishKeep();
   };
 
   // The engine calls this once a frame, before it reads the actions.
   const source: ActionSource = {
     update() {
-      const now = win?.performance.now() ?? 0;
+      // The game's tick clock (ms): it moves by the fixed step before each step and stands
+      // still while the game is paused, so a tap walk or a hold runs on the game's own time.
+      const now = ctx.clock.now();
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
       state.update();
@@ -1820,6 +2087,9 @@ export function installTouch(ctx: GameCtx): TouchControls {
         noT -= dt;
         if (noT <= 0) hideNo();
       }
+      // The thing at hand is used up (the bush is bare): the finger on it lets go, and stays
+      // still until it lifts.
+      if (handUse && !useLive) releaseHand();
       if (autoSlot !== -1) {
         autoT -= dt;
         if (autoT <= 0 || (autoSlot === USE && !useLive)) endAuto();
@@ -1838,6 +2108,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
 
   return {
     state,
+    keepOut: () => keep,
     moveTarget() {
       if (!walk.active) return null;
       target.x = walk.x;
@@ -1853,6 +2124,14 @@ export function installTouch(ctx: GameCtx): TouchControls {
       delete root.dataset.input;
       delete root.dataset.hand;
       delete root.dataset.touchable;
+      for (const name of [
+        '--hw-touch-left-w',
+        '--hw-touch-left-h',
+        '--hw-touch-right-w',
+        '--hw-touch-right-h',
+      ]) {
+        root.style.removeProperty(name);
+      }
     },
   };
 }
