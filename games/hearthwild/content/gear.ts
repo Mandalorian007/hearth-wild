@@ -1,0 +1,85 @@
+/** Gear made at the hearth: lantern staff, cloak, pack (rules-hearth). Data only. */
+import type { BuildingId, KeeperId, Stock } from '../rules/types';
+
+export const GEAR = ['staff', 'cloak', 'pack'] as const;
+export type GearId = (typeof GEAR)[number];
+
+export interface GearLevelDef {
+  cost: Partial<Stock>;
+  /** Keeper-seconds of work to finish. */
+  effort: number;
+  /** Who makes it, and where. Both must be at the hearth. */
+  maker: KeeperId;
+  at: BuildingId;
+  /** Level the `at` building must have reached. */
+  atLevel: number;
+  /** What the step is worth: staff step, flame added by the cloak, pack size. */
+  value: number;
+}
+
+/** `GEAR_DEFS[gear][level - 1]` is the step that reaches `level`. Level 0 is what you set out with. */
+export const GEAR_DEFS: Record<GearId, readonly GearLevelDef[]> = {
+  // 1 bound staff (workbench at the sawmill), 2–4 forge-lit I–III (ingots, tempered overnight).
+  staff: [
+    {
+      cost: { wood: 6, fibre: 4 },
+      effort: 60,
+      maker: 'twigjack',
+      at: 'sawmill',
+      atLevel: 1,
+      value: 1,
+    },
+    {
+      cost: { ingots: 4, wood: 4 },
+      effort: 80,
+      maker: 'kilnback',
+      at: 'forge',
+      atLevel: 1,
+      value: 2,
+    },
+    { cost: { ingots: 8 }, effort: 130, maker: 'kilnback', at: 'forge', atLevel: 1, value: 3 },
+    { cost: { ingots: 12 }, effort: 180, maker: 'kilnback', at: 'forge', atLevel: 2, value: 4 },
+  ],
+  // 1 travelling cloak, 2–3 mosswoven I–II.
+  cloak: [
+    { cost: { fibre: 6 }, effort: 60, maker: 'tumblemoss', at: 'gardenBed', atLevel: 1, value: 20 },
+    {
+      cost: { fibre: 10, berries: 6 },
+      effort: 90,
+      maker: 'tumblemoss',
+      at: 'gardenBed',
+      atLevel: 1,
+      value: 40,
+    },
+    {
+      cost: { fibre: 14, tonics: 2 },
+      effort: 120,
+      maker: 'tumblemoss',
+      at: 'gardenBed',
+      atLevel: 1,
+      value: 60,
+    },
+  ],
+  // Bigger packs come with the store shelf's levels.
+  pack: [
+    {
+      cost: { wood: 8, fibre: 6 },
+      effort: 45,
+      maker: 'twigjack',
+      at: 'storeShelf',
+      atLevel: 2,
+      value: 6,
+    },
+    {
+      cost: { wood: 10, fibre: 8, ingots: 4 },
+      effort: 60,
+      maker: 'twigjack',
+      at: 'storeShelf',
+      atLevel: 3,
+      value: 8,
+    },
+  ],
+};
+
+/** Pack size with no upgrade (game-design §3). */
+export const BASE_PACK = 4;

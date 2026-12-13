@@ -1,0 +1,288 @@
+/** Read-only views of the hearth for the HUD, panels and the expedition. */
+import { BUILDING_DEFS } from '../../content/buildings';
+import { GEAR, GEAR_DEFS } from '../../content/gear';
+import { GRID, HEARTH, RANK_AT } from '../../content/hearth';
+import { JOB_DEFS, SKILL } from '../../content/keepers';
+import {
+  BLESSING_OF_KEEPER,
+  type BuildingId,
+  type CarriedBlessing,
+  type ExpeditionKit,
+  JOBS_OF_KEEPER,
+  KEEPER_OF_BLESSING,
+  type KeeperId,
+  RESOURCES,
+} from '../types';
+import { gearLock, planCost, planLock, upgradeLock } from './actions';
+import {
+  buildingCentre,
+  buildingOf,
+  canPay,
+  canPlace,
+  haveFor,
+  inHearthLight,
+  keeperOf,
+  nestOf,
+  storeCapacity,
+  tierOfSkill,
+  warmth,
+} from './core';
+import type {
+  BlessingStatus,
+  BuildingState,
+  GearRow,
+  HearthState,
+  KeeperState,
+  LedgerRow,
+  LineRef,
+  NewsItem,
+  PlanRow,
+  StockChip,
+} from './types';
+
+const ref = (id: LineRef['id'], params: LineRef['params'] = {}): LineRef => ({ id, params });
+
+/** "Hearth Lv N". */
+export function hearthRank(state: HearthState): number {
+  return state.rank;
+}
+
+/** Warmth now, and the warmth the next rank needs (null at the top). */
+export function warmthProgress(state: HearthState): { warmth: number; next: number | null } {
+  return { warmth: warmth(state), next: RANK_AT[state.rank] ?? null };
+}
+
+/** How many blessings can be carried: 1 with the first keeper, then ranks 2, 4, 6 (D-009). */
+export function openSlots(state: HearthState): number {
+  return state.slots;
+}
+
+/**
+ * A keeper's blessing as it stands: tier from mastery, dimmed one tier (never below I)
+ * while the keeper is hungry or unrested. Null if that keeper is not at the hearth.
+ */
+export function blessingStatus(state: HearthState, keeper: KeeperId): BlessingStatus | null {
+  const k = keeperOf(state, keeper);
+  if (!k) return null;
+  const tier = tierOfSkill(k.skill);
+  const reason = !k.fed ? 'hungry' : !k.rested ? 'tired' : null;
+  const dimmed = reason !== null;
+  return {
+    blessing: BLESSING_OF_KEEPER[keeper],
+    tier,
+    effectiveTier: dimmed && tier > 1 ? ((tier - 1) as 1 | 2) : tier,
+    dimmed,
+    reason,
+  };
+}
+
+/** What the hearth hands the traveller for an expedition (C1). */
+export function expeditionKit(state: HearthState): ExpeditionKit {
+  const loadout: (CarriedBlessing | null)[] = [];
+  for (let i = 0; i < state.slots; i++) {
+    const blessing = state.loadout[i] ?? null;
+    const status = blessing ? blessingStatus(state, KEEPER_OF_BLESSING[blessing]) : null;
+    loadout.push(
+      blessing && status ? { blessing, tier: status.effectiveTier, dimmed: status.dimmed } : null,
+    );
+  }
+  const cloak = state.gear.cloak > 0 ? GEAR_DEFS.cloak[state.gear.cloak - 1]!.value : 0;
+  return {
+    maxFlame: HEARTH.baseFlame + cloak,
+    staffLevel: state.gear.staff,
+    loadout,
+    berries: state.pack.berries,
+    tonics: state.pack.tonics,
+  };
+}
+
+function skillProgress(k: KeeperState): number {
+  if (k.skill >= SKILL.tier3) return 1;
+  if (k.skill >= SKILL.tier2) return (k.skill - SKILL.tier2) / (SKILL.tier3 - SKILL.tier2);
+  return k.skill / SKILL.tier2;
+}
+
+function doingOf(state: HearthState, k: KeeperState): LineRef {
+  const site = k.site >= 0 ? buildingOf(state, k.site) : null;
+  switch (k.activity) {
+    case 'work':
+      if (k.job === 'building') return ref('doing.building', { building: site?.kind ?? 'nest' });
+      return ref(`doing.${k.job!}`);
+    case 'raise':
+      return ref('doing.raising', { building: site?.kind ?? 'nest' });
+    case 'craft': {
+      const job = state.gearQueue.find((j) => GEAR_DEFS[j.gear][j.toLevel - 1]!.maker === k.id);
+      return ref('doing.crafting', { gear: job?.gear ?? 'staff', level: job?.toLevel ?? 1 });
+    }
+    case 'supper':
+      return ref('doing.supper');
+    case 'sleep':
+      return ref(nestOf(state, k.id) ? 'doing.sleeping' : 'doing.sleepingRough');
+    case 'idle':
+      return ref('doing.idle');
+  }
+}
+
+function stateOf(k: KeeperState): { state: LineRef; fix: LineRef | null } {
+  if (!k.fed) return { state: ref('state.hungry'), fix: ref('fix.food') };
+  if (!k.rested) return { state: ref('state.tired'), fix: ref('fix.nest') };
+  if (k.blocked === 'needsOre') return { state: ref('state.needsOre'), fix: ref('fix.ore') };
+  if (k.blocked === 'needsBerries') {
+    return { state: ref('state.needsBerries'), fix: ref('fix.berries') };
+  }
+  if (k.activity === 'idle') {
+    if (k.blocked === 'siteFull') return { state: ref('state.siteFull'), fix: ref('fix.haul') };
+    if (k.blocked === 'storeFull') {
+      return { state: ref('state.siteFull'), fix: ref('fix.storeFull') };
+    }
+    const site = k.blockedJob ? JOB_DEFS[k.blockedJob].site : null;
+    if (k.blocked === 'noBuilding' && site) {
+      return { state: ref('state.idle'), fix: ref('fix.plan', { building: site }) };
+    }
+    if (k.pin) return { state: ref('state.idle'), fix: ref('fix.unpin', { job: k.pin }) };
+    return { state: ref('state.idle'), fix: null };
+  }
+  if (k.activity === 'sleep' || k.activity === 'supper') {
+    return { state: ref('state.content'), fix: null };
+  }
+  return { state: ref('state.working'), fix: null };
+}
+
+/** The hearth ledger: one row per keeper, in the order they came home (pitch ch. 4). */
+export function ledgerRows(state: HearthState): LedgerRow[] {
+  return state.keepers.map((k) => ({
+    keeper: k.id,
+    doing: doingOf(state, k),
+    ...stateOf(k),
+    jobs: JOBS_OF_KEEPER[k.id],
+    pin: k.pin,
+    blessing: blessingStatus(state, k.id)!,
+    skillProgress: skillProgress(k),
+  }));
+}
+
+/**
+ * The build list: every unlocked plan that can still be set down, then the next level of
+ * each standing building. Each row carries cost, what the store has, and why it is locked.
+ */
+export function availablePlans(state: HearthState): PlanRow[] {
+  const rows: PlanRow[] = [];
+  for (const kind of state.plans) {
+    const lock = planLock(state, kind);
+    if (lock && lock.id !== 'no.rank') continue;
+    const cost = planCost(state, kind);
+    const def = BUILDING_DEFS[kind];
+    rows.push({
+      kind,
+      upgradeOf: -1,
+      level: 1,
+      cost,
+      have: haveFor(state, cost),
+      affordable: canPay(state.stock, cost),
+      locked: lock,
+      w: def.w,
+      h: def.h,
+    });
+  }
+  for (const b of state.buildings) {
+    const def = BUILDING_DEFS[b.kind];
+    const up = def.upgrades[b.level - 1];
+    if (!b.built || b.upgrading || !up) continue;
+    rows.push({
+      kind: b.kind,
+      upgradeOf: b.uid,
+      level: b.level + 1,
+      cost: up.cost,
+      have: haveFor(state, up.cost),
+      affordable: canPay(state.stock, up.cost),
+      locked: upgradeLock(state, b.uid),
+      w: def.w,
+      h: def.h,
+    });
+  }
+  return rows;
+}
+
+/** The forge / workbench panel: each piece of gear, its next step, and any step in the making. */
+export function gearRows(state: HearthState): GearRow[] {
+  return GEAR.map((gear) => {
+    const level = state.gear[gear];
+    const queued = state.gearQueue.find((j) => j.gear === gear);
+    const def = GEAR_DEFS[gear][queued ? queued.toLevel - 1 : level];
+    return {
+      gear,
+      level,
+      next:
+        def && !queued
+          ? {
+              level: level + 1,
+              cost: def.cost,
+              have: haveFor(state, def.cost),
+              affordable: canPay(state.stock, def.cost),
+              maker: def.maker,
+              at: def.at,
+              locked: gearLock(state, gear),
+            }
+          : null,
+      progress: queued && def ? Math.min(1, queued.progress / def.effort) : null,
+    };
+  });
+}
+
+/** Stockpile chips: only the goods the store has ever held, in store order. */
+export function stockChips(state: HearthState): StockChip[] {
+  const cap = storeCapacity(state);
+  const chips: StockChip[] = [];
+  for (const res of RESOURCES) {
+    if (!state.seen.includes(res)) continue;
+    let waiting = 0;
+    for (const b of state.buildings) waiting += b.waiting[res];
+    chips.push({ res, n: state.stock[res], cap, waiting });
+  }
+  return chips;
+}
+
+/** What is new since the last `markSeen`: plans, slots, ranks, tiers. */
+export function whatsNew(state: HearthState): readonly NewsItem[] {
+  return state.news;
+}
+
+/** World position (px, hearthstone at the origin) a keeper is headed for. */
+export function keeperTargetPos(state: HearthState, keeper: KeeperId): { x: number; y: number } {
+  const k = keeperOf(state, keeper);
+  if (!k || k.target.place === 'hearth') return { x: 0, y: 0 };
+  if (k.target.place === 'wild') {
+    const n = state.nodes.find((node) => node.id === k.target.uid);
+    return n ? { x: (n.x + 0.5) * GRID.cell, y: (n.y + 0.5) * GRID.cell } : { x: 0, y: 0 };
+  }
+  const b = buildingOf(state, k.target.uid);
+  return b ? buildingCentre(b) : { x: 0, y: 0 };
+}
+
+/** Raised buildings whose middle is outside the hearthstone's own circle (dark without lamps). */
+export function buildingsOutsideLight(state: HearthState): BuildingState[] {
+  return state.buildings.filter(
+    (b) => b.built && b.kind !== 'storeShelf' && !inHearthLight(state, b),
+  );
+}
+
+/**
+ * The free spot nearest the hearthstone where a plan fits, preferring warm light. A default
+ * for the ghost outline, and what the story tests use. Null if the meadow is full.
+ */
+export function suggestSpot(state: HearthState, kind: BuildingId): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let y = GRID.minY; y <= GRID.maxY; y++) {
+    for (let x = GRID.minX; x <= GRID.maxX; x++) {
+      if (!canPlace(state, kind, x, y).ok) continue;
+      const c = buildingCentre({ kind, x, y });
+      const d = Math.hypot(c.x, c.y);
+      if (d < bestD) {
+        bestD = d;
+        best = { x, y };
+      }
+    }
+  }
+  return best;
+}

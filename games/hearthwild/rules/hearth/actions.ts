@@ -1,0 +1,318 @@
+/** What the traveller can do at home. Each action answers ok, or the line id that says why not. */
+import { BUILDING_DEFS } from '../../content/buildings';
+import { BASE_PACK, GEAR_DEFS, type GearId } from '../../content/gear';
+import { HEARTH } from '../../content/hearth';
+import { KEEPER_DEFS } from '../../content/keepers';
+import {
+  type BlessingId,
+  type BuildingId,
+  JOBS_OF_KEEPER,
+  type JobId,
+  KEEPER_OF_BLESSING,
+  type KeeperId,
+  MAX_SLOTS,
+  RESOURCES,
+  type ResourceId,
+  type Stock,
+} from '../types';
+import {
+  addBuilding,
+  buildingOf,
+  canPay,
+  canPlace,
+  contribute,
+  countOf,
+  firstBuilt,
+  keeperOf,
+  nestOf,
+  no,
+  pay,
+  putIn,
+  refreshRank,
+  refund,
+  takeOut,
+  underWork,
+  unlockPlan,
+  waitingTotal,
+} from './core';
+import { nonZero } from './keepers';
+import type { HearthState, LineRef, Result } from './types';
+
+const OK = { ok: true } as const;
+
+/** A befriended keeper comes home. Unlocks its plans (and the nest, with the first keeper). */
+export function addKeeper(state: HearthState, id: KeeperId): Result {
+  if (keeperOf(state, id)) return no('no.alreadyHome', { keeper: id });
+  state.keepers.push({
+    id,
+    arrivedDay: state.day,
+    fed: true,
+    rested: true,
+    skill: 0,
+    pin: null,
+    activity: 'idle',
+    job: null,
+    site: -1,
+    target: { place: 'hearth', uid: -1 },
+    blocked: null,
+    blockedJob: null,
+    haul: null,
+    acc: 0,
+    workedToday: 0,
+    workedNight: false,
+  });
+  // A spare nest, if one stands, is this keeper's.
+  for (const b of state.buildings) {
+    if (b.kind === 'nest' && b.built && !b.owner) {
+      b.owner = id;
+      break;
+    }
+  }
+  unlockPlan(state, 'nest');
+  for (const plan of KEEPER_DEFS[id].unlocks) unlockPlan(state, plan);
+  refreshRank(state);
+  return OK;
+}
+
+/** What a new plan of this kind costs right now. The first nest is given. */
+export function planCost(state: HearthState, kind: BuildingId): Partial<Stock> {
+  if (kind === 'nest' && countOf(state, 'nest') === 0) return {};
+  return BUILDING_DEFS[kind].cost;
+}
+
+/** Why a new plan of this kind cannot be chosen at all right now (not about where or cost). */
+export function planLock(state: HearthState, kind: BuildingId): LineRef | null {
+  if (!state.plans.includes(kind)) return { id: 'no.locked', params: {} };
+  const count = countOf(state, kind);
+  if (kind === 'nest') {
+    return count >= state.keepers.length ? { id: 'no.nestLimit', params: {} } : null;
+  }
+  const rankFor = BUILDING_DEFS[kind].rankFor;
+  if (kind === 'storeShelf' || count >= rankFor.length) return { id: 'no.limit', params: {} };
+  const rank = rankFor[count]!;
+  return state.rank < rank ? { id: 'no.rank', params: { rank } } : null;
+}
+
+/** Set a plan down with its top-left cell at (x, y). The cost leaves the store now. */
+export function placePlan(
+  state: HearthState,
+  kind: BuildingId,
+  x: number,
+  y: number,
+): Result<{ uid: number }> {
+  const lock = planLock(state, kind);
+  if (lock) return no(lock.id, lock.params);
+  const fits = canPlace(state, kind, x, y);
+  if (!fits.ok) return fits;
+  const cost = planCost(state, kind);
+  if (!canPay(state.stock, cost)) return no('no.cost');
+  pay(state, cost);
+  const b = addBuilding(state, kind, x, y);
+  b.paid = { ...cost };
+  return { ok: true, uid: b.uid };
+}
+
+/** Take back a plan that is not raised yet. What it cost returns to the store. */
+export function cancelPlan(state: HearthState, uid: number): Result {
+  const b = buildingOf(state, uid);
+  if (!b) return no('no.unknown');
+  if (b.built) return no('no.alreadyBuilt');
+  state.buildings.splice(state.buildings.indexOf(b), 1);
+  refund(state, b.paid);
+  return OK;
+}
+
+/** Why a standing building cannot be built up right now, or null. */
+export function upgradeLock(state: HearthState, uid: number): LineRef | null {
+  const b = buildingOf(state, uid);
+  if (!b) return { id: 'no.unknown', params: {} };
+  if (!b.built) return { id: 'no.notBuilt', params: {} };
+  if (b.upgrading) return { id: 'no.busy', params: {} };
+  const up = BUILDING_DEFS[b.kind].upgrades[b.level - 1];
+  if (!up) return { id: 'no.maxLevel', params: {} };
+  return state.rank < up.rank ? { id: 'no.rank', params: { rank: up.rank } } : null;
+}
+
+/** Pay for the next level of a standing building; keepers then raise it like a plan. */
+export function upgradeBuilding(state: HearthState, uid: number): Result {
+  const lock = upgradeLock(state, uid);
+  if (lock) return no(lock.id, lock.params);
+  const b = buildingOf(state, uid)!;
+  const up = BUILDING_DEFS[b.kind].upgrades[b.level - 1]!;
+  if (!canPay(state.stock, up.cost)) return no('no.cost');
+  pay(state, up.cost);
+  b.upgrading = true;
+  b.progress = 0;
+  return OK;
+}
+
+/** The traveller works at a building site for `seconds` (holding E). */
+export function helpBuild(
+  state: HearthState,
+  uid: number,
+  seconds: number,
+): Result<{ done: boolean }> {
+  const b = buildingOf(state, uid);
+  if (!b) return no('no.unknown');
+  if (!underWork(b)) return no('no.alreadyBuilt');
+  contribute(state, b, seconds * HEARTH.travellerBuildRate);
+  return { ok: true, done: !underWork(b) };
+}
+
+/** Pick from a wild node by hand. It goes straight into the store. */
+export function gatherByHand(
+  state: HearthState,
+  nodeId: number,
+): Result<{ res: ResourceId; n: number }> {
+  const node = state.nodes.find((n) => n.id === nodeId);
+  if (!node) return no('no.unknown');
+  if (node.amount < 1) return no('no.nothingToGather');
+  const n = Math.min(HEARTH.handGather, node.amount);
+  node.amount -= n;
+  putIn(state, node.res, n);
+  return { ok: true, res: node.res, n };
+}
+
+/** Carry goods waiting at a worksite to the store by hand, so nothing waits on a hauler. */
+export function haulByHand(state: HearthState, uid: number): Result<{ goods: Partial<Stock> }> {
+  const b = buildingOf(state, uid);
+  if (!b) return no('no.unknown');
+  if (waitingTotal(b) === 0) return no('no.nothingToHaul');
+  let room: number = HEARTH.handCarry;
+  const goods: Partial<Stock> = {};
+  for (const res of RESOURCES) {
+    const n = Math.min(b.waiting[res], room);
+    if (n <= 0) continue;
+    b.waiting[res] -= n;
+    state.tally.taken[res] += n;
+    putIn(state, res, n);
+    goods[res] = n;
+    room -= n;
+  }
+  state.events.push({ type: 'hauled', by: 'traveller', goods });
+  return { ok: true, goods };
+}
+
+/** Pin a keeper to one of its two jobs, or null for Auto. */
+export function setPin(state: HearthState, keeper: KeeperId, job: JobId | null): Result {
+  const k = keeperOf(state, keeper);
+  if (!k) return no('no.notHome', { keeper });
+  if (job !== null && !JOBS_OF_KEEPER[keeper].includes(job)) {
+    return no('no.notItsJob', { keeper });
+  }
+  k.pin = job;
+  return OK;
+}
+
+/**
+ * Choose carried blessings by slot (the scene allows this only at the hearthstone).
+ * Only blessings of keepers at home, each once, and only in open slots.
+ */
+export function setLoadout(state: HearthState, slots: readonly (BlessingId | null)[]): Result {
+  const next: (BlessingId | null)[] = Array.from({ length: MAX_SLOTS }, () => null);
+  for (let i = 0; i < slots.length; i++) {
+    const blessing = slots[i] ?? null;
+    if (blessing === null) continue;
+    if (i >= state.slots) return no('no.slots');
+    const keeper = KEEPER_OF_BLESSING[blessing];
+    if (!keeperOf(state, keeper)) return no('no.notHome', { keeper });
+    if (next.includes(blessing)) return no('no.duplicate');
+    next[i] = blessing;
+  }
+  state.loadout = next;
+  return OK;
+}
+
+/** Why the next step of a piece of gear cannot be queued right now (not about cost), or null. */
+export function gearLock(state: HearthState, gear: GearId): LineRef | null {
+  if (state.gearQueue.some((j) => j.gear === gear)) return { id: 'no.busy', params: {} };
+  const def = GEAR_DEFS[gear][state.gear[gear]];
+  if (!def) return { id: 'no.maxLevel', params: {} };
+  if (!keeperOf(state, def.maker)) return { id: 'no.notHome', params: { keeper: def.maker } };
+  const at = firstBuilt(state, def.at);
+  if (!at) return { id: 'no.needsBuilding', params: { building: def.at } };
+  if (at.level < def.atLevel) return { id: 'no.needsBuildingLevel', params: { building: def.at } };
+  return null;
+}
+
+/** Queue the next step of the staff, cloak or pack. Its maker finishes it over time. */
+export function queueUpgrade(state: HearthState, gear: GearId): Result<{ level: number }> {
+  const lock = gearLock(state, gear);
+  if (lock) return no(lock.id, lock.params);
+  const level = state.gear[gear] + 1;
+  const def = GEAR_DEFS[gear][level - 1]!;
+  if (!canPay(state.stock, def.cost)) return no('no.cost');
+  pay(state, def.cost);
+  state.gearQueue.push({ gear, toLevel: level, progress: 0 });
+  return { ok: true, level };
+}
+
+/** How much food the pack carries. */
+export function packCapacity(state: HearthState): number {
+  return state.gear.pack > 0 ? GEAR_DEFS.pack[state.gear.pack - 1]!.value : BASE_PACK;
+}
+
+/** Put whatever is in the pack back in the store. */
+export function unpack(state: HearthState): void {
+  putIn(state, 'berries', state.pack.berries);
+  putIn(state, 'tonics', state.pack.tonics);
+  state.pack.berries = 0;
+  state.pack.tonics = 0;
+}
+
+/**
+ * Fill the pack from the store. With no `want`, takes tonics for up to half the pack and
+ * berries for the rest. Whatever was in the pack goes back to the store first.
+ */
+export function fillPack(
+  state: HearthState,
+  want?: { berries?: number; tonics?: number },
+): Result<{ berries: number; tonics: number }> {
+  unpack(state);
+  const cap = packCapacity(state);
+  const tonics = Math.max(
+    0,
+    Math.min(state.stock.tonics, cap, Math.floor(want?.tonics ?? cap / 2)),
+  );
+  const berries = Math.max(
+    0,
+    Math.min(state.stock.berries, cap - tonics, Math.floor(want?.berries ?? cap)),
+  );
+  if (berries + tonics === 0 && state.stock.berries + state.stock.tonics === 0) {
+    return no('no.storeEmpty');
+  }
+  takeOut(state, 'berries', berries);
+  takeOut(state, 'tonics', tonics);
+  state.pack.berries = berries;
+  state.pack.tonics = tonics;
+  return { ok: true, berries, tonics };
+}
+
+/** Tell the hearth what is left in the pack after an expedition. */
+export function setPack(state: HearthState, berries: number, tonics: number): void {
+  state.pack.berries = Math.max(0, Math.min(state.pack.berries, Math.floor(berries)));
+  state.pack.tonics = Math.max(0, Math.min(state.pack.tonics, Math.floor(tonics)));
+}
+
+/** Light returned from broken Hollows. It warms the hearth (rank), and is not stored. */
+export function addLight(state: HearthState, n: number): void {
+  if (n <= 0) return;
+  state.light += Math.floor(n);
+  refreshRank(state);
+}
+
+/** Goods carried home from the blight go straight into the store. */
+export function addLoot(state: HearthState, loot: Partial<Stock>): void {
+  const goods = nonZero(loot);
+  for (const res of RESOURCES) putIn(state, res, Math.floor(goods[res] ?? 0));
+}
+
+/** Clear the "new since your last visit" list once it has been shown. */
+export function markSeen(state: HearthState): void {
+  state.news.length = 0;
+}
+
+/** Whether a keeper has a nest of its own. */
+export function hasNest(state: HearthState, keeper: KeeperId): boolean {
+  return nestOf(state, keeper) !== null;
+}
