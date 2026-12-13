@@ -35,6 +35,7 @@ export const LINES = {
   'expedition.slots': 'Blessings',
   'expedition.slots.none': 'Blessings · lent by keepers at your hearth',
   'expedition.slot.active': 'Shield up',
+  'expedition.slot.ring': 'Cast now',
   // A blessing press the rules let pass, or drop, says what happened.
   'expedition.slot.cooling': '{blessing} is not ready yet',
   'expedition.slot.dimmed':
@@ -96,7 +97,8 @@ export const LINES = {
   'expedition.lesson.caught': 'Its own blow threw its Hollow. The guard is wide open: strike.',
   'expedition.lesson.carrier':
     'Its Hollow carries the cold wick. Lead the wave over it, or still it.',
-  'expedition.lesson.ring': 'This ring is {name}’s. Cast it now ({key}) to crack the ring at once.',
+  'expedition.lesson.ring':
+    'This ring is {name}’s. Cast it ({key}) while the guard is open: the ring cracks at once.',
   'expedition.companion.stands': '{name}',
   'expedition.companion.lured': '{name}: in the frost',
   'expedition.companion.thrown': '{name}: thrown down',

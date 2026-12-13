@@ -4,6 +4,7 @@
  * nothing.
  */
 import { h } from '@thunderclap-engine/engine/ui';
+import { BLESSING_META } from '../../content/blessings';
 import { line } from '../../content/lines';
 import { blessingName, regionName } from '../../content/lines/ui';
 import { STAGES } from '../../content/regions';
@@ -20,6 +21,7 @@ import {
   wardenOpenLeft,
   wardenPhase,
   wardenPhases,
+  wardenRingOpen,
   wardenRoundLeft,
   wardenSnagged,
 } from '../../rules/combat';
@@ -67,6 +69,8 @@ interface SlotEl {
   state: string;
   /** The blessing is dimmed (its keeper hungry or tired): it works, a tier lower. */
   dimmed: boolean;
+  /** Lit: the open ring is this blessing's own. */
+  ring: boolean;
   cd: number;
 }
 
@@ -305,7 +309,7 @@ export class Hud {
         carried++;
       }
       row.append(root);
-      if (open) this.slots.push({ root, tag, state: '', dimmed: false, cd: -1 });
+      if (open) this.slots.push({ root, tag, state: '', dimmed: false, ring: false, cd: -1 });
     }
     const blessings = h(
       'div',
@@ -357,7 +361,7 @@ export class Hud {
       h('span', { class: 'hwx-sweep' }),
       keyGlyph(this.ctx, action),
     );
-    return { root, tag: root, state: '', dimmed: false, cd: -1 };
+    return { root, tag: root, state: '', dimmed: false, ring: false, cd: -1 };
   }
 
   /** A `data-*` fact on the screen root (tests and tools read these). */
@@ -593,6 +597,8 @@ export class Hud {
     // Slots: ready, cooling (a sweep) or active (Stone Skin while the shell holds). A dimmed
     // blessing still casts (a tier lower, never below I), so it keeps its sweep and its glow;
     // `data-dimmed` only greys its picture and the tag says so.
+    const ringOpen = wardenRingOpen(s);
+    let ringSlot = -1;
     for (let i = 0; i < this.slots.length; i++) {
       const el = this.slots[i]!;
       const slot = t.slots[i];
@@ -607,13 +613,22 @@ export class Hud {
           cd = Math.ceil((slot.cooldown / Math.max(0.01, slot.cooldownMax)) * 48) / 48;
         } else state = 'ready';
       }
-      if (state !== el.state || dimmed !== el.dimmed) {
+      // The Ringwright's guard is open on this blessing's own ring: cast now and the ring cracks.
+      const ring =
+        state === 'ready' &&
+        ringOpen !== null &&
+        BLESSING_META[slot!.blessing].element === ringOpen;
+      if (ring) ringSlot = i;
+      if (state !== el.state || dimmed !== el.dimmed || ring !== el.ring) {
         el.state = state;
         el.dimmed = dimmed;
+        el.ring = ring;
         el.root.dataset.state = state;
         setAttr(el.root, 'data-dimmed', dimmed);
-        const word =
-          state === 'active'
+        setAttr(el.root, 'data-ring', ring);
+        const word = ring
+          ? line('expedition.slot.ring')
+          : state === 'active'
             ? line('expedition.slot.active')
             : dimmed
               ? line('ui.hud.blessingDimmed')
@@ -626,6 +641,8 @@ export class Hud {
         el.root.style.setProperty('--cd', String(cd));
       }
     }
+    // Which slot is lit for the open ring, counted from 1 (0: none).
+    this.fact('ringSlot', ringSlot + 1);
     const sc =
       t.sidestepCooldown > 0
         ? Math.ceil((t.sidestepCooldown / Math.max(0.01, t.sidestepCooldownMax)) * 24) / 24

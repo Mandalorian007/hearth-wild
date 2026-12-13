@@ -3,6 +3,7 @@
  * Pure and allocation-free: safe to call every frame.
  */
 import { type CompanionMode, WARDEN_DEFS } from '../../content/wardens';
+import type { ElementId } from '../types';
 import { companionMode, findHollow, wardenOpen } from './core';
 import type { CombatState, Hazard } from './types';
 
@@ -64,6 +65,20 @@ export function wardenOpenLeft(s: CombatState): number {
   if (!w || !b || !wardenOpen(w) || w.shielded || b.shell > 0) return 0;
   if (w.state === 'stagger') return Math.max(0, 1 - w.stateT / Math.max(0.001, w.stateDuration));
   return b.openMax > 0 ? Math.max(0, Math.min(1, b.openFor / b.openMax)) : 0;
+}
+
+/**
+ * The Ringwright's guard is open on a stolen ring that its own blessing would crack if cast now:
+ * that ring's element, else null. The same test `answerRing` makes, for a HUD to show.
+ */
+export function wardenRingOpen(s: CombatState): ElementId | null {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const b = w?.boss;
+  if (!w || !b || w.broken || w.hp <= 0 || !wardenOpen(w) || w.shielded || b.shell > 0) return null;
+  if (b.phase >= b.phases - 1 || (b.quiet ?? 0) > 0) return null;
+  const phase = WARDEN_DEFS[b.warden].phases[b.phase];
+  if (!phase?.ring || w.hp - phase.until * w.maxHp <= 0) return null;
+  return phase.ring;
 }
 
 /** Strikes land harder for this opening (the Warden is caught in its own bramble). */

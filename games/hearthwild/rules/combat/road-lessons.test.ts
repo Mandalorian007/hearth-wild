@@ -83,14 +83,17 @@ describe('the road teaches the sidestep before the first Warden tests it', () =>
   });
 
   it('standing still and holding Strike gets hit by it; stepping out does not', () => {
+    // Counted over 48 seeds, not 8: the share is about five in six, and eight seeds swing from
+    // 5 to 7 on where a step happened to end a minute earlier (measured 40 and 41 of 48).
+    const MANY = 48;
     let stood = 0;
-    for (const seed of SEEDS) {
+    for (let seed = 1; seed <= MANY; seed++) {
       const { events, s } = play('highDraught', 1, seed, standAndStrike);
       expect(s.status).not.toBe('fell');
       if (events.some((x) => x.e.type === 'hurt' && x.e.source === 'charge')) stood += 1;
     }
     // The lesson lands on nearly everyone who does not step (the lane is aimed at them).
-    expect(stood).toBeGreaterThanOrEqual(SEEDS.length - 1);
+    expect(stood).toBeGreaterThanOrEqual(MANY * 0.75);
     for (const seed of SEEDS) {
       const bot = createBot(seed, BOT_PROFILES.careful);
       const { events, s } = play('highDraught', 1, seed, (st) => botInput(bot, st));

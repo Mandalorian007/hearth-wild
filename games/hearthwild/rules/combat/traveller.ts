@@ -25,9 +25,9 @@ import {
   findHollow,
   isLive,
   pushHollow,
-  resolveBody,
   rootHollow,
   soakHollow,
+  sweepBody,
   wardenOpen,
 } from './core';
 import { angleDiff, type BandShape, pointInShape, type Shape } from './geom';
@@ -462,7 +462,7 @@ function stepDash(s: CombatState, dt: number): void {
   const y0 = t.y;
   t.x += t.dashX * speed * go;
   t.y += t.dashY * speed * go;
-  resolveBody(s, t);
+  sweepBody(s, t, x0, y0);
   const segX = t.x - x0;
   const segY = t.y - y0;
   const segLen2 = segX * segX + segY * segY;
@@ -643,13 +643,18 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
     keepPress(s, input);
     const go = Math.min(dt, t.sidestepT);
     const speed = TRAVELLER.sidestep.distance / TRAVELLER.sidestep.duration;
+    const x0 = t.x;
+    const y0 = t.y;
     t.x += t.sidestepX * speed * go;
     t.y += t.sidestepY * speed * go;
     t.sidestepT -= go;
     if (t.sidestepT < 0.0001) t.sidestepT = 0;
-    resolveBody(s, t);
+    sweepBody(s, t, x0, y0);
     return;
   }
+  // Where this step began: a shove, a step-in and the walk are swept from here together.
+  const fromX = t.x;
+  const fromY = t.y;
   const pushed = applyPush(t, dt);
 
   let mx = input.moveX;
@@ -738,7 +743,7 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   }
   if (input.aim && t.swing < 0) takeAim(s, input, 0);
   keepApart(s, dt);
-  resolveBody(s, t);
+  sweepBody(s, t, fromX, fromY);
 
   stepHold(s, input, dt);
 
