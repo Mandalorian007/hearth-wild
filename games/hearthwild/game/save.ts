@@ -1,9 +1,10 @@
 /**
- * The save (contract C6): one slot, version 1, in localStorage through the engine save store.
+ * The save (contract C6): one slot, version 2, in localStorage through the engine save store.
  * `{ progress, hearth, run, settings }`. `hearth` is the hearth rules' `HearthState` (null until
  * the hearth is first saved); `run` is the expedition in progress (contract C9), kept so that
  * closing the book on the road loses nothing gathered. Both fields are optional in old saves:
- * `repairSave` fills them in, so the version stays 1 and no migration is needed.
+ * `repairSave` fills them in. Version 2 (D-055) is the hearth with no carrying: version 1's
+ * migration moves goods waiting at buildings, and food in the pack at home, into the store.
  */
 
 import {
@@ -12,7 +13,7 @@ import {
   type SaveStore,
   type SaveStoreOptions,
 } from '@thunderclap-engine/engine/save';
-import type { HearthState } from '../rules/hearth';
+import { carryToStore, type HearthState } from '../rules/hearth';
 import { hasStarted, newProgress, type ProgressState, repairProgress } from '../rules/progress';
 import { defaultTouchSettings, repairTouchSettings, type TouchSettings } from './actions';
 import { isHearthState } from './kit';
@@ -20,7 +21,7 @@ import { type RunBank, repairRun } from './run';
 
 export const SAVE_GAME_ID = 'hearthwild';
 export const SAVE_SLOT = 'main';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export const TEXT_SCALES = [100, 115, 130, 150] as const;
 
@@ -65,8 +66,15 @@ export const defaultSave = (): SaveData => ({
 const isSaveShaped = (value: unknown): value is SaveData =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** Version N's migration turns a version-N save into version N+1. None yet. */
-export const MIGRATIONS: Migrations = {};
+/** Version N's migration turns a version-N save into version N+1. */
+export const MIGRATIONS: Migrations = {
+  // 1 → 2 (D-055): nothing waits to be carried. With a run under way the pack is on the road.
+  1: (data) => {
+    if (typeof data !== 'object' || data === null) return data;
+    const d = data as Record<string, unknown>;
+    return { ...d, hearth: carryToStore(d.hearth, repairRun(d.run) === null) };
+  },
+};
 
 export function repairSettings(raw: unknown): Settings {
   const d = defaultSettings();
@@ -86,10 +94,13 @@ export function repairSettings(raw: unknown): Settings {
 /** Make any loaded value a valid SaveData (bad fields fall back to defaults, the rest is kept). */
 export function repairSave(raw: unknown): SaveData {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  const run = repairRun(r.run);
+  // Any hearth, however it was saved, is one where nothing waits to be carried (D-055).
+  const hearth = carryToStore(r.hearth, run === null);
   return {
     progress: repairProgress(r.progress),
-    hearth: isHearthState(r.hearth) ? r.hearth : null,
-    run: repairRun(r.run),
+    hearth: isHearthState(hearth) ? hearth : null,
+    run,
     settings: repairSettings(r.settings),
   };
 }

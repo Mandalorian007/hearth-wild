@@ -2,6 +2,7 @@
  * The hearth sim (contract C2): a pure, deterministic, JSON-serialisable simulation of home.
  * No engine, no DOM. See docs/workstreams/rules-hearth.md for the API and pacing table.
  */
+
 export {
   addKeeper,
   addLight,
@@ -72,6 +73,7 @@ export {
   warmth,
 } from './core';
 export { chooseTask, roomFor } from './keepers';
+export { carryToStore } from './migrate';
 export {
   callNight,
   createPractice,
