@@ -176,7 +176,12 @@ interface HearthHook {
     loadout: (string | null)[];
   };
   changed(): void;
-  scene: { spots: { kind: string; id: number; x: number; y: number }[]; spotN: number };
+  scene: {
+    spots: { kind: string; id: number; x: number; y: number }[];
+    spotN: number;
+    hero: { x: number; y: number };
+    bodies: { x: number; y: number }[];
+  };
 }
 
 /** Set the pack and the store (dev build only), the way a morning might find them. */
@@ -247,6 +252,34 @@ async function keeperAt(page: Page): Promise<[number, number]> {
     return spot ? [spot.x, spot.y] : [0, 0];
   });
 }
+
+/** Where the store stands. */
+async function storeAt(page: Page): Promise<[number, number]> {
+  return page.evaluate(() => {
+    const hook = (window as unknown as { __hwHearth: HearthHook }).__hwHearth;
+    const spot = hook.scene.spots.slice(0, hook.scene.spotN).find((s) => s.kind === 'store');
+    return spot ? [spot.x, spot.y] : [0, 0];
+  });
+}
+
+/** Start noting every prompt the traveller is shown from now on, in order. */
+async function watchPrompt(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __prompts: string[]; __promptWatch?: MutationObserver };
+    const root = document.querySelector<HTMLElement>('.hw-screen[data-screen="hearth"]');
+    w.__prompts = [];
+    w.__promptWatch?.disconnect();
+    if (!root) return;
+    w.__prompts.push(root.dataset.prompt ?? '');
+    w.__promptWatch = new MutationObserver(() => {
+      w.__prompts.push(root.dataset.prompt ?? '');
+    });
+    w.__promptWatch.observe(root, { attributes: true, attributeFilter: ['data-prompt'] });
+  });
+}
+
+const promptsSeen = (page: Page): Promise<string[]> =>
+  page.evaluate(() => (window as unknown as { __prompts: string[] }).__prompts);
 
 const packChip = (page: Page): Locator => hud(page).locator('.hw-hearth-pack [data-berries]');
 const lightPack = (page: Page): Locator => page.locator('.tc-panel.hw-confirm');
@@ -644,6 +677,51 @@ test.describe('the hearth', () => {
     // Still a thing to do, never a quiet chip.
     await expect(hud(page)).not.toHaveAttribute('data-step', 'stay');
     await expect(hud(page).locator('.hw-objective')).not.toBeEmpty();
+  });
+
+  test('a keeper passing by never takes the prompt of the store you walked to', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    await stockUp(page, 0, { berries: 8 });
+
+    // Stand at the edge of the store's reach, as one who has just walked up to it.
+    await walk(page, () => storeAt(page), promptIs(page, 'store'), 20);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('fill your pack');
+    await watchPrompt(page);
+
+    // Twigjack comes right past, nearer than the store is (dev build: set it there).
+    const gap = () =>
+      page.evaluate(() => {
+        const { hero, bodies } = (window as unknown as { __hwHearth: HearthHook }).__hwHearth.scene;
+        const body = bodies[0];
+        return body ? Math.hypot(body.x - hero.x, body.y - hero.y) : Number.NaN;
+      });
+    await page.evaluate(() => {
+      const { hero, bodies } = (window as unknown as { __hwHearth: HearthHook }).__hwHearth.scene;
+      const body = bodies[0];
+      if (body) {
+        body.x = hero.x + 12;
+        body.y = hero.y + 6;
+      }
+    });
+    expect(await gap()).toBeLessThan(60);
+
+    // The press does the store's thing, and no card opens.
+    await tap(page, 'e');
+    await expect(packChip(page)).toHaveAttribute('data-berries', '4');
+    await expect(panel(page, 'hw-keeper-panel')).toHaveCount(0);
+
+    // It was never offered, there or as it went back to its work: only the store was.
+    const t0 = (await peek(page)).time;
+    await expect
+      .poll(async () => (await peek(page)).time - t0, { timeout: 20_000 })
+      .toBeGreaterThan(3);
+    expect(await promptsSeen(page)).toEqual(['store']);
+
+    // Walk up to it and it is offered as before.
+    await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 40);
   });
 
   test('a keeper: a hold greets it, a tap opens its card, and it is never idle', async ({

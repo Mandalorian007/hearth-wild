@@ -87,6 +87,46 @@ describe('spots', () => {
     expect(nearestSpot([dull], 1, dull.x, dull.y)?.kind).toBe('node');
   });
 
+  it('keeps a fixed thing offered when a keeper walks by a traveller standing still (hearth-flake)', () => {
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    const spots: Spot[] = [];
+    let n = collectSpots(state, [{ x: -5000, y: -5000 }], spots);
+    const store = spots.slice(0, n).find((s) => s.kind === 'store')!;
+    // The traveller stands below the store, most of its reach away.
+    const x = store.x;
+    const y = store.y + store.hh + store.reach - 10;
+    expect(nearestSpot(spots, n, x, y)?.kind).toBe('store');
+    const { id } = store;
+
+    // Twigjack walks right past: nearer than the store by more than its handicap.
+    n = collectSpots(state, [{ x: x + 12, y: y + 6 }], spots);
+    // With nothing offered before (the traveller is walking), the nearer keeper is offered.
+    expect(nearestSpot(spots, n, x, y)?.kind).toBe('keeper');
+    // Standing at the store with its prompt up, the store keeps it.
+    expect(nearestSpot(spots, n, x, y, 'store', id)?.kind).toBe('store');
+    // Out of the store's reach, there is nothing to keep: the keeper is offered.
+    expect(nearestSpot(spots, n, x, y + 40, 'store', id)?.kind).toBe('keeper');
+    // A keeper already offered holds no such claim over the store.
+    n = collectSpots(state, [{ x: x + 80, y: y + 6 }], spots);
+    expect(nearestSpot(spots, n, x, y, 'keeper', 0)?.kind).toBe('store');
+  });
+
+  it('lets a keeper have the prompt once the kept node is picked clean (hearth-flake)', () => {
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    const node = state.nodes[0]!;
+    const spots: Spot[] = [];
+    let n = collectSpots(state, [{ x: -5000, y: -5000 }], spots);
+    const at = spots.slice(0, n).find((s) => s.kind === 'node' && s.id === node.id)!;
+    const { x, y } = at;
+    n = collectSpots(state, [{ x: x + 40, y }], spots);
+    expect(nearestSpot(spots, n, x, y, 'node', node.id)?.kind).toBe('node');
+    node.amount = 0;
+    n = collectSpots(state, [{ x: x + 40, y }], spots);
+    expect(nearestSpot(spots, n, x, y, 'node', node.id)?.kind).toBe('keeper');
+  });
+
   it('lists a plan going up as a site, and a keeper by its index', () => {
     const state = createHearth(1);
     addKeeper(state, 'twigjack');

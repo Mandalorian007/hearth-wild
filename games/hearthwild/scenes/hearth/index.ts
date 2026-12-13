@@ -665,8 +665,15 @@ class HearthScene implements GameScene {
       if (b.kind === 'dynamo' && b.built) dynamo = true;
     }
     this.hasDynamo = dynamo;
+    // Standing still, the thing already offered stays offered: a keeper walking by does not
+    // take the store's prompt (or the sign's, a bush's) out from under the key.
+    const kept = this.walking ? null : this.near;
+    const keptKind = kept ? kept.kind : null;
+    const keptId = kept ? kept.id : -1;
     this.spotN = collectSpots(this.state, this.bodies, this.spots);
-    this.near = this.placing ? null : nearestSpot(this.spots, this.spotN, this.hero.x, this.hero.y);
+    this.near = this.placing
+      ? null
+      : nearestSpot(this.spots, this.spotN, this.hero.x, this.hero.y, keptKind, keptId);
     if (this.placing) this.updatePlacing();
     else this.interact(dt);
     if (this.lit && this.modalCool <= 0) {
@@ -1061,6 +1068,9 @@ class HearthScene implements GameScene {
     const pressed = ready && input.pressed('interact');
     const held = ready && this.holdArmed && input.held('interact');
     let hold = 0;
+    // A press belongs to the thing it began on: one begun elsewhere never greets a keeper or
+    // opens its card, however the prompt changes while the key is down.
+    if (input.held('interact') && s?.kind !== 'keeper') this.greetArmed = false;
 
     const f = this.foe;
     const nearFoe = f.on && f.broken < 0 && Math.hypot(f.x - this.hero.x, f.y - this.hero.y) < 380;
