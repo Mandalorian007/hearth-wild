@@ -71,6 +71,21 @@ export function levelChanges(state: HearthState, from: number, to: number): stri
 }
 
 /**
+ * A level-up is owed and its moment will say this itself (a slot, when `plan` is null, or a
+ * plan the level unlocks): the scene then keeps its own toast quiet, so it is said once.
+ */
+export function momentWillSay(state: HearthState, plan: BuildingId | null): boolean {
+  const from = state.rankShown ?? state.rank;
+  if (from >= state.rank) return false;
+  if (plan === null) {
+    const keepers = state.keepers.length;
+    return slotsFor(keepers, state.rank) > slotsFor(keepers, from);
+  }
+  const at = BUILDING_DEFS[plan].unlockRank;
+  return at !== undefined && at > from && at <= state.rank;
+}
+
+/**
  * The hearthstone's own page on the light: how much more warmth the next level needs, what it
  * gives, and what warms a hearth, with the rule's numbers.
  */

@@ -6,7 +6,7 @@ import type { GameCtx } from '../../game/ctx';
 import { createHearth, radiusAt, roomGained, warmthProgress } from '../../rules/hearth';
 import { home } from '../../rules/hearth/testkit';
 import type { MomentOptions } from '../../ui/moment';
-import { levelChanges, levelLines, Space } from './space';
+import { levelChanges, levelLines, momentWillSay, Space } from './space';
 
 // The chip and the moment need the whole UI stack; the level-up only needs a tag and a promise.
 vi.mock('../../ui/kit', () => ({
@@ -106,6 +106,35 @@ describe('what a hearth level gives, in words', () => {
     state.rank = RANK_AT.length;
     state.light = 5000;
     expect(levelLines(state)).toHaveLength(1);
+  });
+});
+
+describe('said once: the scene keeps quiet about what the moment will say', () => {
+  it('only while a level-up is owed, and only for what that level gave', () => {
+    const state = home(['twigjack', 'pailican']);
+    state.rankShown = 1;
+    expect(momentWillSay(state, null)).toBe(false);
+    expect(momentWillSay(state, 'sawmill')).toBe(false);
+    state.rank = 2;
+    expect(momentWillSay(state, null)).toBe(true);
+    const gated = Object.entries(BUILDING_DEFS).filter(([, d]) => d.unlockRank !== undefined);
+    expect(gated.length).toBeGreaterThan(0);
+    for (const [kind, def] of gated) {
+      state.rank = def.unlockRank ?? 0;
+      state.rankShown = state.rank - 1;
+      expect(momentWillSay(state, kind as keyof typeof BUILDING_DEFS), kind).toBe(true);
+      // A plan that came another way (a keeper brought it) is still the scene's to say.
+      expect(momentWillSay(state, 'sawmill')).toBe(false);
+      state.rankShown = state.rank;
+      expect(momentWillSay(state, kind as keyof typeof BUILDING_DEFS), kind).toBe(false);
+    }
+    // Level 2 to 3 opens no slot: a slot that came with a keeper is the scene's to say.
+    state.rank = 3;
+    state.rankShown = 2;
+    expect(momentWillSay(state, null)).toBe(false);
+    // An older save (nothing owed) says everything itself.
+    delete state.rankShown;
+    expect(momentWillSay(state, null)).toBe(false);
   });
 });
 

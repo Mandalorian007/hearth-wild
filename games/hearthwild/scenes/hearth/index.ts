@@ -117,7 +117,7 @@ import {
 } from './guide';
 import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
 import { HomePanels, type PanelName } from './panels';
-import { Space } from './space';
+import { momentWillSay, Space } from './space';
 import { ensureHearthStyles } from './styles';
 import {
   CELL,
@@ -2368,9 +2368,13 @@ class HearthScene implements GameScene {
           break;
         case 'slotOpened':
           // The first slot comes with the first keeper; only a risen hearth opens another.
-          if (e.slots >= 2) this.note('tutorial.note.slotOpened');
+          // (Not when the level-up's own moment is about to say so.)
+          if (e.slots >= 2 && !momentWillSay(this.state, null)) {
+            this.note('tutorial.note.slotOpened');
+          }
           break;
         case 'planUnlocked':
+          if (momentWillSay(this.state, e.plan)) break;
           this.say(hearthLine('new.plan', { building: e.plan }), 'success');
           break;
         default:
