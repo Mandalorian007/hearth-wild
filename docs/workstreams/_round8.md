@@ -37,3 +37,7 @@ The player's words, whole:
 > when a new piece of gear gets made should pop up with some kind of animation for you and ideally upgrade visual look for impact.
 
 Sent to craft-r7: the reveal is an animation that pops up by itself, and each level of staff, cloak and pack is drawn differently on the traveller everywhere.
+
+> pack contents menu on left side covers working pets details
+
+Sent to design-r8c: the hearth HUD gets a fixed place for each thing and a tested rule that no two boxes ever overlap, at every size with 0 to 6 keepers. Built by hearth-r8.
