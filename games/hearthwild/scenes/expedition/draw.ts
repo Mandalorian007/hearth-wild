@@ -26,8 +26,32 @@ const STRIKE_POSE = ['strike1', 'strike2', 'strike3'] as const;
 const LIVING = ['tree.sage', 'tree.olive', 'tree.amber', 'tree.deep'] as const;
 /** Sizes a living tree to stand where a dead one stood. */
 const LIVING_SCALE = 0.62;
-/** Cold lights spent on frost marks per frame (the light map holds 32 in all). */
-const FROST_LIGHTS = 6;
+/**
+ * How much the road spends on fill-heavy air and light, per frame. The numbers here are the
+ * look the game ships with; a weak GPU can be given less with `setRoadQuality`.
+ */
+export const ROAD_QUALITY = {
+  /** Cold lights spent on frost marks per frame (the light map holds 32 in all). */
+  frostLights: 6,
+  /** Pollen dabs over a freed glade. */
+  pollen: 14,
+  /** The blight's drifting air (21 big soft dabs) is drawn at all. */
+  blightAir: true,
+};
+/** 2 = the full look (the default); 1 = half the lights and pollen; 0 = no drifting air. */
+export function setRoadQuality(level: 0 | 1 | 2): void {
+  ROAD_QUALITY.frostLights = level === 2 ? 6 : level === 1 ? 3 : 2;
+  ROAD_QUALITY.pollen = level === 2 ? 14 : level === 1 ? 7 : 0;
+  ROAD_QUALITY.blightAir = level > 0;
+}
+/** The aim mark: pale, neither gold (the Warden's name, the way on) nor frost. */
+const AIM = PALETTE.cream;
+/** How strongly a Warden's edge shows through the traveller standing in front of it. */
+const RIM_ALPHA = 0.6;
+/** How far in front of a Warden's feet the traveller still stands over its picture, world px. */
+const RIM_NEAR = 170;
+/** The one sprite-options object, every field always set. */
+type Opts = SpriteOpts & { alpha: number; hop: number; sortY: number };
 /**
  * The wind element's own green-grey sits too near frost to be something of yours: a wind you
  * called is drawn in a pale warm tint, so only harm is ever cold.
@@ -80,7 +104,7 @@ const SHAPES: Record<string, Body> = {
   'hollow.pailican': body(0, 82, 0, 250),
   'hollow.grubble': body(-38, 82, 0, 240),
   'hollow.kilnback': body(24, 106, 0, 420),
-  'hollow.glimmoth': body(0, 43, 0, 230),
+  'hollow.glimmoth': body(0, 206, 0, 230),
   ringwright: body(122, 490, 54, 560),
 };
 /** A Warden holds its ring in one hand: out at rest, high on the windup, low on the blow. */
@@ -104,6 +128,8 @@ export interface View {
   exitOpen: boolean;
   /** Hold progress 0..1 on the Ringwright's ember (the choice beat), else 0. */
   choice: number;
+  /** Hold progress 0..1 on giving the cracked ring back (eased by the scene), else 0. */
+  ringHold: number;
   /** The Warden's ring has broken: the fight is over and what is left of it softens. */
   over: boolean;
   /** 0..1 while the cracked ring flies from the Warden to the traveller (0 = not flying). */
@@ -150,7 +176,21 @@ export function spriteOf(h: Hollow): string {
 
 export class StageDraw {
   private readonly marks = new Map<number, Mark>();
-  private readonly so: SpriteOpts = {};
+  // Every field a number from the start (never `undefined`), so the engine never boxes a float
+  // into a fresh heap number when one is written: `put` gives `sortY` its value each time.
+  private readonly so: Opts = {
+    pose: 'idle',
+    flip: false,
+    scale: 1.5,
+    alpha: 0.5,
+    hop: 0.5,
+    progress: 0.5,
+    phase: 0.5,
+    flash: 0.5,
+    grey: 0.5,
+    reveal: 0.5,
+    sortY: 0.5,
+  };
   private tpx = 0;
   private tpy = 0;
   /** Interpolated traveller position of the last frame drawn (camera and FX read it). */
@@ -293,14 +333,14 @@ export class StageDraw {
         sprite = this.obstacleWarm[i]!;
         so.scale *= LIVING_SCALE;
       }
-      stage.sprite(sprite, o.x, o.y + o.r * 0.35, so);
+      put(stage, sprite, o.x, o.y + o.r * 0.35, so);
     }
     for (let i = 0; i < s.nodes.length; i++) {
       const n = s.nodes[i]!;
       if (n.taken) continue;
       stage.ground.pathMarker(n.x, n.y, 13 * U);
       reset(so);
-      stage.sprite(NODE_SPRITE[n.resource], n.x, n.y + 14, so);
+      put(stage, NODE_SPRITE[n.resource], n.x, n.y + 14, so);
       stage.light(n.x, n.y - 20, 120, 'warm', 0.45);
       // In reach: a gold ring says "this one, now", and fills while Use is held (the hearth's
       // ring, drawn by the same painter).
@@ -359,7 +399,6 @@ export class StageDraw {
     }
     so.sortY = front;
     stage.sprite('hero', tx, ty, so);
-    so.sortY = undefined;
     if (s.status !== 'fell') stage.fx.ring(tx, ty + 2, 30, 11, GOLD, 1.5 * U, 0.55);
 
     const frac = Math.max(0, Math.min(1, t.flame / t.maxFlame)) * (1 - v.gutter);
@@ -408,21 +447,37 @@ export class StageDraw {
     if (t.rooted > 0) stage.ground.ring(tx, ty, 40, 26, FROST, 2 * U, 3 * U, 3 * U, 0, 0.9);
     if (t.burning > 0) stage.fx.dab(tx, ty - 50, 34, 44, FROST, 0.3, 1);
 
-    if (v.choice > 0) {
-      stage.ground.ring(tx, ty, 70, 70, GOLD, 3 * U, 0, 0, 0, 1, v.choice);
-    }
-    if (s.status === 'ringReturn' && t.holdProgress > 0) {
-      stage.ground.ring(tx, ty, 70, 70, GOLD, 3 * U, 0, 0, 0, 1, t.holdProgress);
+    // Every hold is the one gold ring (the gather ring): it fills while the key is down and
+    // drains when it is let go.
+    if (v.choice > 0) holdRing(stage.ground, tx, ty, GATHER_RING.rx, GATHER_RING.ry, v.choice);
+    if (s.status === 'ringReturn') {
+      // The ring sits on the one it is for, as a gather ring sits on what is picked.
+      for (const h of s.hollows) {
+        if (!h.companion || h.state !== 'still') continue;
+        const near =
+          Math.hypot(h.x - t.x, h.y - t.y) - h.radius <= TRAVELLER.returnRing.reach ||
+          v.ringHold > 0;
+        if (near) holdRing(stage.ground, h.x, h.y, GATHER_RING.rx, GATHER_RING.ry, v.ringHold);
+      }
     }
 
     this.effectsAir(stage);
     if (!v.freed && v.warm < 0.5) {
-      effects.blightAir(stage, calm ? 0 : time, stage.viewX, stage.viewY, stage.viewW, stage.viewH);
-    } else {
+      if (ROAD_QUALITY.blightAir) {
+        effects.blightAir(
+          stage,
+          calm ? 0 : time,
+          stage.viewX,
+          stage.viewY,
+          stage.viewW,
+          stage.viewH,
+        );
+      }
+    } else if (ROAD_QUALITY.pollen > 0) {
       effects.pollen(
         stage,
         calm ? 0 : time,
-        14,
+        ROAD_QUALITY.pollen,
         stage.viewX,
         stage.viewY,
         stage.viewW,
@@ -460,21 +515,34 @@ export class StageDraw {
     else if (h.state === 'warmed') pose = 'idle';
     if (h.kind === 'wick') pose = m.flash > 0.2 ? 'hurt' : 'idle';
     if (h.state === 'still') {
-      // Stilled: down, pale and small. Plainly out of the fight, and plainly not the goal.
-      so.grey = 0.6;
-      so.alpha = v.over ? 0.75 : 0.6;
-      so.scale = scale * 0.86;
+      // Stilled: down, grey and small, with no light of its own. Plainly out of the fight for
+      // good, and plainly not the goal.
+      so.grey = 0.9;
+      so.alpha = v.over ? 0.75 : 0.55;
+      so.scale = scale * 0.8;
       if (stage.has(sprite, 'broken')) pose = 'broken';
       else if (stage.has(sprite, 'hurt')) pose = 'hurt';
     }
-    if (h.kind === 'flit' && !quiet) so.hop = 26 + (calm ? 0 : Math.sin(time * 5 + h.id) * 6);
-    if (h.state === 'stagger' && !calm) so.hop = (so.hop ?? 0) + Math.abs(Math.sin(time * 30)) * 3;
+    let lift = 0;
+    if (h.kind === 'flit' && !quiet) lift = 26 + (calm ? 0 : Math.sin(time * 5 + h.id) * 6);
+    if (h.state === 'stagger' && !calm) lift += Math.abs(Math.sin(time * 30)) * 3;
+    so.hop = lift;
     so.pose = stage.has(sprite, pose) ? pose : 'idle';
-    stage.sprite(sprite, x, y, so);
+    put(stage, sprite, x, y, so);
+    if (h.boss && !quiet) {
+      // The traveller is drawn over a Warden it stands in front of: the Warden's edge still
+      // shows through, in frost, so its shape (and its wind-up) is never lost behind you.
+      const wide = (h.radius + 110) * scale;
+      if (Math.abs(this.tx - x) < wide && this.ty >= y - 10 && this.ty - y < RIM_NEAR) {
+        const a = so.alpha;
+        so.alpha = a * RIM_ALPHA;
+        stage.fx.rim(sprite, x, y, so);
+        so.alpha = a;
+      }
+    }
 
     const sh = m.shape;
     const tall = sh.tall * scale;
-    const lift = so.hop ?? 0;
     // The Warden's ring hand moves with the blow; everything else carries its heart still.
     let hox = sh.hx;
     let hoy = sh.hy;
@@ -507,14 +575,15 @@ export class StageDraw {
       // companion only has the glow.
       if (sh.hr > 0) stage.fx.ring(hx, hy, hr, hr, FROST, (h.boss ? 2.2 : 1) * U, h.boss ? 1 : 0.7);
     }
-    // What the next strike will hit: a small warm mark, yours.
+    // What the next strike will hit: a small pale mark. Not gold: gold over an enemy reads as
+    // 'safe', and the Warden's gold name is the one gold thing a Hollow wears.
     if (h.id === this.s.traveller.target && this.s.status === 'active') {
       const r = h.radius + 14;
       const top = y - tall - 34 - lift;
       const bob = calm ? 0 : Math.sin(time * 6) * 3;
-      stage.ground.ring(x, y, r, r * 0.42, GOLD, 2.4 * U, 0, 0, 0, 1);
-      stage.fx.streak(x - 11, top - 12 + bob, x, top + bob, 5, GOLD, 1);
-      stage.fx.streak(x + 11, top - 12 + bob, x, top + bob, 5, GOLD, 1);
+      stage.ground.ring(x, y, r, r * 0.42, AIM, 2.4 * U, 0, 0, 0, 1);
+      stage.fx.streak(x - 11, top - 12 + bob, x, top + bob, 5, AIM, 1);
+      stage.fx.streak(x + 11, top - 12 + bob, x, top + bob, 5, AIM, 1);
     }
 
     // What it is wearing, drawn the way the rules treat it.
@@ -649,7 +718,7 @@ export class StageDraw {
       ly = shape.y + shape.dy * shape.len * 0.5;
       lr = Math.max(shape.half, shape.len * 0.5);
     }
-    if (this.frostLights < FROST_LIGHTS) {
+    if (this.frostLights < ROAD_QUALITY.frostLights) {
       this.frostLights++;
       stage.light(lx, ly, Math.min(420, lr * 1.5 + 60), 'cold', 0.55 + 0.35 * u, 0.6);
     }
@@ -721,7 +790,7 @@ export class StageDraw {
     const so = this.so;
     reset(so);
     if (!v.exitOpen) so.grey = 0.7;
-    stage.sprite('roadSign', ex.x, ex.y - 30, so);
+    put(stage, 'roadSign', ex.x, ex.y - 30, so);
     if (v.exitOpen) {
       stage.ground.pathMarker(ex.x, ex.y, 30 * U);
       stage.light(ex.x, ex.y - 40, 260, 'warm', 0.8);
@@ -821,7 +890,7 @@ function bandOf(slot: CombatState['traveller']['slots'][number] | undefined): nu
   return slot.dimmed ? 0.35 : slot.cooldown > 0 ? 0.6 : 1;
 }
 
-function reset(so: SpriteOpts): void {
+function reset(so: Opts): void {
   so.pose = 'idle';
   so.flip = false;
   so.scale = 1;
@@ -832,5 +901,10 @@ function reset(so: SpriteOpts): void {
   so.flash = 0;
   so.grey = 0;
   so.reveal = 1;
-  so.sortY = undefined;
+}
+
+/** Draw a sprite sorted at its own feet (`sortY` is always a number: see `StageDraw.so`). */
+function put(stage: Stage, id: string, x: number, y: number, so: Opts): void {
+  so.sortY = y;
+  stage.sprite(id, x, y, so);
 }

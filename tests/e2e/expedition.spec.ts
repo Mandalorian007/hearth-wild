@@ -283,6 +283,9 @@ test.describe('expedition', () => {
     await pause.getByRole('button', { name: 'Walk home to the hearth' }).click();
     const ask = page.locator('.tc-panel[data-confirm="retreat"]');
     await expect(ask).toBeVisible();
+    // The question tells the true cost: the days that pass, and the stage begun again.
+    await expect(ask).toContainText('2 days pass at your hearth');
+    await expect(ask).toContainText('this stage starts again');
     await ask.getByRole('button', { name: 'Stay' }).click();
     await expect(ask).toHaveCount(0);
     await expect(expedition(page)).toBeVisible();
@@ -329,6 +332,58 @@ test.describe('expedition', () => {
     await expect(name).toBeHidden();
     await expect(root).toHaveAttribute('data-prompt', 'expedition.ring.taken', { timeout: 20_000 });
     await shot(page, 'expedition-ring-taken');
+  });
+
+  test('the count of Hollows left only ever falls', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=highDraught&stage=2&bot=1&seed=5'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-objective', 'breakHollows', { timeout: 30_000 });
+    const first = await fact(page, 'left');
+    expect(first).toBeGreaterThan(3);
+    await expect(root.locator('.hw-objective')).toContainText(`${first} left`);
+    // Every value the page publishes is written down, so a rise between two looks is seen.
+    await page.evaluate(() => {
+      const el = document.querySelector('.hw-screen[data-screen="expedition"]') as HTMLElement;
+      const seen = [Number(el.dataset.left)];
+      (window as unknown as { __left: number[] }).__left = seen;
+      new MutationObserver(() => seen.push(Number(el.dataset.left))).observe(el, {
+        attributes: true,
+        attributeFilter: ['data-left'],
+      });
+    });
+    await expect.poll(() => fact(page, 'left'), { timeout: 90_000 }).toBeLessThanOrEqual(first - 4);
+    const seen = await page.evaluate(() => (window as unknown as { __left: number[] }).__left);
+    expect(seen.length).toBeGreaterThan(3);
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeLessThan(seen[i - 1] as number);
+    // The words agree with the count.
+    const left = await fact(page, 'left');
+    if (left > 0) await expect(root.locator('.hw-objective')).toContainText(' left');
+  });
+
+  test('a Warden in its stone shell says why hits do nothing', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=shalefall&stage=3&bot=1&seed=4'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-guard', 'shell', { timeout: 90_000 });
+    const note = root.locator('.hwx-guard-note');
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText('Stone shell: land all three swings');
+    await expect(root.locator('.hwx-guard')).toHaveAttribute('data-shut', '');
+    // The dots beside the bar are named: which round this is, and of how many.
+    await expect(root.locator('.hwx-round')).toHaveText(/^Round \d of \d$/);
+    // The shell breaks and the bar opens again.
+    await expect(root).toHaveAttribute('data-guard', 'open', { timeout: 90_000 });
+    await expect(root.locator('.hwx-guard')).not.toHaveAttribute('data-shut', '');
+  });
+
+  test('a Warden lit by a cold wick says to snuff it', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=lowFens&stage=3&bot=1&seed=4'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-guard', 'wick', { timeout: 200_000 });
+    await expect(root.locator('.hwx-guard-note')).toHaveText('Lit by a cold wick: snuff it');
+    await expect(root.locator('.hwx-guard')).toHaveAttribute('data-shut', '');
   });
 
   test('the Ringworks loads with the Ringwright at its heart', async ({ page }) => {

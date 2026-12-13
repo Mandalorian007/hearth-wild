@@ -10,6 +10,14 @@ export const LINES = {
   'expedition.stage.ringworks': 'Hall {stage} of {total}',
   'expedition.objective.left': '{objective} · {left} left',
 
+  // The Warden's bar: how far along, and why a swing did nothing.
+  'expedition.warden.round': 'Round {n} of {m}',
+  'expedition.warden.shell': 'Stone shell: land all three swings',
+  'expedition.warden.wick': 'Lit by a cold wick: snuff it',
+  'expedition.warden.open': 'Your hits count. The Hollow beside it is no shield',
+  'expedition.companion.down': 'Out of the fight',
+  'expedition.flame.gain': '+{n}',
+
   // The action bar and the pack.
   'expedition.action.strike': 'Strike',
   'expedition.action.sidestep': 'Sidestep',
@@ -24,6 +32,9 @@ export const LINES = {
   'expedition.pack.tonics': 'Tonics',
   'expedition.pack.eat': 'Eat a berry',
   'expedition.pack.drink': 'Drink a tonic',
+  'expedition.pack.eating': 'Still eating',
+  'expedition.pack.flameFull': 'Your flame is full',
+  'expedition.pack.empty': 'Your pack is empty',
   'expedition.gathered': '+{amount} {resource}',
 
   // Why you are slow, stuck or hurting.
@@ -65,9 +76,8 @@ export const LINES = {
   'expedition.choice.prompt': 'Hold {key} to take up the ember',
 
   // Walking home early.
-  'expedition.retreat.body': 'Walk home now? You keep what you carry.',
-  'expedition.retreat.yes': 'Walk home',
-  'expedition.retreat.no': 'Stay',
+  'expedition.retreat.body':
+    'Walk home now? You keep what you carry. {days} days pass at your hearth, and this stage starts again when you come back. Stages you finished stay cleared.',
 
   // Making a friend.
   'meadow.walk': 'Walk up to {keeper}',

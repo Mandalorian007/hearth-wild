@@ -10,7 +10,15 @@ import { blessingName, regionName } from '../../content/lines/ui';
 import { STAGES } from '../../content/regions';
 import type { Action } from '../../game/actions';
 import type { GameCtx } from '../../game/ctx';
-import type { CombatState, Hollow } from '../../rules/combat';
+import {
+  type CombatState,
+  type Hollow,
+  hollowsLeft,
+  type WardenGuard,
+  wardenGuard,
+  wardenPhase,
+  wardenPhases,
+} from '../../rules/combat';
 import { MAX_SLOTS, type ResourceId } from '../../rules/types';
 import {
   chip,
@@ -31,6 +39,14 @@ const STATUSES = ['rooted', 'soaked', 'burning', 'slowed', 'bramble', 'shield'] 
 export function keyText(ctx: GameCtx, action: Action): string {
   const pad = ctx.input.lastDevice === 'gamepad' ? padLabel(ctx, action) : null;
   return pad ?? keyLabel(ctx, action) ?? padLabel(ctx, action) ?? '';
+}
+
+/** A Warden's companion is still on its feet (it never shields the Warden: D-032). */
+function companionStands(s: CombatState): boolean {
+  for (const h of s.hollows) {
+    if (h.companion && !h.broken && h.state !== 'still' && h.state !== 'warmed') return true;
+  }
+  return false;
 }
 
 function setAttr(el: HTMLElement, name: string, on: boolean): void {
@@ -60,6 +76,17 @@ export class Hud {
   private readonly wardenName = h('div', { class: 'hwx-warden-name' });
   private readonly guard = h('div', { class: 'hwx-guard', role: 'meter' }, h('span'));
   private readonly pips = h('div', { class: 'hwx-pips' });
+  /** "Round 1 of 2": what the dots count. */
+  private readonly round = h('span', { class: 'hwx-round' });
+  /** Why a swing does nothing right now and what to do; or that hits count. */
+  private readonly guardNote = h('div', { class: 'hwx-guard-note', 'data-hide': '' });
+  private readonly packNoteEl = h('span', { class: 'hwx-pack-note', 'data-hide': '' });
+  private readonly gainEl = h('span', { class: 'hwx-flame-gain', 'data-hide': '' });
+  private readonly downEl = h(
+    'div',
+    { class: 'hwx-down', 'data-hide': '', 'aria-hidden': 'true' },
+    h('span', null, line('expedition.companion.down')),
+  );
   private readonly light = h('span', null, '0');
   private readonly loot = h('span', null, '');
   private readonly carry: HTMLElement;
@@ -107,6 +134,15 @@ export class Hud {
   private healT = 0;
   private goalX = -1;
   private goalY = -1;
+  private downX = -1;
+  private downY = -1;
+  private noteShown = '';
+  private blockT = 0;
+  private packNoteT = 0;
+  private packNoteShown = '';
+  private gainT = 0;
+  private gainShown = 0;
+  private promptEl: HTMLElement | null = null;
   private readonly data: Record<string, string | number> = {};
 
   constructor(
@@ -127,7 +163,10 @@ export class Hud {
     this.berries.title = line('expedition.pack.berries');
     this.tonics.title = line('expedition.pack.tonics');
     this.eatKey = keyGlyph(ctx, 'eat');
-    const pack = chip(h('span', { class: 'hwx-row' }, this.eatKey, this.berries, this.tonics));
+    const pack = chip(
+      h('span', { class: 'hwx-row' }, this.eatKey, this.berries, this.tonics, this.packNoteEl),
+    );
+    this.packNoteEl.setAttribute('role', 'status');
     pack.classList.add('hwx-pack');
     pack.setAttribute('aria-label', line('ui.hud.pack'));
     const statusRow = h('div', { class: 'hwx-row' });
@@ -142,7 +181,13 @@ export class Hud {
     }
     // A tonic is shown once there is one to drink (an empty bottle means nothing yet).
     this.tonics.dataset.hide = '';
-    this.flameRow = h('div', { class: 'hwx-row hwx-flame-row' }, this.meter.element, this.flameN);
+    this.flameRow = h(
+      'div',
+      { class: 'hwx-row hwx-flame-row' },
+      this.meter.element,
+      this.flameN,
+      this.gainEl,
+    );
     const tl = h('div', { class: 'hwx-tl' }, this.flameRow, pack, statusRow);
 
     // Top centre: the one objective, and the Warden's ring when there is one.
@@ -151,9 +196,10 @@ export class Hud {
       { class: 'hwx-warden', 'data-hide': '' },
       this.wardenName,
       this.guard,
-      this.pips,
+      h('div', { class: 'hwx-phase' }, this.pips, this.round),
     );
-    const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden);
+    this.guardNote.setAttribute('role', 'status');
+    const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden, this.guardNote);
 
     // Top right: where you are and what you carry home.
     const dest = s.stage.destination;
@@ -244,6 +290,7 @@ export class Hud {
       this.veil,
       this.arrow,
       this.goalEl,
+      this.downEl,
       tl,
       tc,
       tr,
@@ -324,22 +371,26 @@ export class Hud {
     // The objective: one line, always.
     const o = s.objective;
     const device = this.ctx.input.lastDevice;
-    if (o.id !== this.objectiveShown || o.left !== this.leftShown || device !== this.deviceShown) {
+    // A true countdown: every Hollow still to break in the stage, waves not yet risen included.
+    // It only ever falls (rules/combat `hollowsLeft`); `o.left` counts the ones standing now.
+    const left = o.id === 'breakHollows' ? hollowsLeft(s) : 0;
+    if (o.id !== this.objectiveShown || left !== this.leftShown || device !== this.deviceShown) {
       this.objectiveShown = o.id;
-      this.leftShown = o.left;
+      this.leftShown = left;
       this.deviceShown = device;
       let text = line(`objective.${o.id}`, {
         warden: o.warden ? line(`warden.${o.warden}.name`) : '',
         key: keyText(this.ctx, 'interact'),
       });
-      if (o.id === 'breakHollows' && o.left > 0) {
-        text = line('expedition.objective.left', { objective: text, left: o.left });
+      if (o.id === 'breakHollows' && left > 0) {
+        text = line('expedition.objective.left', { objective: text, left });
       }
       this.objective.set(text);
       // The way on is the next thing to do, so it is gold (yours), not struck through.
       if (o.id === 'wayOpen') this.objective.element.dataset.tone = 'lantern';
       else delete this.objective.element.dataset.tone;
       this.fact('objective', o.id);
+      this.fact('left', left);
     }
 
     // The Warden's ring, while it holds. Once it breaks there is nothing left to empty.
@@ -377,6 +428,9 @@ export class Hud {
       const phase = quiet ? boss.boss.phases : boss.boss.phase;
       if (phase !== this.phaseShown) {
         this.phaseShown = phase;
+        this.round.textContent = quiet
+          ? ''
+          : line('expedition.warden.round', { n: wardenPhase(s), m: wardenPhases(s) });
         const pips = this.pips.children;
         for (let i = 0; i < pips.length; i++) {
           setAttr(pips[i] as HTMLElement, 'data-broken', i < phase);
@@ -389,6 +443,23 @@ export class Hud {
         this.fact('rings', this.brokenShown);
       }
     }
+
+    // Can the Warden be hurt right now? Say so in words, beside the bar.
+    const guard: WardenGuard = show ? wardenGuard(s) : 'absent';
+    let note = '';
+    if (guard === 'shell' || guard === 'wick') note = guard;
+    else if (guard === 'open' && companionStands(s)) note = 'open';
+    if (note !== this.noteShown) {
+      this.noteShown = note;
+      setAttr(this.guardNote, 'data-hide', note === '');
+      if (note !== '') {
+        this.guardNote.textContent = line(`expedition.warden.${note}`);
+        this.guardNote.dataset.guard = note;
+      }
+      // A shut guard looks shut: the bar is barred over until the shell or the wick is gone.
+      setAttr(this.guard, 'data-shut', note === 'shell' || note === 'wick');
+    }
+    this.fact('guard', guard);
 
     if (t.light !== this.lightShown) {
       this.lightShown = t.light;
@@ -444,6 +515,27 @@ export class Hud {
       this.chipT -= dt;
       if (this.chipT <= 0) setAttr(this.guard, 'data-chip', false);
     }
+    if (this.blockT > 0) {
+      this.blockT -= dt;
+      if (this.blockT <= 0) {
+        setAttr(this.guard, 'data-block', false);
+        setAttr(this.guardNote, 'data-block', false);
+      }
+    }
+    if (this.packNoteT > 0) {
+      this.packNoteT -= dt;
+      if (this.packNoteT <= 0) {
+        this.packNoteShown = '';
+        setAttr(this.packNoteEl, 'data-hide', true);
+      }
+    }
+    if (this.gainT > 0) {
+      this.gainT -= dt;
+      if (this.gainT <= 0) {
+        this.gainShown = 0;
+        setAttr(this.gainEl, 'data-hide', true);
+      }
+    }
     if (this.healT > 0) {
       this.healT -= dt;
       if (this.healT <= 0) setAttr(this.flameRow, 'data-heal', false);
@@ -479,6 +571,45 @@ export class Hud {
     setAttr(this.guard, 'data-chip', true);
   }
 
+  /** A swing the Warden's shell or wick turned away: the bar shudders and its reason shows. */
+  blocked(): void {
+    this.blockT = 0.3;
+    setAttr(this.guard, 'data-block', true);
+    setAttr(this.guardNote, 'data-block', true);
+  }
+
+  /** A word beside the pack for a moment (still eating, flame full, pack empty). */
+  packNote(text: string, seconds = 1.6): void {
+    this.packNoteT = seconds;
+    if (text === this.packNoteShown) return;
+    this.packNoteShown = text;
+    this.packNoteEl.textContent = text;
+    setAttr(this.packNoteEl, 'data-hide', false);
+  }
+
+  /** Flame won back by breaking a Hollow: "+3" beside the flame, so the rise has a reason. */
+  gain(n: number): void {
+    if (n <= 0) return;
+    this.gainShown = this.gainT > 0 ? this.gainShown + n : n;
+    this.gainT = 1.1;
+    this.gainEl.textContent = line('expedition.flame.gain', { n: this.gainShown });
+    setAttr(this.gainEl, 'data-hide', false);
+  }
+
+  /** "Out of the fight" over a stilled companion (frame px); hidden when there is none. */
+  down(show: boolean, x = 0, y = 0): void {
+    const qx = show ? Math.round(x / 6) : -1;
+    const qy = show ? Math.round(y / 6) : -1;
+    if (qx === this.downX && qy === this.downY) return;
+    if (show !== this.downX >= 0) setAttr(this.downEl, 'data-hide', !show);
+    this.downX = qx;
+    this.downY = qy;
+    if (show) {
+      this.downEl.style.setProperty('--x', String(qx * 6));
+      this.downEl.style.setProperty('--y', String(qy * 6));
+    }
+  }
+
   /** Food eaten: the flame meter glows warm for a moment. */
   healed(): void {
     this.healT = 0.9;
@@ -494,7 +625,9 @@ export class Hud {
     this.goalY = qy;
     setAttr(this.goalEl, 'data-hide', !show);
     if (show) {
-      this.goalEl.style.transform = `translate(calc(${qx * 6} * var(--tc-unit, 1px)), calc(${qy * 6} * var(--tc-unit, 1px)))`;
+      // Two small numbers; the transform itself lives in the stylesheet.
+      this.goalEl.style.setProperty('--x', String(qx * 6));
+      this.goalEl.style.setProperty('--y', String(qy * 6));
     }
   }
 
@@ -515,12 +648,16 @@ export class Hud {
     this.promptShown = id;
     this.promptText = text;
     if (key === null) {
+      this.promptEl = null;
       this.promptBox.replaceChildren();
       delete this.root.dataset.prompt;
       return;
     }
     const el = action ? promptChip(this.ctx, action, text, tone) : chip(text, tone);
     el.setAttribute('role', 'status');
+    // The hold so far goes on the chip itself (touch reads it there, as at the hearth).
+    if (this.holdShown > 0) el.style.setProperty('--hold', String(this.holdShown));
+    this.promptEl = el;
     this.promptBox.replaceChildren(el);
     this.root.dataset.prompt = key;
   }
@@ -530,7 +667,7 @@ export class Hud {
     const v = Math.round(Math.max(0, Math.min(1, u)) * 50) / 50;
     if (v === this.holdShown) return;
     this.holdShown = v;
-    this.promptBox.style.setProperty('--hold', String(v));
+    this.promptEl?.style.setProperty('--hold', String(v));
     this.fact('hold', v);
   }
 
@@ -575,7 +712,9 @@ export class Hud {
     this.arrowA = qa;
     setAttr(this.arrow, 'data-hide', !show);
     if (show) {
-      this.arrow.style.transform = `translate(calc(${Math.round(x)} * var(--tc-unit, 1px)), calc(${Math.round(y)} * var(--tc-unit, 1px))) rotate(${angle.toFixed(2)}rad)`;
+      this.arrow.style.setProperty('--x', String(qx * 4));
+      this.arrow.style.setProperty('--y', String(qy * 4));
+      this.arrow.style.setProperty('--a', String(qa / 20));
     }
   }
 
