@@ -145,7 +145,7 @@ One set of actions (`game/actions.ts`), three sources, all through the engine's 
 ## Scene map
 `title → story(prologue) → hearth(tutorial) → map → story(chapter.<region>, once) → expedition(dest, stage 1..n) → befriend → hearth + homecoming → story(turn.<region>, once) → … → story(ringworks, once) → expedition(ringworks, stage 1..2) → ending → story(mend | keep) → story(credits, once) → hearth + homecoming`.
 
-A fall or a walk home goes `expedition → hearth + homecoming`. A walk home from the meadow leaves the keeper waiting, and the next trip opens on the meadow (D-020).
+A fall or a walk home goes `expedition → hearth + homecoming`. The befriending is a phase of the expedition scene on the Warden's ground, not a scene of its own (D-064): `flow.wardenFell()` banks the stage and sets the flow's state to `befriend` while the same scene stays on the stack. A walk home from there leaves the keeper waiting, and the next trip opens the same scene already mended (`SceneParams.expedition.mended`; the flow's `befriend` scene name builds it) (D-020).
 
 ## Dev routes (inert in production builds)
 Read in `main.ts` only when `import.meta.env.DEV`:

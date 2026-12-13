@@ -1,10 +1,15 @@
 /**
- * Making a friend: the freed keeper in its meadow, and reading it. The rules (`rules/befriend`)
- * own the looks and what an offer is worth; this scene is the traveller's feet and hand, and
- * the picture of what the creature is doing. Everything shown (which way it faces, the thought
- * over its head, the word on the chip, the prompt and the ring) is read from one view of the
- * look (`viewBefriend`), filled once per step, so none of it can lag the rest.
+ * Making a friend: the freed creature, on its own ground, and reading it. Played where the
+ * Warden fell (D-064): the expedition scene hosts this once the glade has mended and the ring
+ * has brought the creature, and lends it the traveller's feet, the ground's collision and the
+ * camera. The rules (`rules/befriend`) own the looks and what an offer is worth; this is the
+ * traveller's hand, the page (prompt, trust, reason), and the picture of what the creature is
+ * doing. Everything shown (which way it faces, the thought over its head, the word on the chip,
+ * the prompt and the ring) is read from one view of the look (`viewBefriend`), filled once per
+ * step, so none of it can lag the rest.
  *
+ * - Arriving: a ring of warm light draws itself on the ground, closes, and the creature steps
+ *   out of it. The prompt says to watch; the traveller may walk; nothing is counted yet.
  * - Curious (gold): it perks up with a chime, faces you, a berry in its thought (an open hand
  *   when the pack is empty: a berry is never drawn that the traveller does not have). One gold
  *   ring on the ground: stand inside it and tap Use. Its solid part runs down with the look.
@@ -24,21 +29,20 @@
  * On touch the Use button is dimmed while a tap would not be taken (it is lit only with the
  * "offer" prompt), so on arrival it is plainly not yet live.
  *
- * Anything held on arrival (a stick, the Use key) is ignored until it is let go.
+ * Anything held when the creature steps out (a stick, the Use key) is ignored until it is let go.
  *
- * When the keeper trusts you the naming plate and the hearts stay until the traveller says
+ * When the creature trusts you the naming plate and the hearts stay until the traveller says
  * "Walk home together" (interact, confirm, or a click); nothing leaves the page on a timer.
  *
  * Dev only: `?bot=1` plays it attentively; `?seed=` fixes the looks; `?berries=` fills the
  * pack shown here (the flow still charges no more than the real pack holds).
  */
 import { h } from '@thunderclap-engine/engine/ui';
-import { AMBIENT, effects, PALETTE, PICTURE_BOOK_POST, type SpriteOpts } from '../../art';
+import { effects, PALETTE, type SpriteOpts, type Stage } from '../../art';
 import { BEFRIEND, BEFRIEND_RULES, type Temperament } from '../../content/befriend';
 import { line } from '../../content/lines';
 import { keeperName } from '../../content/lines/ui';
-import type { GameCtx, GameScene } from '../../game/ctx';
-import type { SceneParams } from '../../game/flow';
+import type { GameCtx } from '../../game/ctx';
 import { ensureSceneCss } from '../../game/scene-css';
 import {
   type BefriendInput,
@@ -52,20 +56,19 @@ import {
   usedTo,
   viewBefriend,
 } from '../../rules/befriend';
-import type { KeeperId } from '../../rules/types';
+import type { KeeperId, RegionId } from '../../rules/types';
 import { button, chip, keyGlyph, mountScreen } from '../../ui/kit';
 import { finishBefriend } from '../expedition/run-seam';
 import { ensureSceneStyles } from '../expedition/styles';
 import { tallyLines } from './tally';
 import { type StandingFacts, shownDelta, standing, stillTrue, type WhyFacts } from './why';
 
-const VIEW_W = 1920;
-const HORIZON = 330;
-const START_X = 520;
-const START_Y = 760;
-const HOME_X = 1210;
-const HOME_Y = 730;
 const MAX_STEP = 1 / 20;
+/**
+ * The traveller does not wander off the page the creature is on: past this far from its seat
+ * (flattened like the rings) a step that would take them farther is not taken.
+ */
+export const LEASH = 860;
 const SQ = BEFRIEND_RULES.squash;
 /** The plate is read before the way home is offered (and before a press can take it). */
 const READ_SECONDS = 1.6;
@@ -144,8 +147,22 @@ function bell(u: number): number {
   return Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
 }
 
-class BefriendScene implements GameScene {
-  readonly name = 'befriend';
+/** What the ground lends the befriending: the traveller's feet, the seat, and how to walk. */
+export interface GladeHost {
+  /** The traveller, in world px: read every step; written only to keep off the creature's spot. */
+  readonly feet: { x: number; y: number; fx: number; fy: number; moving: boolean };
+  /** Where the creature sits. */
+  readonly seat: { readonly x: number; readonly y: number };
+  /** Walk the traveller by a stick at `speed` px a second, stopped by whatever the ground has. */
+  walk(mx: number, my: number, speed: number, dt: number): void;
+}
+
+export interface BefriendingParams {
+  region: RegionId;
+  keeper: KeeperId;
+}
+
+export class Befriending {
   private ctx!: GameCtx;
   private s!: BefriendState;
   private t!: Temperament;
@@ -171,7 +188,6 @@ class BefriendScene implements GameScene {
   private readonly prompts = new Map<string, HTMLElement>();
   private readonly stick: [number, number] = [0, 0];
   private readonly input: BefriendInput = { offer: false, moving: false, gap: 0 };
-  private readonly heroOpts: SpriteOpts = { pose: 'idle', flip: false };
   private readonly keeperOpts: SpriteOpts = { pose: 'idle', flip: true, hop: 0, scale: 1 };
   private readonly markOpts: SpriteOpts = { scale: 1, alpha: 1 };
   /** What the creature shows, filled once per step: the one source for picture and page. */
@@ -182,15 +198,15 @@ class BefriendScene implements GameScene {
   private botSince = 0;
   private botPress = 9;
   private botMood = '';
-  // The traveller and the keeper, now and a step ago (render interpolates).
-  private tx = START_X;
-  private ty = START_Y;
-  private tpx = START_X;
-  private tpy = START_Y;
-  private kx = HOME_X;
-  private ky = HOME_Y;
-  private kpx = HOME_X;
-  private kpy = HOME_Y;
+  /** The ring is still bringing the creature: the feet walk, the rules have not begun. */
+  private arriving = true;
+  // The traveller (the host's, read each step) and the creature, now and a step ago.
+  private tx = 0;
+  private ty = 0;
+  private kx = 0;
+  private ky = 0;
+  private kpx = 0;
+  private kpy = 0;
   private gap = 0;
   private moving = false;
   private heroX = Number.NaN;
@@ -250,10 +266,43 @@ class BefriendScene implements GameScene {
   };
   private release: (() => void) | null = null;
 
-  constructor(private readonly params: SceneParams['befriend']) {}
+  constructor(
+    private readonly params: BefriendingParams,
+    private readonly host: GladeHost,
+  ) {}
 
-  enter(ctx: GameCtx): void {
+  /** The screen root (`data-screen="befriend"`): the host may hang its own answers on it. */
+  get element(): HTMLElement {
+    return this.root;
+  }
+
+  /** The traveller's hand is out (the host draws the traveller). */
+  get offering(): boolean {
+    return this.offerT > 0 && !this.s.done && !this.moving;
+  }
+
+  /** The creature trusts the traveller: the plate is up. */
+  get done(): boolean {
+    return this.doneT >= 0;
+  }
+
+  /** Where the creature stands now (the camera keeps it on the page). */
+  get creatureX(): number {
+    return this.kx;
+  }
+  get creatureY(): number {
+    return this.ky;
+  }
+
+  /**
+   * Put the page up: the ring is about to draw. The rules wait for `begin()`.
+   */
+  open(ctx: GameCtx, note = ''): void {
     this.ctx = ctx;
+    this.tx = this.host.feet.x;
+    this.ty = this.host.feet.y;
+    this.kx = this.kpx = this.host.seat.x;
+    this.ky = this.kpy = this.host.seat.y;
     let seed = (Math.imul(++visits, 2654435761) ^ 0x51ed) >>> 0;
     // The berries are the pack's: what the flow will take them from.
     const flow = ctx.flow as unknown as { berries?: () => number };
@@ -272,7 +321,7 @@ class BefriendScene implements GameScene {
     this.s = createBefriend(keeper, seed, berries, first);
     this.t = BEFRIEND[keeper];
     viewBefriend(this.s, this.view);
-    this.hold = !this.bot;
+    this.hold = false;
     ensureSceneStyles();
     ensureSceneCss('befriend', CSS);
     const screen = mountScreen(ctx, 'befriend');
@@ -281,6 +330,8 @@ class BefriendScene implements GameScene {
     this.root.dataset.keeper = keeper;
     this.root.dataset.region = this.params.region;
     this.root.dataset.quirk = this.t.quirk;
+    // Where the creature sits, in world px (a test, or a tool, can walk to it).
+    this.root.dataset.seat = `${Math.round(this.host.seat.x)},${Math.round(this.host.seat.y)}`;
     this.mood.classList.add('hwm-mood');
     this.bar.setAttribute('aria-label', line('ui.befriend.trust'));
     const art = ctx.art;
@@ -316,8 +367,8 @@ class BefriendScene implements GameScene {
       this.bannerEl,
       this.veil,
     );
-    this.caption(line(keeperName(keeper)), line(`befriend.hint.${keeper}`));
-    ctx.post?.set(PICTURE_BOOK_POST);
+    // While the ring draws, the foot of the page may say what just happened (the host's words).
+    if (note) this.caption('', note);
     ctx.music('meadow');
     ctx.sound?.ambience(null);
     // Walking home from the meadow asks first, as it does from a stage.
@@ -328,7 +379,20 @@ class BefriendScene implements GameScene {
     this.sync();
   }
 
-  exit(): void {
+  /** The creature has stepped out of the ring: say who it is, and the rules begin. */
+  begin(): void {
+    if (!this.arriving) return;
+    this.arriving = false;
+    const keeper = this.params.keeper;
+    this.caption(line(keeperName(keeper)), line(`befriend.hint.${keeper}`));
+    // A stick or a key still held from the walk in does nothing until it is let go.
+    this.hold = !this.bot;
+    this.measure();
+    viewBefriend(this.s, this.view);
+    this.sync();
+  }
+
+  close(): void {
     this.release?.();
     this.release = null;
     this.hum?.stop(0.2);
@@ -339,7 +403,8 @@ class BefriendScene implements GameScene {
     this.prompts.clear();
   }
 
-  pause(): void {
+  /** The game is paused: the hum stops (it starts again by itself). */
+  quiet(): void {
     this.hum?.stop(0.2);
     this.hum = null;
   }
@@ -348,18 +413,20 @@ class BefriendScene implements GameScene {
 
   /** How far the traveller stands from the creature's spot, flattened like the rings. */
   private measure(): void {
-    this.gap = Math.hypot(HOME_X - this.tx, (HOME_Y - this.ty) / SQ);
+    const seat = this.host.seat;
+    this.tx = this.host.feet.x;
+    this.ty = this.host.feet.y;
+    this.gap = Math.hypot(seat.x - this.tx, (seat.y - this.ty) / SQ);
     this.near = inReach(this.s, this.gap);
   }
 
   update(dt: number): void {
     const ctx = this.ctx;
     const s = this.s;
-    ctx.art?.stage.tick(dt);
-    if (ctx.ui.stack.hasModal) return;
+    const host = this.host;
+    const feet = host.feet;
+    const seat = host.seat;
     const step = Math.min(dt, MAX_STEP);
-    this.tpx = this.tx;
-    this.tpy = this.ty;
     this.kpx = this.kx;
     this.kpy = this.ky;
     if (this.whyT > 0) this.whyT -= dt;
@@ -374,6 +441,7 @@ class BefriendScene implements GameScene {
 
     if (this.doneT >= 0) {
       this.doneT += dt;
+      feet.moving = false;
       this.place(step);
       if (this.leaveT >= 0) {
         this.leaveT += dt;
@@ -405,8 +473,14 @@ class BefriendScene implements GameScene {
     let my = 0;
     let offer = false;
     if (this.bot) {
-      mx = this.botWalks(step);
-      offer = this.botOffers();
+      if (!this.arriving) {
+        // Toward the creature, or back from it, along the line between them.
+        const dir = this.botWalks(step);
+        const d = Math.hypot(seat.x - feet.x, seat.y - feet.y) || 1;
+        mx = (dir * (seat.x - feet.x)) / d;
+        my = (dir * (seat.y - feet.y)) / d;
+        offer = this.botOffers();
+      }
     } else {
       ctx.input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.stick);
       mx = this.stick[0];
@@ -422,22 +496,32 @@ class BefriendScene implements GameScene {
     }
     this.moving = mx !== 0 || my !== 0;
     if (this.moving) {
-      if (mx !== 0) this.faceLeft = mx < 0;
-      const walk = BEFRIEND_RULES.walk * step;
-      this.tx = Math.max(120, Math.min(VIEW_W - 120, this.tx + mx * walk));
-      this.ty = Math.max(560, Math.min(960, this.ty + my * walk));
+      const x0 = feet.x;
+      const y0 = feet.y;
+      const was = this.gap;
+      host.walk(mx, my, BEFRIEND_RULES.walk, step);
       // Never onto the creature's own spot.
-      const dx = this.tx - HOME_X;
-      const dy = (this.ty - HOME_Y) / SQ;
+      const dx = feet.x - seat.x;
+      const dy = (feet.y - seat.y) / SQ;
       const d = Math.hypot(dx, dy);
       const min = BEFRIEND_RULES.minGap;
       if (d < min) {
         const k = d > 0.001 ? min / d : 1;
-        this.tx = HOME_X + (d > 0.001 ? dx * k : -min);
-        this.ty = HOME_Y + dy * k * SQ;
+        feet.x = seat.x + (d > 0.001 ? dx * k : -min);
+        feet.y = seat.y + dy * k * SQ;
+      } else if (d > LEASH && d > was) {
+        // And not off the page it is on: a step that leads farther away is not taken.
+        feet.x = x0;
+        feet.y = y0;
       }
-    }
+    } else feet.moving = false;
+    this.faceLeft = feet.fx < 0;
     this.measure();
+    if (this.arriving) {
+      // The ring is still drawing: the page says to watch, and nothing is counted.
+      this.sync();
+      return;
+    }
 
     // Hand.
     const input = this.input;
@@ -447,6 +531,8 @@ class BefriendScene implements GameScene {
     if (offer) {
       this.offerT = OFFER_SECONDS;
       this.faceLeft = this.kx < this.tx;
+      feet.fx = this.faceLeft ? -1 : 1;
+      feet.fy = 0;
     }
     const wasLaid = s.laid;
     const pctBefore = trustPercent(s);
@@ -575,11 +661,12 @@ class BefriendScene implements GameScene {
     const s = this.s;
     const gap = Math.max(1, this.gap);
     // Unit toward the traveller, in the flattened space the rules measure in.
-    const ux = (this.tx - HOME_X) / gap;
-    const uy = (this.ty - HOME_Y) / SQ / gap;
+    const seat = this.host.seat;
+    const ux = (this.tx - seat.x) / gap;
+    const uy = (this.ty - seat.y) / SQ / gap;
     const away = this.ctx.art?.stage.reducedMotion ? 0 : bell(this.back * 0.5) * 70;
-    let x = HOME_X + ux * (s.come - away);
-    let y = HOME_Y + uy * (s.come - away) * SQ;
+    let x = seat.x + ux * (s.come - away);
+    let y = seat.y + uy * (s.come - away) * SQ;
     if (this.lunge > 0) {
       const k = bell(this.lunge) * 0.6;
       x += (this.lx - x) * k;
@@ -696,6 +783,7 @@ class BefriendScene implements GameScene {
     const s = this.s;
     const t = this.t;
     if (s.done) return '';
+    if (this.arriving) return 'befriend.prompt.ring';
     if (s.mood === 'startled') return 'befriend.prompt.startled';
     if (s.mood === 'glad') return s.gladHand ? 'befriend.prompt.gladHand' : 'befriend.prompt.glad';
     if (s.laid) return s.laidHand ? 'befriend.prompt.stepBackHand' : 'befriend.prompt.stepBack';
@@ -783,6 +871,7 @@ class BefriendScene implements GameScene {
     // An offer now would really be taken: the open look plus its grace at each edge.
     setAttr(root, 'data-takes', this.near && takes(s));
     setAttr(root, 'data-hold', this.hold);
+    setAttr(root, 'data-arriving', this.arriving);
     setAttr(root, 'data-laid', s.laid);
 
     // A line that was said goes as soon as what it is about is over.
@@ -829,32 +918,24 @@ class BefriendScene implements GameScene {
     root.dataset.prompt = id;
   }
 
-  // ---- render ----
+  // ---- the picture ----
 
-  render(
-    frame: Parameters<NonNullable<GameScene['render']>>[0],
-    camera: Parameters<NonNullable<GameScene['render']>>[1],
-    alpha: number,
-  ): void {
-    const stage = this.ctx.art?.stage;
-    if (!stage) {
-      frame.clear(0.5, 0.42, 0.25);
-      return;
-    }
+  /**
+   * Draw the creature and everything about it into the ground's own frame (the host has begun
+   * the stage and draws the traveller, whose feet are at `tx`, `ty` this frame). `ring` 0..1 is
+   * how far round the arriving ring is drawn; `out` 0..1 how far the creature has stepped out.
+   */
+  draw(stage: Stage, alpha: number, tx: number, ty: number, ring: number, out: number): void {
     const s = this.s;
     const t = this.t;
     const time = stage.time;
     const calm = stage.reducedMotion;
-    const tx = this.tpx + (this.tx - this.tpx) * alpha;
-    const ty = this.tpy + (this.ty - this.tpy) * alpha;
     const kx = this.kpx + (this.kx - this.kpx) * alpha;
     const ky = this.kpy + (this.ky - this.kpy) * alpha;
-    camera.x = 0;
-    camera.y = 0;
-    camera.zoom = 1;
-    stage.begin(camera, AMBIENT.gold, AMBIENT.gold, 0);
-    stage.field(`${this.params.region}:gold`, HORIZON);
-    effects.pollen(stage, time, 22, 0, 0, VIEW_W, 1080);
+    if (this.arriving) {
+      this.arrival(stage, kx, ky, ring, out);
+      return;
+    }
 
     // Everything below reads the one view of the look, filled in `update`.
     const v = this.view;
@@ -900,12 +981,7 @@ class BefriendScene implements GameScene {
     else ko.pose = glance ? 'blink' : 'idle';
     stage.sprite(s.keeper, kx, ky, ko);
 
-    const ho = this.heroOpts;
-    ho.flip = this.faceLeft;
-    ho.pose = this.moving ? 'walk' : this.offerT > 0 && !s.done ? 'offer' : 'idle';
-    stage.sprite('hero', tx, ty, ho);
-    const emptyHand = ho.pose === 'offer' && this.offerEmpty;
-    stage.light(tx + (this.faceLeft ? -18 : 18), ty - 58, 420, 'warm', 0.8);
+    const emptyHand = this.offering && this.offerEmpty;
     if (s.done) stage.light(kx, ky - 50, 300, 'warm', 0.7);
     else if (this.gift > 0)
       stage.light(kx, ky - 60, 300 + 220 * this.gift, 'warm', 0.7 + 0.7 * this.gift);
@@ -992,7 +1068,55 @@ class BefriendScene implements GameScene {
         }
       }
     }
-    stage.end(frame);
+  }
+
+  /**
+   * The ring that brings the creature: warm light draws itself round on the ground, closes with
+   * a flash, and the creature steps up out of it. Gold and cream only.
+   */
+  private arrival(stage: Stage, x: number, y: number, ring: number, out: number): void {
+    const t = this.t;
+    const calm = stage.reducedMotion;
+    const time = stage.time;
+    const g = stage.ground;
+    const rx = t.reach * 0.62;
+    const ry = rx * SQ;
+    const closed = ring >= 1;
+    // A warm floor inside the ring, growing as it is drawn.
+    g.dab(x, y, rx, ry, PALETTE.glow, 0.1 + 0.28 * ring, 0.6);
+    g.ring(x, y, rx, ry, PALETTE.glow, 16, 0, 0, 0, 0.35, ring);
+    g.ring(x, y, rx, ry, PALETTE.cream, 6, 0, 0, 0, 0.95, ring);
+    if (!closed && !calm) {
+      // The point of light that draws it (the arc runs clockwise from the top).
+      const a = -Math.PI / 2 + ring * Math.PI * 2;
+      const px = x + Math.cos(a) * rx;
+      const py = y + Math.sin(a) * ry;
+      stage.fx.dab(px, py, 22, 22, PALETTE.glow, 0.5, 1, 1);
+      stage.fx.dab(px, py, 8, 8, PALETTE.cream, 1, 0, 1);
+    }
+    stage.light(x, y - 30, 260 + 240 * ring, 'warm', 0.35 + 0.5 * ring);
+    if (closed) {
+      // Closed: a second ring runs outward once, and motes rise where the creature comes up.
+      const flash = Math.max(0, 1 - out * 1.6);
+      if (flash > 0 && !calm) {
+        const r2 = rx * (1 + (1 - flash) * 0.7);
+        g.ring(x, y, r2, r2 * SQ, PALETTE.glow, 10, 0, 0, 0, 0.8 * flash);
+      }
+      effects.lanternMotes(stage, x, y - 60, time, 9);
+    }
+    if (out > 0) {
+      // It comes up out of the light: small and bright, then itself, with a hop.
+      const ko = this.keeperOpts;
+      const e = out * out * (3 - 2 * out);
+      ko.pose = out < 1 ? 'happy' : 'idle';
+      ko.flip = DRAWN_LEFT[this.s.keeper] ? !(x > this.tx) : x > this.tx;
+      ko.scale = calm ? 1 : 0.35 + 0.65 * e;
+      ko.hop = calm ? 0 : bell(out) * 46;
+      ko.alpha = Math.min(1, out * 3);
+      stage.sprite(this.s.keeper, x, y, ko);
+      ko.alpha = 1;
+      ko.scale = 1;
+    }
   }
 
   /** An open hand, palm out, in ink and skin: `k` scales it round (x, y). */
@@ -1014,9 +1138,4 @@ class BefriendScene implements GameScene {
       fx.dab(x, y + 8 * k, 15 * k + pad, 12 * k + pad, hex, alpha);
     }
   }
-}
-
-export function createScene(ctx: GameCtx, params: SceneParams['befriend']): GameScene {
-  void ctx;
-  return new BefriendScene(params);
 }

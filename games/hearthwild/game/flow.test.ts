@@ -1,7 +1,7 @@
 import { MemoryStorage, saveKey } from '@thunderclap-engine/engine/save';
 import { describe, expect, it } from 'vitest';
 import { createHearth, expeditionKit, fillPack } from '../rules/hearth';
-import { freeRegion } from '../rules/progress';
+import { freeRegion, stagesCleared } from '../rules/progress';
 import { type DestinationId, REGIONS, type RegionId } from '../rules/types';
 import { GameFlow, type MakeScene, type SceneName, type StackLike, type StageResult } from './flow';
 import { createGameSave, SAVE_GAME_ID, SAVE_SLOT, SAVE_VERSION } from './save';
@@ -163,6 +163,65 @@ describe('flow', () => {
       name: 'expedition',
       params: { destination: 'highDraught', stage: 1 },
     });
+  });
+
+  it('the Warden falls: the befriending begins on the same ground, with no scene change (D-064)', () => {
+    const c = atHearth();
+    const { flow, stack, save } = c;
+    setOut(c, 'highDraught');
+    // Not on the road's first stages: the scene goes on to `stageCleared` as before.
+    expect(flow.creatureWaits()).toBe(false);
+    expect(flow.wardenFell()).toBe(false);
+    expect(flow.state).toBe('expedition');
+    flow.stageCleared();
+    flow.stageCleared();
+    expect(stack.top.params).toEqual({ destination: 'highDraught', stage: 3 });
+    expect(flow.creatureWaits()).toBe(true);
+    const scene = stack.top;
+    const seen: string[] = [];
+    flow.onChange((to, from) => seen.push(`${from}>${to}`));
+    expect(
+      flow.wardenFell(result({ flame: 40, berries: 2, tonics: 0, loot: { wood: 3 }, light: 5 })),
+    ).toBe(true);
+    // The same scene is still on top, hosting the befriending; the flow says `befriend`.
+    expect(stack.top).toBe(scene);
+    expect(stack.names).toEqual(['expedition']);
+    expect(flow.state).toBe('befriend');
+    expect(seen).toEqual(['expedition>befriend']);
+    expect(flow.berries()).toBe(2);
+    // The stage is banked: a reload opens the keeper left waiting, the Warden stays fallen.
+    expect(stagesCleared(save.get().progress, 'highDraught')).toBe(3);
+    expect(flow.creatureWaits()).toBe(false);
+    expect(flow.wardenFell()).toBe(false);
+    flow.finishBefriend({ berriesSpent: 1 });
+    expect(stack.names).toEqual(['hearth', 'homecoming']);
+    expect(stack.top.params).toEqual({ region: 'highDraught', keeper: 'twigjack' });
+    expect(flow.state).toBe('hearth');
+  });
+
+  it('a reload after the Warden fell sets out to the mended glade, and a freed region has no creature waiting', () => {
+    const storage = new MemoryStorage();
+    const c = atHearth(storage);
+    setOut(c, 'highDraught');
+    c.flow.stageCleared();
+    c.flow.stageCleared();
+    expect(c.flow.wardenFell()).toBe(true);
+    const again = setup(storage);
+    again.flow.start();
+    if (again.stack.top.name !== 'hearth') again.flow.continueStory();
+    setOut(again, 'highDraught');
+    expect(again.stack.top).toEqual({
+      name: 'befriend',
+      params: { region: 'highDraught', keeper: 'twigjack' },
+    });
+    again.flow.finishBefriend();
+    again.flow.closeHomecoming();
+    if (again.stack.top.name === 'story') again.flow.storyDone();
+    // Freed: the Warden's ground can be walked again, and nothing waits in the ring.
+    setOut(again, 'highDraught');
+    for (let i = 0; i < 2; i++) again.flow.stageCleared();
+    expect(again.flow.creatureWaits()).toBe(false);
+    expect(again.flow.wardenFell()).toBe(false);
   });
 
   it('a region: three stages, befriend, homecoming over the hearth', () => {

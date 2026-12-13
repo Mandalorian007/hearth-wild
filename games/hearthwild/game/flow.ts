@@ -91,7 +91,11 @@ export interface SceneParams {
     woke: boolean;
   };
   map: Record<string, never>;
-  expedition: { destination: DestinationId; stage: number };
+  /**
+   * `mended`: the Warden's ground as it stands after the Warden fell (blight gone, nothing left
+   * to fight), opened straight on the befriending. The flow opens it for a keeper left waiting.
+   */
+  expedition: { destination: DestinationId; stage: number; mended?: boolean };
   befriend: { region: RegionId; keeper: KeeperId };
   /**
    * Pushed over the hearth whenever the traveller comes home. `keeper` is the keeper who came
@@ -345,6 +349,39 @@ export class GameFlow<S> {
       this.befriending = ex.destination;
       this.go('befriend', { region: ex.destination, keeper: KEEPER_OF_REGION[ex.destination] });
     }
+  }
+
+  /** This stage is a region's last and its keeper is still to befriend: `wardenFell` would say yes. */
+  creatureWaits(): boolean {
+    const ex = this.expedition;
+    if (!ex || this.current !== 'expedition') return false;
+    if (ex.destination === 'ringworks' || ex.stage < stageCount(ex.destination)) return false;
+    return !isFreed(this.save.get().progress, ex.destination);
+  }
+
+  /**
+   * The Warden fell and its creature is about to step out of the ring, on the same ground
+   * (D-064: no scene change, no page between). Banks the stage as `stageCleared` does. True
+   * when a befriending follows here: the flow's state becomes `befriend` and the scene that
+   * called stays on the stack, hosting it; `finishBefriend` and `retreat` then work as they do
+   * for a keeper left waiting. False (and nothing is done) when this is not a region's last
+   * stage with a keeper still to befriend: the scene goes on to `stageCleared` as before.
+   */
+  wardenFell(result?: StageResult): boolean {
+    const ex = this.expedition;
+    if (!ex || ex.destination === 'ringworks' || !this.creatureWaits()) return false;
+    this.mutate((d) => {
+      d.run = bankStage(d.run ?? newRun(ex.destination), result);
+      if (ex.stage > stagesCleared(d.progress, ex.destination)) {
+        d.progress = completeStage(d.progress, ex.destination).progress;
+      }
+    });
+    this.expedition = null;
+    this.befriending = ex.destination;
+    this.current = 'befriend';
+    this.commit();
+    for (const fn of this.listeners) fn(this.current, 'expedition');
+    return true;
   }
 
   /**

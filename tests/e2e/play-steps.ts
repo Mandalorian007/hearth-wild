@@ -1082,15 +1082,27 @@ export async function playMeadow(
         laid: el.hasAttribute('data-laid'),
         prompt: el.getAttribute('data-prompt') ?? '',
         startles: Number(el.getAttribute('data-startles') ?? 0),
+        // The creature sits where the ring left it, on any side of the traveller (D-064).
+        hero: (el.getAttribute('data-hero') ?? '').split(',').map(Number),
+        seat: (el.getAttribute('data-seat') ?? '').split(',').map(Number),
       }))
       .catch(() => null);
   const t0 = Date.now();
   let held = '';
-  const hold = async (key: string) => {
-    if (key === held) return;
-    if (held !== '') await page.keyboard.up(held);
-    if (key !== '') await page.keyboard.down(key);
-    held = key;
+  /** Hold these keys ("KeyD KeyS") and no others. */
+  const hold = async (keys: string) => {
+    if (keys === held) return;
+    for (const k of held.split(' ')) if (k && !keys.includes(k)) await page.keyboard.up(k);
+    for (const k of keys.split(' ')) if (k && !held.includes(k)) await page.keyboard.down(k);
+    held = keys;
+  };
+  /** The keys that walk toward the creature (`to` 1) or back from it (-1). */
+  const way = (now: { hero: number[]; seat: number[] }, to: 1 | -1): string => {
+    const dx = ((now.seat[0] ?? 0) - (now.hero[0] ?? 0)) * to;
+    const dy = ((now.seat[1] ?? 0) - (now.hero[1] ?? 0)) * to;
+    const x = Math.abs(dx) > 24 ? (dx > 0 ? 'KeyD' : 'KeyA') : '';
+    const y = Math.abs(dy) > 24 ? (dy > 0 ? 'KeyS' : 'KeyW') : '';
+    return `${x} ${y}`.trim() || (to > 0 ? 'KeyD' : 'KeyA');
   };
 
   let startles = 0;
@@ -1105,9 +1117,9 @@ export async function playMeadow(
       const looking = now.mood === 'curious' && !now.turning;
       if (now.laid) {
         // It will not eat from the hand: back out of the ring.
-        await hold('KeyA');
+        await hold(way(now, -1));
       } else if (looking && !now.near && now.prompt !== 'befriend.prompt.drawn') {
-        await hold('KeyD');
+        await hold(way(now, 1));
       } else {
         await hold('');
         if (looking && now.near) {

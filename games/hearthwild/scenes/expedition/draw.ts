@@ -29,6 +29,7 @@ import {
 import type { ResourceId } from '../../rules/types';
 import { GATHER_RING, holdRing } from '../hold-ring';
 import { TraversalDraw } from './draw-traversal';
+import { MendDraw } from './mend';
 
 const U = UNIT;
 const FROST = PALETTE.frost;
@@ -205,6 +206,14 @@ export interface View {
   /** Where the ring left from. */
   ringX: number;
   ringY: number;
+  /** 0..1: the Warden's ground mending from where the Warden fell (`./mend`); 0 before. */
+  mend: number;
+  mendX: number;
+  mendY: number;
+  /** The befriending is played here: no way on is drawn, and the hand may be held out. */
+  glade: boolean;
+  /** The traveller's hand is out (the befriending's offer). */
+  offer: boolean;
 }
 
 /** A rock in the way has its own picture: never the pale loose stone that is gathered. */
@@ -313,10 +322,13 @@ export class StageDraw {
   private shadeNow = 0;
 
   private readonly traversal: TraversalDraw;
+  /** The ground mending after the Warden (the scene places it when the Warden falls). */
+  readonly mend: MendDraw;
 
   constructor(private readonly s: CombatState) {
     this.traversal = new TraversalDraw(s);
     const dest = s.stage.destination;
+    this.mend = new MendDraw(dest === 'ringworks' ? null : dest);
     this.blight = dest === 'ringworks' ? 'ringworks' : `${dest}:blight`;
     this.gold = dest === 'ringworks' ? 'ringworks' : `${dest}:gold`;
     const stones = s.stage.ground === 'finale' || dest === 'shalefall' || dest === 'cinderSteps';
@@ -416,10 +428,11 @@ export class StageDraw {
       this.arena(stage, v, calm ? 0 : time);
     }
     this.traversal.draw(stage, v.freed);
+    if (v.mend > 0) this.mend.draw(stage, v.mend, v.mendX, v.mendY);
 
     // ---- ground ----
     for (const hz of s.hazards) this.hazard(stage, hz, time);
-    this.exit(stage, v);
+    if (!v.glade) this.exit(stage, v);
     if (s.pathMarker && s.status === 'active') {
       // The way on is a gold beacon: a standing beam and a chevron, nothing like the low warm
       // glow of something to gather (that glow always means "hold to pick this up").
@@ -527,6 +540,7 @@ export class StageDraw {
       so.progress = Math.min(0.999, t.swingT / t.swingDuration);
     } else if (t.hurtT > 0) so.pose = 'hurt';
     else if (t.moving) so.pose = 'walk';
+    else if (v.offer) so.pose = 'offer';
     else so.pose = 'idle';
     if (t.hurtT > 0) so.flash = Math.min(1, t.hurtT * 3);
     // Hurt: a flicker, never less than half there, so the traveller is not lost in a crowd.

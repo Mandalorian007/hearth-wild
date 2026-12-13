@@ -12,7 +12,9 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { boot, DEV_URL, panel, screen, shot } from './helpers';
+import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
+import { fastForward } from './kit';
+import { setQuery } from './play-steps';
 
 /** Standard mapping button indices. */
 const A = 0;
@@ -786,18 +788,43 @@ test.describe('gamepad', () => {
   });
 
   test('a meadow: the stick walks up, A offers a berry, A walks home', async ({ page }) => {
-    test.setTimeout(150_000);
-    await boot(page, `${DEV_URL}?scene=befriend&region=highDraught&seed=4&berries=4`);
+    test.setTimeout(240_000);
+    // The befriending is played where the Warden fell (D-064): the rules bot holds the fight,
+    // hurried on the dev clock, and lets go when the Warden falls.
+    await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=3&bot=1&seed=7&berries=4`);
+    const road = screen(page, 'expedition');
+    await expect(road).toHaveAttribute('data-glade', 'fight');
+    await setQuery(page, 'bot', null);
+    await fastForward(
+      page,
+      400,
+      async () => (await road.getAttribute('data-glade').catch(() => null)) !== 'fight',
+    );
     const root = screen(page, 'befriend');
-    await expect(root).toBeVisible();
+    await expect(root).toBeVisible({ timeout: 20_000 });
+    // The fight's buttons do nothing here: no berry is eaten, nothing is said.
+    for (const b of [X, B, Y, LB]) await press(page, b);
+    await expect(root).toHaveAttribute('data-berries', '4');
+    await expect(root).toHaveAttribute('data-startles', '0');
+    /** Lean the stick toward the creature (it sits where the ring left it). */
+    const lean = async (): Promise<void> => {
+      const at = await root.evaluate((el) => [
+        ...(el.getAttribute('data-hero') ?? '').split(',').map(Number),
+        ...(el.getAttribute('data-seat') ?? '').split(',').map(Number),
+      ]);
+      const dx = (at[2] ?? 0) - (at[0] ?? 0);
+      const dy = (at[3] ?? 0) - (at[1] ?? 0);
+      const d = Math.hypot(dx, dy) || 1;
+      await stick(page, dx / d, dy / d);
+    };
     const looking = async () =>
       (await root.getAttribute('data-mood')) === 'curious' &&
       (await root.getAttribute('data-turning')) === null;
 
-    // Walk right only while it looks, until the traveller is in the gold ring.
+    // Walk up only while it looks, until the traveller is in the gold ring.
     for (let i = 0; i < 8 && (await root.getAttribute('data-near')) === null; i++) {
       await expect.poll(looking, { timeout: 30_000, intervals: [50] }).toBe(true);
-      await stick(page, 1, 0);
+      await lean();
       await expect
         .poll(async () => (await root.getAttribute('data-near')) !== null || !(await looking()), {
           intervals: [40],

@@ -6,6 +6,15 @@ const CSS = `
 /* The HUD never takes the mouse: a click on the field is a strike. */
 .tc-overlay .hw-screen.hw-expedition, .tc-overlay .hw-screen.hw-befriend { pointer-events: none; }
 
+/* A Warden's ground mending: the fight is over, so its buttons and its goal are put away. */
+.tc-overlay .hw-expedition[data-glade="mending"] .hwx-bar,
+.tc-overlay .hw-expedition[data-glade="ring"] .hwx-bar,
+.tc-overlay .hw-expedition[data-glade="mending"] .hw-objective,
+.tc-overlay .hw-expedition[data-glade="ring"] .hw-objective { visibility: hidden; }
+/* The ring is still drawing: there is no creature to read yet, so no trust and no mood. */
+.tc-overlay .hw-befriend[data-arriving] .hwm-trust,
+.tc-overlay .hw-befriend[data-arriving] .hwm-why { visibility: hidden; }
+
 .tc-overlay .hwx-tl { position: absolute; left: 44px; top: 36px; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 .tc-overlay .hwx-tc { position: absolute; left: 460px; right: 460px; top: 36px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .tc-overlay .hwx-tr { position: absolute; right: 44px; top: 36px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }

@@ -1,5 +1,11 @@
 /**
- * Making a friend, by hand: read the creature and offer when it is curious. The keyboard and
+ * Making a friend, by hand, where the Warden fell (D-064): the Warden's ground mends, a ring of
+ * light brings the creature, and the befriending is played there. The first tests reach it
+ * through a Warden's fall (the rules bot holds the fight, hurried on the dev clock; the
+ * befriending is by real keys and real fingers). The rest open the same ground already mended
+ * (`?scene=befriend`: a keeper left waiting), which is the same phase from the ring on.
+ *
+ * Read the creature and offer when it is curious. The keyboard and
  * the fingers here are real ones; the test reads the keeper the way a player does (the scene
  * publishes what it shows on its root: `data-mood`, `data-near`, `data-turning`, `data-trust`,
  * `data-berries`, `data-why`, `data-prompt`, `data-thought`, `data-hand`). Nothing here waits on the clock to act: every
@@ -8,6 +14,8 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, tap } from './helpers';
+import { Fingers, fastForward, gameSeconds, until, walkTo } from './kit';
+import { setQuery } from './play-steps';
 
 const meadow = (page: Page) => screen(page, 'befriend');
 const num = async (root: Locator, key: string) => Number(await root.getAttribute(`data-${key}`));
@@ -44,36 +52,101 @@ async function agrees(root: Locator): Promise<void> {
   if (/prompt\.(wary|turning|wait|arriving)/.test(prompt)) expect(mood).toBe('wary');
 }
 
-/** Walk right, only while it is looking, until the traveller is in the gold ring. */
+/** A world point the page publishes as "x,y". */
+async function point(root: Locator, key: string): Promise<[number, number]> {
+  const [x, y] = ((await root.getAttribute(`data-${key}`)) ?? '').split(',').map(Number);
+  return [x ?? Number.NaN, y ?? Number.NaN];
+}
+
+/**
+ * Walk toward the creature (it sits where the ring left it: any side of the traveller), only
+ * while it is looking, until the traveller is in the gold ring.
+ */
 async function walkUp(page: Page, root: Locator): Promise<void> {
-  for (let i = 0; i < 6; i++) {
+  const seat = await point(root, 'seat');
+  for (let i = 0; i < 8; i++) {
     await curious(root);
-    await page.keyboard.down('KeyD');
-    await expect
-      .poll(
-        async () =>
-          (await root.getAttribute('data-near')) !== null ||
-          (await root.getAttribute('data-mood')) !== 'curious' ||
-          (await root.getAttribute('data-turning')) !== null,
-        { intervals: [40] },
-      )
-      .toBe(true);
-    await page.keyboard.up('KeyD');
+    await walkTo(
+      page,
+      seat,
+      (d) => d.near !== undefined || d.mood !== 'curious' || d.turning !== undefined,
+      { must: false, slack: 24 },
+    );
     if ((await root.getAttribute('data-near')) !== null) return;
   }
   throw new Error('never reached the ring');
 }
 
+/**
+ * A Warden's ground on the dev route, the fight played by the rules bot and hurried on the dev
+ * clock until the Warden falls. The bot lets go there: the befriending is by hand. Returns the
+ * road's screen, which is still up while the ground mends.
+ */
+async function wardenFalls(page: Page, region: string, more = ''): Promise<Locator> {
+  await boot(page, `${DEV_URL}?scene=expedition&dest=${region}&stage=3&bot=1&seed=7${more}`);
+  const road = screen(page, 'expedition');
+  await expect(road).toHaveAttribute('data-bot', '1');
+  await expect(road).toHaveAttribute('data-glade', 'fight');
+  await setQuery(page, 'bot', null);
+  await fastForward(
+    page,
+    400,
+    async () => (await road.getAttribute('data-glade').catch(() => null)) !== 'fight',
+  );
+  await expect(road).toHaveAttribute('data-glade', 'mending');
+  return road;
+}
+
+const flowState = (page: Page): Promise<string> =>
+  page.evaluate(() => (window as unknown as { __hw: { flow: { state: string } } }).__hw.flow.state);
+
 test.describe('befriend', () => {
-  test('a friend is made by reading it: offer when it is curious', async ({ page }) => {
-    test.setTimeout(150_000);
-    await boot(page, route('highDraught', '&berries=4'));
+  test('the Warden falls, the glade mends, a ring brings the creature, and a friend is made by reading it', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const road = await wardenFalls(page, 'highDraught', '&berries=4');
+    // The fight is over where you stand: no scene change, nothing left that can harm.
+    await expect(road).toHaveAttribute('data-status', 'cleared');
+    await expect(road).toHaveAttribute('data-hollows', '0');
+    expect(await flowState(page)).toBe('befriend');
+    await shot(page, 'befriend-r8/1280-1-fall');
+    // It says so in words, and the fight's buttons and goal are put away.
+    await expect(road).toHaveAttribute('data-prompt', 'glade.mending');
+    await expect(road.locator('.hwx-prompt')).toContainText('The fight is over');
+    await expect(road.locator('.hwx-bar')).toBeHidden();
+    await expect(road.locator('.hw-objective')).toBeHidden();
+    // The fight's keys do nothing now and say nothing: the page stays as it is.
+    const said = await road.locator('.hwx-prompt').textContent();
+    for (const key of ['KeyJ', 'Space', 'KeyQ', 'Digit1']) await tap(page, key);
+    expect(await road.locator('.hwx-prompt').textContent()).toBe(said);
+    await expect(road).toHaveAttribute('data-status', 'cleared');
+    await gameSeconds(page, 0.5);
+    await shot(page, 'befriend-r8/1280-2-mending');
+    // The ring: the road's page comes down and the befriending's goes up, on the same ground.
     const root = meadow(page);
-    await expect(root).toBeVisible();
+    await expect(root).toBeVisible({ timeout: 20_000 });
+    await expect(screen(page, 'expedition')).toHaveCount(0);
     await expect(root).toHaveAttribute('data-keeper', 'twigjack');
+    await expect(root).toHaveAttribute('data-arriving', '');
+    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.ring');
+    await expect(root.locator('.hwx-prompt')).toContainText('The glade is safe now');
+    await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
+    // No creature yet, so nothing to read: no trust bar and no mood until it has stepped out.
+    await expect(root.locator('.hwm-trust')).toBeHidden();
+    await expect(root.locator('.hwm-why')).toBeHidden();
+    await shot(page, 'befriend-r8/1280-3-ring');
+    // The creature steps out, and the befriending begins right there.
+    await until(
+      page,
+      'the creature to step out of the ring',
+      async () => (await root.getAttribute('data-arriving')) === null,
+    );
     // One prompt at a time. It opens looking away, not yet having seen you: watch.
     await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
     await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.arriving');
+    await expect(root.locator('.hwm-trust')).toBeVisible();
+    await shot(page, 'befriend-r8/1280-4-first-prompt');
     // A press before it has ever looked is ignored, and spends nothing. (Pressed at once: the
     // line is only true, and only shown, until its first look, a couple of seconds in. Every
     // line the page shows is noted as it changes, so a short one cannot be missed.)
@@ -166,6 +239,7 @@ test.describe('befriend', () => {
     await expect(root.locator('.hwx-banner')).toContainText(/Friends in \d+ seconds\./);
     await expect(root).toHaveAttribute('data-trust', '100');
     await shot(page, 'befriend-friends');
+    await shot(page, 'befriend-r8/1280-5-friends');
     // The plate stays until the traveller says so: nothing leaves on a timer.
     const walk = root.locator('[data-action="walk-home"]');
     await expect(walk).toBeVisible();
@@ -464,27 +538,51 @@ test.describe('befriend', () => {
   });
 });
 
-test.describe('befriend by touch, on a phone', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+test.describe('befriend by touch, on a small phone, after the Warden', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
 
-  test('the thumb walks up and the Use button offers when it is curious', async ({ page }) => {
-    test.setTimeout(90_000);
-    await boot(page, route('highDraught', '&berries=4'));
+  test('the glade mends, the thumb walks up, and the gold Offer button offers when it is curious', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const road = await wardenFalls(page, 'highDraught', '&berries=4');
+    await expect(road).toHaveAttribute('data-status', 'cleared');
+    await shot(page, 'befriend-r8/667-1-fall');
+    // The fight's buttons go with the fight, the moment the Warden falls.
+    for (const gone of ['strike', 'sidestep', 'eat']) {
+      await expect(page.locator(`.hw-tb[data-touch="${gone}"]`)).toBeHidden();
+    }
+    await gameSeconds(page, 0.5);
+    await shot(page, 'befriend-r8/667-2-mending');
     const root = meadow(page);
-    await expect(root).toBeVisible();
-    const cdp = await page.context().newCDPSession(page);
-    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
-      cdp.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: type === 'touchEnd' ? [] : [{ id: 0, x, y }],
-      });
-    // The left thumb leans right, only while it is looking.
-    const ox = Math.round(844 * 0.16);
-    const oy = Math.round(390 * 0.7);
-    for (let i = 0; i < 6 && (await root.getAttribute('data-near')) === null; i++) {
+    await expect(root).toBeVisible({ timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.ring');
+    // The fight's buttons are gone with the fight: the one button left is the gold Offer.
+    const use = page.locator('.hw-tb[data-touch="interact"]');
+    await expect(use).toBeVisible();
+    for (const gone of ['strike', 'sidestep', 'eat']) {
+      await expect(page.locator(`.hw-tb[data-touch="${gone}"]`)).toBeHidden();
+    }
+    // Not live while the ring draws: a tap by habit offers nothing.
+    await expect(use).not.toHaveAttribute('data-live', '');
+    await shot(page, 'befriend-r8/667-3-ring');
+    await until(
+      page,
+      'the creature to step out of the ring',
+      async () => (await root.getAttribute('data-arriving')) === null,
+    );
+    await shot(page, 'befriend-r8/667-4-first-prompt');
+    const fingers = await Fingers.on(page);
+    // The left thumb leans toward the creature, only while it is looking.
+    const ox = Math.round(667 * 0.16);
+    const oy = Math.round(375 * 0.7);
+    const [sx, sy] = await point(root, 'seat');
+    for (let i = 0; i < 8 && (await root.getAttribute('data-near')) === null; i++) {
       await curious(root);
-      await finger('touchStart', ox, oy);
-      await finger('touchMove', ox + 50, oy);
+      const [hx, hy] = await point(root, 'hero');
+      const d = Math.hypot(sx - hx, sy - hy) || 1;
+      await fingers.press(0, ox, oy);
+      await fingers.move(0, ox + (50 * (sx - hx)) / d, oy + (50 * (sy - hy)) / d);
       await expect
         .poll(
           async () =>
@@ -494,12 +592,11 @@ test.describe('befriend by touch, on a phone', () => {
           { intervals: [40] },
         )
         .toBe(true);
-      await finger('touchEnd');
+      await fingers.lift(0);
     }
     await expect(root).toHaveAttribute('data-near', '');
     await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
     // While it looks away the Use button is quiet; when it is curious it lights.
-    const use = page.locator('.hw-tb[data-touch="interact"]');
     await expect(root).toHaveAttribute('data-mood', 'wary', { timeout: 20_000 });
     await expect(use).not.toHaveAttribute('data-live', '');
     await shot(page, 'befriend-touch-wary');
@@ -512,10 +609,11 @@ test.describe('befriend by touch, on a phone', () => {
       if (!box) continue;
       expect(box.x, part).toBeGreaterThanOrEqual(0);
       expect(box.y, part).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width, part).toBeLessThanOrEqual(844);
-      expect(box.y + box.height, part).toBeLessThanOrEqual(390);
+      expect(box.x + box.width, part).toBeLessThanOrEqual(667);
+      expect(box.y + box.height, part).toBeLessThanOrEqual(375);
     }
     await shot(page, 'befriend-touch');
+    await shot(page, 'befriend-r8/667-4b-offer');
     const before = await num(root, 'trust');
     await use.tap();
     await expect(root).toHaveAttribute('data-why', 'befriend.why.glad');

@@ -1117,7 +1117,9 @@ test.describe('touch', () => {
     expect(x1).toBeLessThan(x0 + 370);
     await shot(page, 'touch-arpg/844-meadow-tap-walk');
     // A tap on the creature itself walks up to it; nothing is offered and no "no way" cue shows.
-    const k = await onGlass(page, 1210, 730);
+    // (It sits where the ring left it: the page says where, `data-seat`.)
+    const [kx, ky] = (await point(root, 'seat')) ?? [0, 0];
+    const k = await onGlass(page, kx, ky);
     await tapGlass(page, fingers, k.x, k.y);
     await expect(root).toHaveAttribute('data-near', '', { timeout: 15_000 });
     await expect(page.locator('.hw-touch-mark')).toBeHidden({ timeout: 15_000 });

@@ -112,7 +112,13 @@ From the pause menu the traveller can walk home at any time and keeps what they 
 
 ## 4. Making a friend (pitch ch. 3)
 
-After a Warden breaks, the freed creature waits in a quiet meadow version of the region (warm palette). No fight, nothing thrown.
+The befriending is played where the Warden fell (D-064). There is no meadow scene and no page between: the fight ends, the ground mends under the traveller's feet, a ring of light brings the creature, and the same befriending game begins on that ground. No fight, nothing thrown.
+
+- **The Warden falls and the glade mends where you stand** (about 2.6 s). The fight's rules stop for good: hazards, pulses and marks are cleared, any Hollow left is stilled, and what was left to gather goes in the pack. A front of warm light runs out from where the Warden fell; behind it the ground takes the region's mended colour and grass and flowers come up. Each region mends in its own colours, from its element and two flowers of its own (the High Draught pale sage with cream windflowers, the Cinder Steps ochre with poppies; `scenes/expedition/mend.ts`). Nothing cold is left on the page. The prompt says **"The fight is over. The glade is mending."**; the fight's buttons and its goal chip are put away.
+- **A ring brings the creature** (about 2.2 s). Near where the Warden fell, and never on top of the traveller, a ring of gold light draws itself round, closes with a flash and a short proud sound, and the keeper steps out of it. The prompt says **"The glade is safe now. Watch the ring of light."** The trust bar and mood chip appear only once the creature has stepped out, since until then there is nothing to read.
+- **The controls are the road's.** Move walks, as on the road, and the camera frames the traveller and the creature together. Use (the gold button, "Offer" on touch) offers. Strike, Sidestep, the blessings and Eat do nothing here and say nothing; on touch they are not shown. Pause opens the pause menu, where "Walk home" asks the befriending's own question. Once it trusts you, Use (or the button on the page) walks home together.
+- **A reload in the middle** follows D-020: the Warden stays fallen, the stage is already banked, and the next trip to the region opens on the mended glade with the creature in its ring.
+- A freed region walked again has no creature waiting: its Warden's ground mends the same way and the traveller walks out by the gold marker as before.
 
 - It opens with the creature looking away and one prompt: **"It has not seen you yet. Stand still and watch it."** Nothing is offered by holding: the only press is a tap of Use, and only one prompt shows at a time. When it looks, walk into the gold ring; there the prompt is **"It is curious. E to offer a berry"** (or "an open hand" with an empty pack). On touch the Use button is dim paper until that prompt shows, then gold.
 - **Arriving with no berries is said at once**: "No berries in your pack. An open hand works too. It takes longer." The pack chip says "No berries", the creature thinks of an open hand and not a berry, and the traveller's held-out hand is drawn empty. A berry is never drawn that the pack does not hold.
@@ -123,9 +129,9 @@ After a Warden breaks, the freed creature waits in a quiet meadow version of the
 - **It cannot be failed.** A floor under trust rises from 20 s and reaches full at 100 s, so patience alone makes a friend. Attentive play takes 30 to 39 s with 4 berries, 75 to 79 s with 1 and 84 to 90 s with none; careless play (walking at its back, or pressing without looking) rides the floor to about 100 s and gives away at most a berry or so (rules sim, 60 seeds; no person has been timed). The end card tells the truth: startles, berries given, offers at the wrong moment, seconds.
 - **Each keeper has a temperament** (`content/befriend.ts`): how long it looks away, how easily it startles, how close you must stand. Grubble wants the berry set down, not held out: set it down and step back; stay underfoot and it snatches the berry as it turns away, for little or nothing.
 - Success: hearts, the creature's ember glows its element colour, a naming plate ("Twigjack — will haul for the hearth. Lends Gale Step."), and it follows you home.
-- Walking home before the creature trusts you leaves it waiting: the region stays unfreed, the Warden stays broken, and the next trip there opens on the meadow with no fight (D-020).
+- Walking home before the creature trusts you leaves it waiting: the region stays unfreed, the Warden stays broken, and the next trip there opens on the mended glade with no fight (D-020).
 
-The rules are `rules/befriend.ts`; the temperaments are `content/befriend.ts` (D-036).
+The rules are `rules/befriend.ts`; the temperaments are `content/befriend.ts` (D-036). Rules and numbers are unchanged by D-064; "the meadow" below and in the code's names means this mended glade. The phase clock is `scenes/expedition/glade-phase.ts` (`fight → mending → ring → befriend → done`), the settled ground is `rules/combat/glade.ts`, and the befriending itself is `scenes/befriend/befriending.ts`, hosted by the expedition scene.
 
 ## 5. The hearth
 
