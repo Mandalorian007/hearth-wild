@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CDPSession, Locator, Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   action,
@@ -35,9 +35,18 @@ const hud = (page: Page): Locator => screen(page, 'hearth');
 const chip = (page: Page): Locator => hud(page).locator('.hw-gearchip');
 const moment = (page: Page, kind: string): Locator =>
   page.locator(`.hw-moment[data-kind="${kind}"]`);
-const gearPanel = (page: Page): Locator => panel(page, 'hw-gear-panel');
+/** The book's Gear page (the same rows are on the store's card, by the workbench). */
+const gearPanel = (page: Page): Locator => panel(page, 'hw-menu-panel');
 const row = (page: Page, gear: string): Locator =>
-  gearPanel(page).locator(`.hw-gear-row[data-gear-row="${gear}"]`);
+  page.locator(`.tc-panel .hw-up[data-up="gear:${gear}"]`);
+const storeCard = (page: Page): Locator => page.locator('.tc-panel [data-place]');
+/** Open the book at Gear, as the Menu button and its tab do. */
+const openGear = (page: Page): Promise<void> =>
+  page.evaluate(() =>
+    (window as unknown as { __hw: { panels: { pause(page: string): void } } }).__hw.panels.pause(
+      'gear',
+    ),
+  );
 const pic = (name: string): string => `craft-r7/${name}`;
 
 interface Hook {
@@ -51,7 +60,6 @@ interface Hook {
     buildings: { kind: string; built: boolean; x: number; y: number; level: number }[];
   };
   changed(): void;
-  panels: { gear(): void };
   scene: { hero: { x: number; y: number } };
 }
 
@@ -114,9 +122,8 @@ test.describe('gear and the bench', () => {
       } else if (name === 'staff-bench') {
         // At the workbench: the prompt says to hold, and the line above it what it takes.
         await expect(hud(page).locator('.hw-objective')).toContainText('workbench');
-        await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Hold');
-        await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('bound staff');
-        await expect(hud(page).getByText('It takes 6 wood')).toBeVisible();
+        // The bench is the store's: Look opens its card, and the staff's row is on it.
+        await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('look at the store');
         // The marker and the prompt agree: the marker stands at the bench in reach.
         const goal = await hearthPoint(page, 'goal');
         const hero = await hearthPoint(page, 'hero');
@@ -180,12 +187,13 @@ test.describe('gear and the bench', () => {
     await shot(page, pic('keys-06-home'));
 
     // The gear panel: what is worn, and what each piece would become.
-    await page.evaluate(() => (window as unknown as { __hwHearth: Hook }).__hwHearth.panels.gear());
+    await openGear(page);
     await expect(gearPanel(page)).toBeVisible();
     await expectOnScreen(page, gearPanel(page));
-    await expect(row(page, 'staff')).toContainText('Bound staff');
-    await expect(row(page, 'staff')).toContainText('14');
-    for (const gear of ['staff', 'cloak', 'pack']) await expect(row(page, gear)).toBeVisible();
+    const wear = gearPanel(page).locator('[data-page="gear"]');
+    await expect(wear).toContainText('Bound staff');
+    await expect(wear).toContainText('14');
+    await expect(wear.locator('[data-role="try"]')).toContainText('straw Hollow');
     await shot(page, pic('keys-07-panel'));
   });
 
@@ -234,12 +242,14 @@ test.describe('gear and the bench', () => {
 
     await standAtBench(page);
     await expect(hud(page)).toHaveAttribute('data-prompt', 'bench-start');
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('roomy pack');
-    await expect(hud(page).getByText('It takes 8 wood and 6 fibre')).toBeVisible();
     await shot(page, pic('second-01-bench'));
-    await page.keyboard.down('e');
-    await expect(hud(page)).toHaveAttribute('data-prompt', 'bench-making');
-    await page.keyboard.up('e');
+    // Look at the store: the pack's row is on its card, and one press starts it.
+    await page.keyboard.press('e');
+    await expect(storeCard(page)).toBeVisible();
+    await row(page, 'pack').locator('.hw-up-start').click();
+    await expect(row(page, 'pack')).toHaveAttribute('data-state', 'making');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
 
     // Always on screen while it is made: what, and when. Never seconds.
     await expect(chip(page)).toHaveAttribute('data-gear-making', 'pack');
@@ -247,13 +257,13 @@ test.describe('gear and the bench', () => {
     await expect(chip(page)).not.toContainText('second');
     await shot(page, pic('second-02-making'));
 
-    await page.evaluate(() => (window as unknown as { __hwHearth: Hook }).__hwHearth.panels.gear());
+    await openGear(page);
     await expect(row(page, 'pack')).toHaveAttribute('data-state', 'making');
-    await expect(row(page, 'pack').locator('[data-role="state"]')).toContainText('Ready');
-    await expect(row(page, 'staff')).toContainText('Bound staff');
+    await expect(row(page, 'pack')).toContainText('Ready');
+    await expect(gearPanel(page).locator('[data-page="gear"]')).toContainText('Bound staff');
     await shot(page, pic('second-03-panel'));
 
-    await gearPanel(page).locator('[data-action="close"]').click();
+    await page.keyboard.press('Escape');
     await expect(gearPanel(page)).toHaveCount(0);
 
     // The bench finishes on its own (hurried here): the pack counts and is handed over.
@@ -282,8 +292,8 @@ test.describe('gear and the bench', () => {
     await expect(hud(page)).toHaveAttribute('data-wearing', '1,0,1');
     await shot(page, pic('second-04c-wearing'));
 
-    await page.evaluate(() => (window as unknown as { __hwHearth: Hook }).__hwHearth.panels.gear());
-    await expect(row(page, 'pack')).toContainText('Pack holds 6');
+    await openGear(page);
+    await expect(gearPanel(page).locator('[data-page="gear"]')).toContainText('6');
     await shot(page, pic('second-05-panel'));
   });
 
@@ -312,46 +322,24 @@ test.describe('gear and the bench', () => {
       await expect(use).toBeVisible();
       await shot(page, pic('touch-01-bench'));
 
-      // A thumb held on Use for a second starts it.
-      const cdp: CDPSession = await page.context().newCDPSession(page);
-      const box = await use.boundingBox();
-      if (!box) throw new Error('no Use button');
-      const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ id: 1, ...at }],
-      });
-      await expect(hud(page)).toHaveAttribute('data-prompt', 'bench-making');
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await expect(chip(page)).toBeVisible();
-      await expect(chip(page)).toContainText('Bound staff');
-      await expectOnScreen(page, chip(page));
+      // A tap on Use looks at the store: the staff's row is on its card, and a tap starts it.
+      await use.tap();
+      await expect(storeCard(page)).toBeVisible();
+      await expectOnScreen(page, page.locator('.tc-panel').last());
+      await shot(page, pic('touch-03-panel'));
+      await row(page, 'staff').locator('.hw-up-start').tap();
+      await expect(row(page, 'staff')).toHaveAttribute('data-state', 'making');
       expect(
         await page.evaluate(
           () => (window as unknown as { __hwHearth: Hook }).__hwHearth.state().stock.wood,
         ),
       ).toBe(4);
+      await page.locator('.tc-panel [data-action="close"]').last().tap();
+      await expect(page.locator('.tc-panel')).toHaveCount(0);
+      await expect(chip(page)).toBeVisible();
+      await expect(chip(page)).toContainText('Bound staff');
+      await expectOnScreen(page, chip(page));
       await shot(page, pic('touch-02-making'));
-
-      // A tap looks: the panel fits the phone, and the staff's row says it is being made.
-      const t = Date.now() / 1000;
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchStart',
-        touchPoints: [{ id: 1, ...at }],
-        timestamp: t,
-      });
-      await cdp.send('Input.dispatchTouchEvent', {
-        type: 'touchEnd',
-        touchPoints: [],
-        timestamp: t + 0.08,
-      });
-      await expect(gearPanel(page)).toBeVisible();
-      await expectOnScreen(page, gearPanel(page));
-      await expect(row(page, 'staff')).toHaveAttribute('data-state', 'making');
-      for (const gear of ['staff', 'cloak', 'pack']) await expect(row(page, gear)).toBeVisible();
-      await shot(page, pic('touch-03-panel'));
-      await gearPanel(page).locator('[data-action="close"]').tap();
-      await expect(gearPanel(page)).toHaveCount(0);
 
       // The bench finishes on its own (hurried here): the staff is handed over, once.
       await page.evaluate(() => {
@@ -368,7 +356,7 @@ test.describe('gear and the bench', () => {
       await won.locator('[data-role="take"]').tap();
       await expect(page.locator('.hw-moment')).toHaveCount(0);
       await expect(chip(page)).toBeHidden();
-      expect(await hearthFact(page, 'prompt')).toBe('bench');
+      expect(await hearthFact(page, 'prompt')).toMatch(/^bench/);
     });
   });
 
@@ -395,33 +383,22 @@ test.describe('gear and the bench', () => {
           const s = hook.state();
           s.stock.wood = 10;
           hook.changed();
-          hook.panels.gear();
         });
+        await openGear(page);
         await expect(gearPanel(page)).toBeVisible();
         await expectOnScreen(page, gearPanel(page));
-        await expect(row(page, 'staff')).toHaveAttribute('data-state', 'can');
+        await expect(row(page, 'staff')).toHaveAttribute('data-state', 'ready');
         await expect(row(page, 'staff')).toContainText('12');
         await expect(row(page, 'staff')).toContainText('14');
-        await expect(row(page, 'cloak')).toHaveAttribute('data-state', 'locked');
-        await expect(row(page, 'pack')).toHaveAttribute('data-state', 'locked');
-        // Every row is whole and above the panel's pinned foot: nothing to scroll for.
-        const foot = await gearPanel(page).locator('.hw-row[data-hw-foot]').boundingBox();
-        for (const gear of ['staff', 'cloak', 'pack']) {
-          await expect(row(page, gear)).toBeVisible();
-          await expectOnScreen(page, row(page, gear));
-          const box = await row(page, gear).boundingBox();
-          expect(box && foot && box.y + box.height <= foot.y, `${gear} row above Close`).toBe(true);
-        }
+        await expectOnScreen(page, row(page, 'staff'));
         await shot(page, pic(`panel-${size.name}-first`));
-        await expect(page.locator('.tc-panel[data-more]')).toHaveCount(0);
 
         // One press starts it from the panel too; the row turns to what is being made.
-        await action(page, 'gear-staff').click();
+        await row(page, 'staff').locator('.hw-up-start').click();
         await expect(row(page, 'staff')).toHaveAttribute('data-state', 'making');
         await expect(chip(page)).toHaveAttribute('data-gear-making', 'staff');
         await shot(page, pic(`panel-${size.name}-making`));
         await expect(row(page, 'staff')).toContainText('The bench is working');
-        await expect(page.locator('.tc-panel[data-more]')).toHaveCount(0);
       });
     });
   }

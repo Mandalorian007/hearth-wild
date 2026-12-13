@@ -1007,7 +1007,7 @@ test.describe('the hearth', () => {
       await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('put the plan away');
       await expect(hud(page)).toHaveAttribute('data-fits', '');
       await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
-        /The [a-z ]+ stands here\. It can be moved from your plans/,
+        /The [a-z ]+ stands here\. Look at it to move it/,
       );
       await shot(page, 'hearth-r6/place-blocked');
       // A click there sets nothing down.
