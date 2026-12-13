@@ -864,6 +864,56 @@ test.describe('expedition', () => {
     await expect.poll(() => fact(page, 'called'), { timeout: 240_000 }).toBeGreaterThan(0);
   });
 
+  test('by hand: the page says which blessing is the ring’s, its slot lights, and casting it cracks the ring', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(SCREENS_DIR, 'walls-r8'), { recursive: true });
+    // No bot: a player who stands, reads, drinks when the page says to, and presses what is lit.
+    await boot(page, url('dest=ringworks&stage=2&seed=7'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    const lit = root.locator('.hwx-slot[data-kind="blessing"][data-ring]');
+    await expect(lit).toHaveCount(0);
+    // The first opening: one slot lights, gold, for as long as the guard is open, under the
+    // Warden's own words and without a second voice (the prompt waits for his line to clear).
+    await expect.poll(() => fact(page, 'ringSlot'), { timeout: 90_000 }).toBeGreaterThan(0);
+    const n = await fact(page, 'ringSlot');
+    await expect(lit).toHaveCount(1);
+    await expect(lit).toHaveAttribute('data-slot', String(n - 1));
+    await expect(lit).toHaveAttribute('data-blessing', 'galeStep');
+    await expect(lit.locator('.hwx-slot-tag')).toHaveText('Cast now');
+    await expect(lit.locator('.hw-key:visible')).toHaveText(String(n));
+    await shot(page, 'walls-r8/ring-slot-lit');
+    // Let this opening go by and read: the line names the blessing and its key, once the
+    // Warden has stopped speaking, and it is still there after the guard shuts.
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.lesson.ring', {
+      timeout: 20_000,
+    });
+    await expect(root.locator('.hwx-caption:not([data-hide])')).toHaveCount(0);
+    await expect(root.locator('.hwx-prompt')).toContainText('Gale Step');
+    await expect(root.locator('.hwx-prompt')).toContainText(`(${n})`);
+    await shot(page, 'walls-r8/ring-line');
+    await expect.poll(() => fact(page, 'ringSlot'), { timeout: 20_000 }).toBe(0);
+    await expect(lit).toHaveCount(0);
+    expect(await fact(page, 'rings')).toBe(0);
+    // The next opening: press the lit slot's key. The ring cracks at once.
+    let drunk = 0;
+    await expect(async () => {
+      expect(await root.getAttribute('data-status')).toBe('active');
+      if ((await fact(page, 'flame')) < 90 && Date.now() - drunk > 2500) {
+        drunk = Date.now();
+        await page.keyboard.press('KeyQ');
+      }
+      const now = await fact(page, 'ringSlot');
+      if (now > 0) await page.keyboard.press(`Digit${now}`);
+      expect(await fact(page, 'rings')).toBeGreaterThan(0);
+    }).toPass({ timeout: 120_000, intervals: [60] });
+    await expect(lit).toHaveCount(0);
+    await shot(page, 'walls-r8/ring-cracked');
+  });
+
   test('the bot and the seed are dev tools: a production build ignores them', async ({ page }) => {
     await boot(page, `${PREVIEW_URL}?scene=expedition&dest=highDraught&stage=1&bot=1`);
     await expect(screen(page, 'title')).toBeVisible();
