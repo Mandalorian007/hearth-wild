@@ -184,6 +184,8 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
     h('h3', null, line('shell.settings.comfort')),
     h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element, effectsRow),
     ...(touching ? [] : touchRows),
+    // Stormwatch (D-058): its section, only while a hub is set. Off, the page has no such row.
+    ctx.stormwatch?.section() ?? null,
     h(
       'div',
       { class: 'hw-row', 'data-split': '' },
