@@ -35,8 +35,8 @@ import {
   unlockPlan,
   waitingTotal,
 } from './core';
-import { nonZero } from './keepers';
-import type { HearthState, LineRef, Result } from './types';
+import { finishGear, nonZero } from './keepers';
+import type { GearJob, HearthState, LineRef, Result } from './types';
 
 const OK = { ok: true } as const;
 
@@ -159,18 +159,48 @@ export function helpBuild(
   return { ok: true, done: !underWork(b) };
 }
 
-/** Pick from a wild node by hand. It goes straight into the store. */
+/**
+ * Pick from a wild node by hand. One rule for food: berries go into the pack while it has
+ * room, and whatever does not fit goes to the store. Everything else goes to the store.
+ */
 export function gatherByHand(
   state: HearthState,
   nodeId: number,
-): Result<{ res: ResourceId; n: number }> {
+): Result<{ res: ResourceId; n: number; packed: number; stored: number }> {
   const node = state.nodes.find((n) => n.id === nodeId);
   if (!node) return no('no.unknown');
   if (node.amount < 1) return no('no.nothingToGather');
   const n = Math.min(HEARTH.handGather, node.amount);
   node.amount -= n;
-  putIn(state, node.res, n);
-  return { ok: true, res: node.res, n };
+  const packed = node.res === 'berries' ? Math.min(n, packRoom(state)) : 0;
+  state.pack.berries += packed;
+  putIn(state, node.res, n - packed);
+  return { ok: true, res: node.res, n, packed, stored: n - packed };
+}
+
+/** The traveller works at a bench on the gear being made there (holding E). */
+export function helpCraft(
+  state: HearthState,
+  uid: number,
+  seconds: number,
+): Result<{ done: boolean; gear: GearId; level: number }> {
+  const job = craftAt(state, uid);
+  if (!job) return no('no.unknown');
+  const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
+  job.progress += seconds * HEARTH.travellerCraftRate;
+  const done = job.progress >= def.effort;
+  if (done) finishGear(state, def.maker, job);
+  return { ok: true, done, gear: job.gear, level: job.toLevel };
+}
+
+/** The gear step in the making at this building, if any (its maker is at home). */
+export function craftAt(state: HearthState, uid: number): GearJob | null {
+  for (const job of state.gearQueue) {
+    const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
+    if (!keeperOf(state, def.maker)) continue;
+    if (firstBuilt(state, def.at)?.uid === uid) return job;
+  }
+  return null;
 }
 
 /** Carry goods waiting at a worksite to the store by hand, so nothing waits on a hauler. */
@@ -285,6 +315,32 @@ export function fillPack(
   takeOut(state, 'tonics', tonics);
   state.pack.berries = berries;
   state.pack.tonics = tonics;
+  return { ok: true, berries, tonics };
+}
+
+/** Room left in the pack. */
+export function packRoom(state: HearthState): number {
+  return Math.max(0, packCapacity(state) - state.pack.berries - state.pack.tonics);
+}
+
+/**
+ * Top the pack up from the store without emptying it first: tonics until they are half the
+ * pack, then berries for the room that is left. Answers what was added.
+ */
+export function topUpPack(state: HearthState): Result<{ berries: number; tonics: number }> {
+  const cap = packCapacity(state);
+  let room = packRoom(state);
+  if (room > 0 && state.stock.berries + state.stock.tonics === 0) return no('no.storeEmpty');
+  const tonics = Math.max(
+    0,
+    Math.min(state.stock.tonics, room, Math.floor(cap / 2) - state.pack.tonics),
+  );
+  room -= tonics;
+  const berries = Math.min(state.stock.berries, room);
+  takeOut(state, 'berries', berries);
+  takeOut(state, 'tonics', tonics);
+  state.pack.berries += berries;
+  state.pack.tonics += tonics;
   return { ok: true, berries, tonics };
 }
 

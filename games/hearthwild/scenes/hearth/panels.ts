@@ -8,11 +8,13 @@ import { h, type PanelHandle } from '@thunderclap-engine/engine/ui';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { GEAR_DEFS } from '../../content/gear';
 import { RANK_AT, SLOT_RANKS } from '../../content/hearth';
+import { JOB_DEFS } from '../../content/keepers';
 import { line } from '../../content/lines';
 import {
   BLESSING_NAMES,
   BUILDING_NAMES,
   GEAR_NAMES,
+  goodsList,
   hearthLine,
   JOB_NAMES,
   KEEPER_NAMES,
@@ -36,6 +38,7 @@ import {
   ledgerRows,
   openSlots,
   packCapacity,
+  planCost,
   queueUpgrade,
   setLoadout,
   setPin,
@@ -318,6 +321,10 @@ export class HomePanels {
           const foot = h('div', { class: 'hw-row' }, go);
           if (why) foot.append(h('span', { class: 'hw-why' }, why));
           body.append(foot);
+          // Short of goods: say where they come from, so the advice can be followed.
+          if (!row.locked && !row.affordable) {
+            body.append(p('hw-dim', line('hearthScene.plans.where')));
+          }
           const card = h('div', { class: 'hw-card' }, this.icon(`building:${row.kind}`, 96), body);
           if (why) card.dataset.off = '';
           cards.append(card);
@@ -400,6 +407,29 @@ export class HomePanels {
     return seg;
   }
 
+  /** What a keeper's jobs need that the hearth does not have yet, in plain words. */
+  private jobNotes(row: LedgerRow, full: boolean): HTMLElement[] {
+    const state = this.host.state();
+    const out: HTMLElement[] = [];
+    for (const job of row.jobs) {
+      const site = JOB_DEFS[job].site;
+      if (!site || state.buildings.some((b) => b.kind === site && b.built)) continue;
+      out.push(
+        p(
+          'hw-dim',
+          line('hearthScene.keeper.jobNeeds', {
+            job: JOB_NAMES[job],
+            building: BUILDING_NAMES[site],
+          }),
+        ),
+      );
+    }
+    if (full && row.jobs.includes('hauling')) {
+      out.push(p('hw-dim', line('hearthScene.keeper.hauling')));
+    }
+    return out;
+  }
+
   private blessingNote(row: LedgerRow): HTMLElement | null {
     const s = row.blessing;
     if (s.dimmed) {
@@ -420,7 +450,8 @@ export class HomePanels {
       const body = h('div', { class: 'hw-card-body' });
       body.append(p(null, line(keeperBlurb(id))));
       body.append(p(null, `${this.host.doing(id, ref(row.doing))} · ${ref(row.state)}`));
-      if (row.fix) body.append(p('hw-why', `${line('ui.ledger.fix')}: ${ref(row.fix)}`));
+      if (row.fix)
+        body.append(p(fixTone(row.state.id), `${line('ui.ledger.fix')}: ${ref(row.fix)}`));
       body.append(
         p(
           'hw-dim',
@@ -455,6 +486,7 @@ export class HomePanels {
       root.append(
         h('h3', null, line('hearthScene.keeper.work')),
         this.pinSeg(row, 'pin-'),
+        ...this.jobNotes(row, true),
         p('hw-dim', line('hearthScene.keeper.workHint')),
         this.closeRow(),
       );
@@ -489,7 +521,7 @@ export class HomePanels {
       const tbody = h('tbody');
       for (const row of rows) {
         const stateCell = h('td', null, ref(row.state));
-        if (row.fix) stateCell.append(p('hw-why', ref(row.fix)));
+        if (row.fix) stateCell.append(p(fixTone(row.state.id), ref(row.fix)));
         const b = row.blessing;
         const blessCell = h(
           'td',
@@ -511,7 +543,7 @@ export class HomePanels {
           h('td', null, this.host.doing(row.keeper, ref(row.doing))),
           stateCell,
           blessCell,
-          h('td', null, this.pinSeg(row, `pin-${row.keeper}-`)),
+          h('td', null, this.pinSeg(row, `pin-${row.keeper}-`), ...this.jobNotes(row, false)),
         );
         tbody.append(tr);
       }
@@ -600,7 +632,7 @@ export class HomePanels {
                 null,
                 state.keepers.length === 0 || i === 0
                   ? line('ui.hearthstone.opensWithKeeper')
-                  : hearthLine('no.rank', { rank: SLOT_RANKS[i - 1] ?? 0 }),
+                  : line('hearthScene.hearthstone.needsLevel', { rank: SLOT_RANKS[i - 1] ?? 0 }),
               ),
             );
           } else if (!blessing) {
@@ -626,7 +658,7 @@ export class HomePanels {
         root.append(slots);
 
         // The bench.
-        root.append(h('h3', null, line('ui.hearthstone.bench')));
+        root.append(h('h3', null, line('hearthScene.hearthstone.bench')));
         const bench: BlessingId[] = [];
         for (const k of state.keepers) {
           const b = BLESSING_OF_KEEPER[k.id];
@@ -668,7 +700,7 @@ export class HomePanels {
 
         // The hearth itself.
         root.append(
-          h('h3', null, line('ui.hud.hearthRank', { rank: state.rank })),
+          h('h3', null, line('hearthScene.hud.level', { rank: state.rank })),
           h(
             'div',
             { class: 'hw-costs' },
@@ -678,10 +710,15 @@ export class HomePanels {
               null,
               w.next === null
                 ? line('hearthScene.hud.warmthTop')
-                : line('hearthScene.hud.warmth', { have: w.warmth, need: w.next }),
+                : line('hearthScene.hud.warmth', {
+                    have: w.warmth,
+                    need: w.next,
+                    next: state.rank + 1,
+                  }),
             ),
           ),
           p('hw-dim', line('hearthScene.hearthstone.warmth')),
+          p('hw-dim', line('hearthScene.hearthstone.light', { light: state.light })),
         );
 
         const foot: HTMLElement[] = [
@@ -907,6 +944,33 @@ export class HomePanels {
           li.style.setProperty('--i', String(i++));
           list.append(li);
         }
+        // "Set down the plan" is only advice if the plan can be paid for: say what it lacks.
+        const state = this.host.state();
+        for (const l of report.lines) {
+          const kind = l.params?.building;
+          if (l.id !== 'home.idle.noBuilding' || typeof kind !== 'string') continue;
+          const cost = planCost(state, kind as BuildingId);
+          const lacks: Partial<Record<ResourceId, number>> = {};
+          let any = false;
+          for (const res of RESOURCES) {
+            const need = (cost[res] ?? 0) - state.stock[res];
+            if (need > 0) {
+              lacks[res] = need;
+              any = true;
+            }
+          }
+          if (!any) continue;
+          const li = h(
+            'li',
+            { 'data-tone': 'info', 'data-advice': kind },
+            line('hearthScene.morning.gather', {
+              building: BUILDING_NAMES[kind as BuildingId],
+              goods: goodsList(lacks),
+            }),
+          );
+          li.style.setProperty('--i', String(i++));
+          list.append(li);
+        }
         root.append(
           list,
           p('hw-dim', line('hearthScene.morning.day', { day: report.toDay })),
@@ -920,4 +984,9 @@ export class HomePanels {
       'done',
     );
   }
+}
+
+/** Advice to an idle keeper is a suggestion, not a fault: warning colour is for real trouble. */
+function fixTone(state: string): string {
+  return state === 'state.idle' || state === 'state.content' ? 'hw-advice' : 'hw-why';
 }

@@ -7,14 +7,17 @@ import {
   addKeeper,
   addLight,
   addLoot,
+  craftAt,
   fillPack,
   gatherByHand,
   helpBuild,
+  helpCraft,
   packCapacity,
   queueUpgrade,
   setLoadout,
   setPack,
   setPin,
+  topUpPack,
   unpack,
   upgradeBuilding,
 } from './actions';
@@ -226,6 +229,27 @@ describe('gear', () => {
     expect(state.stock.wood).toBe(40);
   });
 
+  it('is made sooner with the traveller\u2019s hands at the bench', () => {
+    const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
+    build(state, 'sawmill');
+    const mill = state.buildings.find((b) => b.kind === 'sawmill')!;
+    expect(craftAt(state, mill.uid)).toBeNull();
+    expect(helpCraft(state, mill.uid, 1)).toMatchObject({ ok: false });
+    queueUpgrade(state, 'staff');
+    const effort = GEAR_DEFS.staff[0]!.effort;
+    expect(helpCraft(state, mill.uid, 1)).toEqual({
+      ok: true,
+      done: false,
+      gear: 'staff',
+      level: 1,
+    });
+    expect(craftAt(state, mill.uid)?.progress).toBe(HEARTH.travellerCraftRate);
+    expect(helpCraft(state, mill.uid, effort)).toMatchObject({ ok: true, done: true });
+    expect(state.gear.staff).toBe(1);
+    expect(state.gearQueue).toEqual([]);
+    expect(state.events.some((e) => e.type === 'gearFinished')).toBe(true);
+  });
+
   it('takes the cost when queued and is finished by its maker over time', () => {
     const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
     nestAll(state);
@@ -345,6 +369,36 @@ describe('the pack', () => {
     expect(auditBooks(state)).toEqual([]);
   });
 
+  it('picked berries fill the pack first, and what does not fit goes to the store', () => {
+    const state = home([]);
+    const bushes = state.nodes.filter((n) => n.res === 'berries');
+    const cap = packCapacity(state);
+    expect(gatherByHand(state, bushes[0]!.id)).toMatchObject({ packed: 2, stored: 0 });
+    state.pack.berries = cap - 1;
+    expect(gatherByHand(state, bushes[0]!.id)).toMatchObject({ n: 2, packed: 1, stored: 1 });
+    expect(state.pack.berries).toBe(cap);
+    expect(gatherByHand(state, bushes[1]!.id)).toMatchObject({ packed: 0, stored: 2 });
+    expect(state.stock.berries).toBe(3);
+    // Tonics take room in the pack too.
+    state.pack = { berries: 0, tonics: cap };
+    expect(gatherByHand(state, bushes[1]!.id)).toMatchObject({ packed: 0, stored: 2 });
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('tops up from the store without emptying the pack first', () => {
+    const state = home([], { berries: 10, tonics: 5 });
+    state.pack.berries = 1;
+    expect(topUpPack(state)).toEqual({ ok: true, berries: 1, tonics: 2 });
+    expect(state.pack).toEqual({ berries: 2, tonics: 2 });
+    expect(topUpPack(state)).toEqual({ ok: true, berries: 0, tonics: 0 });
+    expect(state.stock).toMatchObject({ berries: 9, tonics: 3 });
+    const bare = home([]);
+    expect(topUpPack(bare)).toMatchObject({ ok: false, reason: 'no.storeEmpty' });
+    bare.pack.berries = packCapacity(bare);
+    expect(topUpPack(bare)).toEqual({ ok: true, berries: 0, tonics: 0 });
+    expect(auditBooks(state)).toEqual([]);
+  });
+
   it('comes home with what was not eaten, and can be unpacked', () => {
     const state = home([], { berries: 10, tonics: 5 });
     fillPack(state);
@@ -363,10 +417,16 @@ describe('the pack', () => {
 describe('the traveller’s hands', () => {
   it('gathers a little from a wild node, which grows back', () => {
     const state = home([]);
-    const node = state.nodes[0]!;
+    const node = state.nodes.find((n) => n.res === 'wood')!;
     const full = node.amount;
-    expect(gatherByHand(state, node.id)).toEqual({ ok: true, res: node.res, n: HEARTH.handGather });
-    expect(state.stock[node.res]).toBe(HEARTH.handGather);
+    expect(gatherByHand(state, node.id)).toEqual({
+      ok: true,
+      res: 'wood',
+      n: HEARTH.handGather,
+      packed: 0,
+      stored: HEARTH.handGather,
+    });
+    expect(state.stock.wood).toBe(HEARTH.handGather);
     expect(node.amount).toBe(full - HEARTH.handGather);
     while (gatherByHand(state, node.id).ok) {}
     expect(node.amount).toBe(0);

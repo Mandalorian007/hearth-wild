@@ -28,8 +28,8 @@ export const TUTORIAL = {
   'tutorial.prompt.lightHearthstone': 'Hold {key} to light the hearthstone',
   'tutorial.note.hearthLit': 'The hearthstone holds a circle of warm light. This is home.',
 
-  'tutorial.objective.pickBerries': 'Pick berries for the road',
-  'tutorial.prompt.gather': 'Press {key} to pick berries',
+  'tutorial.objective.pickBerries': 'Pick berries. They heal you in the blight',
+  'tutorial.prompt.gather': 'Press {key} to pick berries. Hold to keep picking',
   'tutorial.progress.count': '{have} of {need}',
 
   'tutorial.objective.strikeHollow': 'Something cold is at the edge. Strike it',
@@ -77,7 +77,8 @@ export const TUTORIAL = {
   'tutorial.objective.chooseBlessing': 'Choose your blessing at the hearthstone',
   'tutorial.prompt.hearthstone': 'Press {key} to open the hearthstone',
   'tutorial.objective.carryBlessing': 'Carry {blessing} in your open slot',
-  'tutorial.note.blessing': 'Each keeper lends you one blessing. You choose here, and only here.',
+  'tutorial.note.blessing':
+    'A blessing is a power you call in a fight. Each keeper lends one. Choose here.',
 
   'tutorial.objective.fillPack': 'Fill your pack at the store',
   'tutorial.prompt.store': 'Press {key} to open the store',
@@ -106,6 +107,8 @@ export const TUTORIAL = {
   // ------------------------------------------------------------------ Shalefall and home
   'tutorial.note.brute': 'A full three swings staggers a Brute.',
   'tutorial.note.hesitates': 'Its Hollow flinched. It did not want to strike you.',
+  'tutorial.note.dusk':
+    'Dusk, then night. Most work stops. Rest at the hearthstone to skip to morning.',
   'tutorial.note.slotOpened': 'Your hearth has risen. Another blessing slot is open.',
   'tutorial.note.stone': 'Grubble cuts stone and ore. Stone buildings can go up now.',
 

@@ -1,7 +1,8 @@
 /**
  * The hearth, played with real keys: the first visit from the title to the road, then a later
  * day at home: set a plan down and raise it, give a keeper a job, choose what to carry, rest
- * until morning, and open the map.
+ * until morning, and open the map. Then the loop itself: gathering as one gesture, berries
+ * packed before the road, and a next thing to do while work is under way.
  *
  * The scene publishes where things are on its HUD root (`data-hero`, `data-goal`, `data-step`,
  * `data-prompt`, …), so the walking here is a closed loop on what a player would see.
@@ -156,6 +157,94 @@ async function peek(page: Page): Promise<HearthPeek> {
   });
 }
 
+interface HearthHook {
+  state(): {
+    time: number;
+    pack: { berries: number; tonics: number };
+    stock: Record<string, number>;
+    nodes: { res: string; amount: number }[];
+    buildings: { kind: string; built: boolean }[];
+    loadout: (string | null)[];
+  };
+  changed(): void;
+  scene: { spots: { kind: string; id: number; x: number; y: number }[]; spotN: number };
+}
+
+/** Set the pack and the store (dev build only), the way a morning might find them. */
+async function stockUp(
+  page: Page,
+  pack: number,
+  stock: Record<string, number>,
+  carry = false,
+): Promise<void> {
+  await page.evaluate(
+    ([pack, stock, carry]) => {
+      const hook = (window as unknown as { __hwHearth: HearthHook }).__hwHearth;
+      const s = hook.state();
+      s.pack.berries = pack as number;
+      Object.assign(s.stock, stock);
+      if (carry) s.loadout[0] = 'galeStep';
+      hook.changed();
+    },
+    [pack, stock, carry] as const,
+  );
+}
+
+/** Where the nearest full node of a kind stands. */
+async function nodeAt(page: Page, res: string): Promise<[number, number]> {
+  return page.evaluate((res) => {
+    const hook = (window as unknown as { __hwHearth: HearthHook }).__hwHearth;
+    const s = hook.state();
+    const spots = hook.scene.spots.slice(0, hook.scene.spotN);
+    let best: [number, number] = [0, 0];
+    let bestD = Number.POSITIVE_INFINITY;
+    for (const spot of spots) {
+      if (spot.kind !== 'node') continue;
+      const n = s.nodes[spot.id];
+      if (!n || n.res !== res || n.amount < 1) continue;
+      const d = Math.hypot(spot.x, spot.y);
+      if (d < bestD) {
+        bestD = d;
+        best = [spot.x, spot.y];
+      }
+    }
+    return best;
+  }, res);
+}
+
+const packChip = (page: Page): Locator => hud(page).locator('.hw-hearth-pack [data-berries]');
+const lightPack = (page: Page): Locator => page.locator('.tc-panel.hw-confirm');
+
+/** Wait for a step; a keeper's word in the ledger may come first, so read it as a player would. */
+async function settle(page: Page, step: string): Promise<void> {
+  await expect(async () => {
+    if ((await data(page, 'step')) === 'openLedger') {
+      await tap(page, 'Tab');
+      await expect(panel(page, 'hw-ledger-panel')).toBeVisible({ timeout: 1500 });
+      await action(page, 'close').click();
+      await expect(panel(page, 'hw-ledger-panel')).toHaveCount(0);
+    }
+    expect(await data(page, 'step')).toBe(step);
+  }).toPass({ timeout: 20_000 });
+}
+
+/** Put a nest down for Twigjack and raise it by hand: the first job of any later day. */
+async function raiseNest(page: Page): Promise<void> {
+  await tap(page, 'b');
+  await action(page, 'plan-nest').click();
+  await walk(page, [-450, 420], async () => (await data(page, 'fits')) === '1');
+  await tap(page, 'Enter');
+  await expect(hud(page)).toHaveAttribute('data-step', 'raisePlan');
+  await walk(page, 'goal', promptIs(page, 'site'));
+  await page.keyboard.down('e');
+  await expect
+    .poll(async () => (await peek(page)).buildings.some((b) => b.kind === 'nest' && b.built), {
+      timeout: 40_000,
+    })
+    .toBe(true);
+  await page.keyboard.up('e');
+}
+
 test.describe('the hearth', () => {
   test('the first visit: light the hearthstone, pick, strike, take the road', async ({ page }) => {
     test.setTimeout(90_000);
@@ -197,7 +286,10 @@ test.describe('the hearth', () => {
     const foe = await point(page, 'goal');
     expect(foe).not.toBeNull();
     if (!foe) return;
-    await walk(page, foe, near(page, foe[0], foe[1], 190));
+    // The gold marker is where to stand: this side of the Hollow, which waits past the light.
+    expect(Math.hypot(foe[0], foe[1])).toBeGreaterThan(300);
+    await walk(page, foe, near(page, foe[0], foe[1], 60));
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Strike with');
     await shot(page, 'hearth-tutorial-hollow');
     for (let i = 0; i < 20 && (await data(page, 'step')) === 'strikeHollow'; i++) {
       await tap(page, 'j');
@@ -314,9 +406,170 @@ test.describe('the hearth', () => {
     // News comes one line at a time.
     expect(await page.locator('.tc-toast').count()).toBeLessThanOrEqual(1);
 
-    // The road sign opens the map.
+    // The road sign opens the map. The pack is empty and bushes are full, so it asks once.
     await walk(page, [0, 1320], promptIs(page, 'sign'), 20);
     await tap(page, 'e');
+    await expect(lightPack(page)).toBeVisible();
+    await lightPack(page).getByRole('button', { name: 'Set out anyway' }).click();
     await expect(mapScene(page)).toBeVisible();
+  });
+
+  test('gathering: one press picks, holding keeps picking, pack first', async ({ page }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    await expect(packChip(page)).toHaveAttribute('data-berries', '0');
+    await expect(hud(page).locator('.hw-hearth-pack')).toContainText('heals you');
+
+    // Beside a bush is close enough, and the prompt says the whole rule.
+    const bush = await nodeAt(page, 'berries');
+    await walk(page, bush, promptIs(page, 'node'), 20);
+    const hero = await point(page, 'hero');
+    expect(hero && Math.hypot(hero[0] - bush[0], hero[1] - bush[1])).toBeGreaterThan(60);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Hold to keep');
+
+    // One press, one pick: into the pack, not the store.
+    await tap(page, 'e');
+    await expect
+      .poll(async () => Number(await packChip(page).getAttribute('data-berries')))
+      .toBeGreaterThan(0);
+    await page.waitForTimeout(900);
+    const one = Number(await packChip(page).getAttribute('data-berries'));
+    expect(one).toBeLessThan(4);
+    expect(
+      await page.evaluate(
+        () =>
+          (window as unknown as { __hwHearth: HearthHook }).__hwHearth.state().stock.berries ?? 0,
+      ),
+    ).toBe(0);
+
+    // Holding keeps picking until the pack is full, then stops and says so.
+    await page.keyboard.down('e');
+    await expect(packChip(page)).toHaveAttribute('data-berries', '4');
+    await page.waitForTimeout(1200);
+    await page.keyboard.up('e');
+    await shot(page, 'hearth-gather');
+    const after = await page.evaluate(() => {
+      const s = (window as unknown as { __hwHearth: HearthHook }).__hwHearth.state();
+      return { pack: s.pack.berries, store: s.stock.berries ?? 0 };
+    });
+    expect(after).toEqual({ pack: 4, store: 0 });
+    if ((await data(page, 'prompt')) === 'node') {
+      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Pack full');
+    }
+
+    // Wood has no place in the pack: a held press empties the log into the store.
+    const log = await nodeAt(page, 'wood');
+    const atLog = near(page, log[0], log[1], 140);
+    await walk(
+      page,
+      log,
+      async () => (await atLog()) && (await data(page, 'prompt')) === 'node',
+      25,
+    );
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('gather wood');
+    await page.keyboard.down('e');
+    await expect.poll(promptIs(page, 'empty'), { timeout: 15_000 }).toBe(true);
+    await page.keyboard.up('e');
+    await expect(hud(page).locator('.hw-hearth-stock')).toContainText('Wood');
+  });
+
+  test('the road sign: a light pack is said once, the store tops it up', async ({ page }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    await stockUp(page, 1, { berries: 0 });
+
+    // One berry and bushes about: the sign says so, and asks, and never blocks.
+    await walk(page, [0, 1320], promptIs(page, 'sign'), 20);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Only 1 berry in your pack');
+    await tap(page, 'e');
+    await expect(lightPack(page)).toContainText(
+      'Only 1 berry in your pack. They heal you out there.',
+    );
+    await shot(page, 'hearth-light-pack');
+    await lightPack(page).getByRole('button', { name: 'Pick more' }).click();
+    await expect(lightPack(page)).toHaveCount(0);
+    await expect(hud(page)).toBeVisible();
+
+    // With berries in the store, one press at the sign fills the pack and opens the map.
+    await stockUp(page, 1, { berries: 6 });
+    await expect(hud(page)).toHaveAttribute('data-step', 'openPlans');
+    await expect(async () => {
+      await walk(page, [0, 1320], promptIs(page, 'sign'), 3);
+      await tap(page, 'e');
+      await expect(mapScene(page)).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 20_000 });
+    await expect(lightPack(page)).toHaveCount(0);
+    const saved = await page.evaluate(() => {
+      const ctx = (
+        window as unknown as {
+          __hw: {
+            save: { get(): { hearth: { pack: { berries: number }; stock: { berries: number } } } };
+          };
+        }
+      ).__hw;
+      const h = ctx.save.get().hearth;
+      return { pack: h.pack.berries, store: h.stock.berries };
+    });
+    expect(saved).toEqual({ pack: 4, store: 3 });
+  });
+
+  test('while work is under way the chip always names a next thing to do', async ({ page }) => {
+    test.setTimeout(150_000);
+    await laterDay(page);
+    await raiseNest(page);
+
+    // Nothing waits on the traveller now, and the chip never goes quiet. First: the blessing.
+    await expect(hud(page)).not.toHaveAttribute('data-step', 'stay');
+    await stockUp(page, 0, { berries: 0 }, true);
+
+    // A pack with nothing in it and berries on the bush: pick for the pack.
+    await settle(page, 'pickForPack');
+    await expect(hud(page).locator('.hw-objective')).toContainText('They heal you out there');
+    expect(await point(page, 'goal')).not.toBeNull();
+
+    // Berries in the store: fill the pack there with one press.
+    await stockUp(page, 0, { berries: 8 });
+    await settle(page, 'fillPack');
+    await walk(page, 'goal', promptIs(page, 'store'), 20);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('fill your pack');
+    await tap(page, 'e');
+    await expect(packChip(page)).toHaveAttribute('data-berries', '4');
+
+    // The sawmill Twigjack could work is out of reach: the chip sends you for what it lacks.
+    await settle(page, 'gatherFor');
+    expect(await point(page, 'goal')).not.toBeNull();
+
+    // With the goods in the store, it asks for the work building by name.
+    await stockUp(page, 4, { wood: 12, stone: 6 });
+    await settle(page, 'buildWork');
+    await expect(hud(page).locator('.hw-objective')).toContainText('sawmill');
+    await expect(async () => {
+      await tap(page, 'b');
+      await expect(action(page, 'plan-sawmill')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await action(page, 'plan-sawmill').click();
+    await walk(page, [520, 520], async () => (await data(page, 'fits')) === '1', 20);
+    await tap(page, 'Enter');
+    await expect(hud(page)).toHaveAttribute('data-placing', '');
+
+    // The sawmill is going up: lend a hand, and the hands show.
+    await expect.poll(() => data(page, 'step'), { timeout: 10_000 }).toMatch(/raisePlan|helpRaise/);
+    await walk(page, 'goal', promptIs(page, 'site'), 20);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Hold');
+    await page.keyboard.down('e');
+    await page.waitForTimeout(700);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('faster');
+    await shot(page, 'hearth-help-raise');
+    await page.keyboard.up('e');
+
+    // Or set out: the sign says the work carries on without you.
+    await walk(page, [0, 1320], promptIs(page, 'sign'), 25);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
+      'carries on while you are away',
+    );
+
+    // Still a thing to do, never a quiet chip.
+    await expect(hud(page)).not.toHaveAttribute('data-step', 'stay');
+    await expect(hud(page).locator('.hw-objective')).not.toBeEmpty();
   });
 });
