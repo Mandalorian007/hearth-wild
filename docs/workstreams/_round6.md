@@ -18,7 +18,16 @@ Round 5 (hearth, road, panels, touch, meadow, follow-ups) is merged on `main`. R
 
 ## hearth-r6
 
-Owns `scenes/hearth/**`, `rules/hearth/**`, `content/hearth.ts`, the hearth line files, `tests/e2e/hearth.spec.ts`.
+Owns `scenes/hearth/**`, `rules/hearth/**`, `content/hearth.ts`, the hearth line files, `tests/e2e/hearth.spec.ts`, and `ui/touch.ts` with its tests and `tests/e2e/touch.spec.ts` (for item 0 only).
+
+0. **The whole fighting kit works at the hearth (first, and the biggest item).** From the player: "enable using skills back at your home area for testing purposes will be natural a player changing things will want to test them there so full combat capabilities should be allowed so player can get used to things. That includes the dashing. So be considerate of interaction model and think through it carefully since the controls should remain consistent."
+   - At the hearth the traveller can Strike, Sidestep (the dash), cast every carried blessing and Eat, with the same keys, pad buttons and touch buttons, in the same places, with the same feel, cooldowns, sounds and pictures as on the road. A player who changes gear or blessings at home can try them at once.
+   - One interaction model. Write down, before coding, every input at the hearth and on the road side by side (keys, mouse, pad, touch: Use/hold, Strike, Sidestep, blessings 1..n, Eat, Plans, Ledger, Pause, placement confirm/cancel) and resolve every clash so no input means two things. Where the hearth has an extra verb (Plans, Ledger, placement), fighting inputs must not fire it and it must not swallow them; in placement mode say plainly what the fighting keys do (nothing, or put the plan away). Put the table in your log and propose it as a decision.
+   - Reuse `rules/combat` (import it; it is road-r6's to edit) so numbers cannot drift from the road. If shared scene code is needed, put it in a new folder `scenes/combat-kit/` and log a request for the road to adopt it; do not edit `scenes/expedition`.
+   - Something to try it on: a practice figure at the hearth (a straw Hollow, warm coloured, plainly not harm) that shows hits, damage numbers or a bar, and stands back up. Blessings show their real reach and effect on it. The night Hollow stays the real thing and uses the same kit.
+   - Home stays safe: nothing at the hearth costs flame, and trying a blessing or eating must not waste what the road needs without saying so (decide: free at home, or real cost stated; propose it). Keepers and buildings are never harmed.
+   - The HUD shows the same action slots as the road, in the same place, at 1280×720, 844×390 and 667×375, clear of Plans, Ledger and the touch corners. On touch the same buttons appear as on the road (D-041 keep-out holds).
+   - How-to-play lines and the hearth's first-visit teaching mention it once, plainly. Tests: unit for any rule, e2e for each verb at the hearth by keys and by touch.
 
 1. `tests/e2e/hearth.spec.ts` `raiseNest` presses Enter as soon as `data-fits` is 1, but a cold spot also fits and its first Enter only asks. Under load the walk stops on such a spot and the test fails. Wait for the `place` prompt instead, and look for the same slip elsewhere in the spec.
 2. The keeper chip is 32 px: make it 44 px under touch or a coarse pointer.
