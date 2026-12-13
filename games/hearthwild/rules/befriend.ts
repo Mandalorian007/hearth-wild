@@ -4,19 +4,22 @@
  * The creature turns between two looks, with a tell before each turn:
  * - curious: it faces you. A berry offered now is taken gladly, and each well-timed berry in a
  *   row is worth more than the last. It chews, then looks away to think it over.
- * - wary: it looks away. Standing still earns a little trust. A berry pushed at it now is eaten
- *   without thanks (little trust, the berry is gone); a second push, or walking about, and it
- *   startles.
+ * - wary: it looks away. Standing still earns a little trust. An offer pushed at it now is not
+ *   taken: the berry stays in the hand, nothing is earned, and the quiet trickle stops for the
+ *   rest of that look. A second push in the same look, or walking about, and it startles.
  * - startled: it hops back and trust slips a little. It settles by itself; offering again
  *   while it is startled only makes it worse.
  *
- * In a first meadow the first mistimed offer is free: it is not taken, nothing is spent, and
+ * A berry leaves the pack only when it is taken gladly (or set down, for the one that will not
+ * eat from the hand). No press at the wrong moment ever spends one, so a press made by habit
+ * costs no berry. In a first meadow the first mistimed offer also does not count as a push, and
  * the page says why (`taught`).
  *
- * It cannot be failed. With no berries an open hand is worth about a third of a berry (and does
- * not grow with the streak, as berries do), standing still through the wary looks is always
- * worth a little, and whatever the traveller does the creature gets used to them: trust never sits below a line that rises to full
- * (`BEFRIEND_RULES.usedFrom`..`usedFull`). Trust reads full only once they are friends.
+ * It cannot be failed. With no berries an open hand is worth about a third of a berry (it does
+ * not grow with the streak and does not count toward it, as berries do), standing still through
+ * the wary looks is worth a little, and whatever the traveller does the creature gets used to
+ * them: trust never sits below a line that rises to full (`BEFRIEND_RULES.usedFrom`..`usedFull`).
+ * Trust reads full only once they are friends.
  *
  * One look, one truth. `mood` is the look, and everything shown is read from it through
  * `viewBefriend` in the same step: which way it faces, the thought over its head, the word on
@@ -24,6 +27,10 @@
  * (`takes`) is that look plus `BEFRIEND_RULES.grace` at both edges, in the traveller's favour.
  * Before the first curious look, and while it is turning back ("not yet"), a press is ignored
  * and nothing is spent.
+ *
+ * Trust never rises on a press that was not taken: such a press earns nothing itself, and it
+ * stills the standing-still trickle (`hushed`) until the look ends, so the bar cannot tick up
+ * beside a mistake.
  */
 import { BEFRIEND, BEFRIEND_RULES, type Temperament } from '../content/befriend';
 import { createRng, range } from './rng';
@@ -39,7 +46,9 @@ export type BefriendEvent =
   | { type: 'tell'; from: 'curious' | 'wary' }
   /** Well timed: taken gladly. `streak` counts this one; `hand` is an open hand, no berry. */
   | { type: 'glad'; gain: number; streak: number; hand: boolean }
-  /** Offered while wary: eaten without thanks. */
+  /** Offered while it looked away: not taken. The berry stays in the hand; nothing is earned. */
+  | { type: 'kept'; hand: boolean }
+  /** `setDown`: the berry lay under the traveller's feet and was snatched without thanks. */
   | { type: 'grudging'; gain: number; hand: boolean }
   /** It startled: you walked on it (`rushed`) or pushed a second offer at it (`pushed`). */
   | { type: 'startle'; why: 'rushed' | 'pushed'; loss: number }
@@ -80,12 +89,14 @@ export interface BefriendState {
   moodLen: number;
   /** The tell is showing: a curious or wary look is about to end. */
   turning: boolean;
-  /** Well-timed berries in a row. */
+  /** Well-timed berries in a row (open hands neither count nor break it). */
   streak: number;
   /** Seconds walked during this wary look. */
   walked: number;
-  /** A berry was already pushed at it during this wary look. */
+  /** An offer was already pushed at it during this wary look: the next one startles it. */
   pushed: boolean;
+  /** A press this look was not taken: standing still earns nothing until the look ends. */
+  hushed: boolean;
   /** `drawn`: how far it has come toward the traveller, px. */
   come: number;
   /** `setDown`: a berry lies on the ground, and whether it was a berry or an open hand. */
@@ -106,9 +117,9 @@ export interface BefriendState {
   offers: number;
   wellTimed: number;
   startles: number;
-  /** Berries eaten without thanks (pushed at it while it looked away, or left underfoot). */
+  /** Berries eaten without thanks: set down and left under the traveller's feet. */
   wasted: number;
-  /** Open hands pushed at it while it looked away, and offers made while it was startled. */
+  /** Offers pushed at it while it looked away or was startled (after any free lesson). */
   mistimed: number;
   done: boolean;
   /** Seconds since the meadow began. */
@@ -139,6 +150,7 @@ export function createBefriend(
     streak: 0,
     walked: 0,
     pushed: false,
+    hushed: false,
     come: 0,
     laid: false,
     laidHand: false,
@@ -181,8 +193,11 @@ export interface BefriendView {
   look: BefriendMood | 'friends';
   /** It faces the traveller. */
   faces: boolean;
-  /** The thought over its head: a berry (it wants one), dots (wait), an ink mark, a heart. */
-  thought: 'berry' | 'dots' | 'mark' | 'heart' | 'none';
+  /**
+   * The thought over its head: a berry (it wants one, and the pack has one), an open hand (it
+   * is curious and the pack is empty), dots (wait), an ink mark, a heart.
+   */
+  thought: 'berry' | 'hand' | 'dots' | 'mark' | 'heart' | 'none';
   /** An offer made now, in reach, is taken gladly. True exactly while the look is curious. */
   open: boolean;
   /** How much of this look is left, 1 → 0. */
@@ -212,7 +227,7 @@ export function viewBefriend(s: BefriendState, out: BefriendView): BefriendView 
   out.look = s.mood;
   out.faces = s.mood !== 'wary';
   out.open = s.mood === 'curious' && !s.laid;
-  if (s.mood === 'curious') out.thought = 'berry';
+  if (s.mood === 'curious') out.thought = (s.laid ? !s.laidHand : s.berries > 0) ? 'berry' : 'hand';
   else if (s.mood === 'glad') out.thought = 'heart';
   else if (s.mood === 'startled') out.thought = 'mark';
   else out.thought = s.walked / Math.max(0.01, t.nerve) > 0.05 ? 'mark' : 'dots';
@@ -238,6 +253,7 @@ function look(s: BefriendState, mood: BefriendMood, seconds: number): void {
   s.turning = false;
   s.walked = 0;
   s.pushed = false;
+  s.hushed = false;
   s.events.push({ type: 'mood', mood });
 }
 
@@ -265,7 +281,7 @@ function glad(s: BefriendState, t: Temperament, hand: boolean): void {
   // A berry grows with the streak; an open hand is a third of a first berry, every time.
   const gain = hand ? t.good * r.openHand : t.good + t.streak * Math.min(r.streakCap, s.streak);
   s.trust += gain;
-  s.streak += 1;
+  if (!hand) s.streak += 1;
   s.wellTimed += 1;
   s.laid = false;
   s.gladHand = hand;
@@ -273,8 +289,10 @@ function glad(s: BefriendState, t: Temperament, hand: boolean): void {
   s.events.push({ type: 'glad', gain, streak: s.streak, hand });
 }
 
+/** `setDown`: what lay under the traveller's feet is snatched as it turns away. */
 function grudging(s: BefriendState, t: Temperament, hand: boolean): void {
-  const gain = hand ? BEFRIEND_RULES.grudgingHand : t.grudging;
+  // A berry eaten without thanks is worth a little; an empty hand shown too close, nothing.
+  const gain = hand ? 0 : t.grudging;
   s.trust += gain;
   s.streak = 0;
   s.laid = false;
@@ -333,8 +351,10 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
     } else if (s.mood === 'wary') {
       if (s.pushed) startle(s, t, 'pushed');
       else {
-        grudging(s, t, spend(s));
+        // Not taken: the berry stays in the hand. The next push in this look startles it.
         s.pushed = true;
+        s.mistimed += 1;
+        s.events.push({ type: 'kept', hand: s.berries <= 0 });
       }
     } else {
       const loss = Math.min(s.trust, r.shy);
@@ -344,6 +364,8 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
       s.moodLen = Math.max(s.moodLen, s.moodFor);
       s.events.push({ type: 'shied', loss });
     }
+    // A press that was not taken stills the trickle: the bar never ticks up beside it.
+    if (s.mood === 'wary') s.hushed = true;
   }
 
   // The look runs its time.
@@ -353,7 +375,7 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
     if (input.moving) {
       s.walked += dt;
       if (s.walked >= t.nerve) startle(s, t, 'rushed');
-    } else {
+    } else if (!s.hushed) {
       s.trust += t.patience * dt;
     }
   }
@@ -464,6 +486,7 @@ export interface BefriendRun {
   wellTimed: number;
   startles: number;
   wasted: number;
+  mistimed: number;
 }
 
 /** Play the meadow with a policy and `berries` in the pack. */
@@ -524,5 +547,6 @@ export function runBefriend(
     wellTimed: s.wellTimed,
     startles: s.startles,
     wasted: s.wasted,
+    mistimed: s.mistimed,
   };
 }

@@ -1,6 +1,6 @@
 /**
  * The plate's account of the meadow, once they are friends. Every sentence is true to what
- * happened: startles, berries given and berries wasted, open hands at the wrong moment, and
+ * happened: startles, berries given and berries snatched, offers at the wrong moment, and
  * how long it took. "You read it well" is said only when nothing at all went wrong.
  */
 import { line } from '../../content/lines';
@@ -9,9 +9,9 @@ import { line } from '../../content/lines';
 export interface TallyFacts {
   startles: number;
   berriesSpent: number;
-  /** Berries eaten without thanks. Never more than `berriesSpent`. */
+  /** Berries set down and snatched from underfoot. Never more than `berriesSpent`. */
   wasted: number;
-  /** Open hands at the wrong moment, and offers while it was startled. */
+  /** Offers while it looked away or was startled. None of them cost a berry. */
   mistimed: number;
   /** Offers of any kind that did something. */
   offers: number;
