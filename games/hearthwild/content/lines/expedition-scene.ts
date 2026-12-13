@@ -10,6 +10,8 @@ export const LINES = {
   'expedition.stage.ringworks': 'Hall {stage} of {total}',
   'expedition.objective.left': '{objective} · {left} left',
   'expedition.objective.lightWay': 'Light the way',
+  /** A glade that is reached, not cleared (Shalefall's slide). */
+  'expedition.objective.reach': 'Reach the bottom',
 
   // The Warden's bar: how far along, and why a swing did nothing.
   'expedition.warden.round': 'Round {n} of {m}',
