@@ -143,6 +143,8 @@ async function homeVisit(page: Page, after: string, blessing: string | null): Pr
     const raise = await followChip(page, 6);
     chores.steps.push(`[${kind}]`, ...raise.steps);
     chores.built += raise.built;
+    chores.work.push(...raise.work);
+    chores.gear.push(...raise.gear);
   }
   const upgrades = await upgradeBuildings(page);
 
@@ -163,6 +165,8 @@ async function homeVisit(page: Page, after: string, blessing: string | null): Pr
   chores.steps.push('rest', ...more.steps);
   chores.built += more.built;
   chores.packed ||= more.packed;
+  chores.work.push(...more.work);
+  chores.gear.push(...more.gear);
   const end = await saved(page);
   visits.push({ after, chores, work, gear, upgrades, hearth: end.hearth });
   if (blessing) {
@@ -308,6 +312,18 @@ test.describe('the whole story', () => {
         .join('  ');
       console.log(`  ${t.to} try ${t.attempt}${t.fell ? ' FELL' : ''}  ${stages}`);
     }
+    // Per road: tries, falls, flame lost to the glades (sum of in minus out, never below 0 for
+    // a stage that ended brighter), and the fights' length in game seconds (wall time × pace).
+    for (const to of [...ROAD.map((r) => r.region), 'ringworks']) {
+      const mine = trips.filter((t) => t.to === to);
+      const stages = mine.flatMap((t) => t.stages);
+      const lost = stages.reduce((a, s) => a + Math.max(0, s.flameIn - s.flameOut), 0);
+      const secs = stages.reduce((a, s) => a + s.seconds, 0) * PACE;
+      console.log(
+        `  road ${to}: ${mine.length} tries, ${mine.filter((t) => t.fell).length} falls, ` +
+          `flame lost ${Math.round(lost)}, about ${Math.round(secs)} game s`,
+      );
+    }
     for (const v of visits) {
       const h = v.hearth;
       console.log(
@@ -316,6 +332,7 @@ test.describe('the whole story', () => {
           `pack ${h?.pack.berries}b ${h?.pack.tonics}t, berries ${h?.stock.berries}, ` +
           `built ${h?.built.join(' ')}; set down ${v.work.join(' ') || '-'}, ` +
           `gear ${v.gear.join(' ') || '-'}, upgrades ${v.upgrades}, raised ${v.chores.built}, ` +
+          `by the chip: work ${v.chores.work.join(' ') || '-'}, gear ${v.chores.gear.join(' ') || '-'}, ` +
           `chip ${v.chores.steps.join('>')}` +
           (v.chores.gaveUp ? ` (gave up at ${v.chores.gaveUp})` : ''),
       );

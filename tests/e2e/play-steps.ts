@@ -410,18 +410,54 @@ const PLAN_SPOTS: readonly [number, number][] = [
 
 /** Carry the plan in hand to the first spot it fits and set it down. False if nowhere took it. */
 async function setDownHere(page: Page, from: number): Promise<boolean> {
-  const fits = async () => (await hearthFact(page, 'fits')) === '1';
+  // A spot out in the cold also "fits", but there the first Enter only asks. Wait for the plain
+  // `place` prompt: it fits and it is in the warm light, so one press sets the plan down.
+  const fits = promptIs(page, 'place');
+  const down = async () => (await hearthFact(page, 'placing')) === '';
   for (let k = 0; k < PLAN_SPOTS.length; k++) {
     const spot = PLAN_SPOTS[(from + k) % PLAN_SPOTS.length];
     if (!spot) continue;
     if (!(await walk(page, spot, fits, 10, false))) continue;
     await tap(page, 'Enter');
-    await page.waitForTimeout(300);
-    if ((await hearthFact(page, 'placing')) === '') return true;
+    if (await settles(page, down, 2000)) return true;
   }
   // Put the plan away.
   await tap(page, 'Backspace');
   return false;
+}
+
+/** Poll `ok` for up to `ms`; true as soon as it holds. For facts that follow a press. */
+async function settles(page: Page, ok: () => Promise<boolean>, ms: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (await ok()) return true;
+    await page.waitForTimeout(100);
+  }
+  return ok();
+}
+
+/**
+ * In the open Plans panel: choose a work building the store can pay for, one the hearth does
+ * not have yet when there is one. Leaves the plan in hand (panel closed), or closes the panel
+ * and returns null when nothing can be chosen.
+ */
+async function chooseWorkPlan(page: Page): Promise<string | null> {
+  // A keeper with no work comes first: prefer a kind of building the hearth does not have yet.
+  const have = new Set((await saved(page)).hearth?.built ?? []);
+  const plans = page.locator(
+    '.tc-panel [data-action^="plan-"]:not([disabled]):not([data-action="plan-nest"])',
+  );
+  const kinds = await plans.evaluateAll((els) =>
+    els.map((el) => (el.getAttribute('data-action') ?? '').replace('plan-', '')),
+  );
+  const kind = kinds.find((k) => !have.has(k)) ?? kinds[0];
+  if (!kind) {
+    await closePanel(page);
+    return null;
+  }
+  await action(page, `plan-${kind}`).click();
+  await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+  return kind;
 }
 
 /**
@@ -453,6 +489,10 @@ export interface Chores {
   carried: string[];
   built: number;
   packed: boolean;
+  /** Work buildings set down because the chip asked (`buildWork`). */
+  work: string[];
+  /** Gear asked for because the chip asked (`makeGear`). */
+  gear: string[];
   gaveUp: string | null;
 }
 
@@ -462,7 +502,15 @@ export interface Chores {
  * visit, driven only by the chip (`data-step`) and the gold marker (`data-goal`).
  */
 export async function followChip(page: Page, budget = 14): Promise<Chores> {
-  const out: Chores = { steps: [], carried: [], built: 0, packed: false, gaveUp: null };
+  const out: Chores = {
+    steps: [],
+    carried: [],
+    built: 0,
+    packed: false,
+    work: [],
+    gear: [],
+    gaveUp: null,
+  };
   let nest = 0;
   let same = 0;
   let before = '';
@@ -477,7 +525,8 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       out.gaveUp = step;
       break;
     }
-    if (step === 'takeRoad' || step === 'stay') break;
+    // `rest` is the chip once the story is told: nothing left that the road wants.
+    if (step === 'takeRoad' || step === 'stay' || step === 'rest') break;
     if (step === 'openPlans') {
       await tap(page, 'b');
       await expect(panel(page, 'hw-plans-panel')).toBeVisible();
@@ -512,7 +561,8 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       // on. The hearth says how many seconds are left (D-042), so a hand is never a blind wait.
       const at = step === 'helpRaise' ? 'site' : 'craft';
       if (!(await walk(page, 'goal', promptIs(page, at), 25, false))) {
-        out.gaveUp = step;
+        // Say what stood in the way: the spot the traveller ended on.
+        out.gaveUp = `${step}: never reached it (prompt "${await hearthFact(page, 'prompt')}")`;
         break;
       }
       const stillHere = async () =>
@@ -523,7 +573,7 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
         continue;
       }
       if ((await hearthFact(page, 'step')) === step) {
-        out.gaveUp = step;
+        out.gaveUp = `${step}: still under way after 90 s of helping`;
         break;
       }
       if (step === 'helpRaise') out.built += 1;
@@ -545,7 +595,64 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       else if (p === 'node') await holdKey(page, 'e', 1300);
       await page.waitForTimeout(300);
       same = 0;
-    } else if (step === 'gatherFor' || step === 'pickForPack') {
+    } else if (step === 'buildWork') {
+      // A keeper has nowhere to work and the store can pay: Plans (B), the work building, and
+      // the chip turns to `placePlan`, then `raisePlan`/`helpRaise`, which the loop follows.
+      await tap(page, 'b');
+      await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+      const kind = await chooseWorkPlan(page);
+      if (!kind) {
+        out.gaveUp = 'buildWork';
+        break;
+      }
+      out.work.push(kind);
+      same = 0;
+    } else if (step === 'makeGear') {
+      // The marker stands at the bench. Goods waiting there come off first (the same spot is a
+      // bench once it is cleared); a tap at the bench opens the gear page. The store shelf is a
+      // bench with no tap of its own, so its gear is asked for at the hearthstone.
+      const there = async () => {
+        const p = await hearthFact(page, 'prompt');
+        return p === 'bench' || p === 'haul' || p === 'store' || p === 'craft';
+      };
+      // Whatever stands in the way at the bench (a keeper at work there takes the prompt), the
+      // hearthstone asks for gear too: not reaching the bench is no reason to stop.
+      const reached = await walk(page, 'goal', there, 25, false);
+      const at = reached ? await hearthFact(page, 'prompt') : '';
+      if (at === 'haul') {
+        await tap(page, 'e');
+        await settles(page, async () => (await hearthFact(page, 'prompt')) !== 'haul', 2000);
+        continue;
+      }
+      if (at === 'bench') {
+        await tap(page, 'e');
+        await expect(panel(page, 'hw-gear-panel')).toBeVisible();
+      } else {
+        await openHearthstone(page);
+        await action(page, 'open-gear').click();
+        await expect(panel(page, 'hw-gear-panel')).toBeVisible();
+      }
+      const go = page.locator('.tc-panel [data-action^="gear-"]:not([disabled])').first();
+      if ((await go.count()) === 0) {
+        await closePanel(page);
+        out.gaveUp = `makeGear: the gear page offers nothing (asked at "${at || 'hearthstone'}")`;
+        break;
+      }
+      out.gear.push(((await go.getAttribute('data-action')) ?? '').replace('gear-', ''));
+      await go.click();
+      await page.waitForTimeout(200);
+      await closePanel(page);
+      same = 0;
+    } else if (step === 'haul') {
+      // Goods wait at a worksite: one press carries them to the store.
+      if (!(await walk(page, 'goal', promptIs(page, 'haul'), 25, false))) {
+        // A keeper carried them first, or gear began there: read the chip again.
+        continue;
+      }
+      await tap(page, 'e');
+      await settles(page, async () => (await hearthFact(page, 'prompt')) !== 'haul', 2000);
+      same = 0;
+    } else if (step === 'gatherFor' || step === 'gatherForGear' || step === 'pickForPack') {
       const found = await walk(
         page,
         'goal',
@@ -603,22 +710,8 @@ export async function setDownWork(page: Page, from = 3): Promise<string | null> 
   await page.waitForTimeout(400);
   await tap(page, 'b');
   await expect(panel(page, 'hw-plans-panel')).toBeVisible();
-  // A keeper with no work comes first: prefer a kind of building the hearth does not have yet.
-  const have = new Set((await saved(page)).hearth?.built ?? []);
-  const plans = page.locator(
-    '.tc-panel [data-action^="plan-"]:not([disabled]):not([data-action="plan-nest"])',
-  );
-  const kinds = await plans.evaluateAll((els) =>
-    els.map((el) => (el.getAttribute('data-action') ?? '').replace('plan-', '')),
-  );
-  if (kinds.length === 0) {
-    await closePanel(page);
-    return null;
-  }
-  const kind = kinds.find((k) => !have.has(k)) ?? kinds[0]!;
-  const plan = action(page, `plan-${kind}`);
-  await plan.click();
-  await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+  const kind = await chooseWorkPlan(page);
+  if (!kind) return null;
   return (await setDownHere(page, from)) ? kind : null;
 }
 
@@ -703,7 +796,9 @@ export async function readOpenChapter(page: Page): Promise<string> {
   const here = page.locator(`.hw-screen[data-screen="story"][data-chapter="${chapter}"]`);
   for (let i = 0; i < 14; i++) {
     const turn = here.locator('[data-action="turn-page"]');
-    const last = (await turn.textContent()) === 'Begin';
+    // The last page is marked `data-last`; an older reader only says "Begin" there.
+    const last =
+      (await turn.getAttribute('data-last')) === 'true' || (await turn.textContent()) === 'Begin';
     await turn.click();
     if (last) break;
   }
