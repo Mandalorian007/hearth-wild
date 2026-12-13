@@ -9,7 +9,7 @@ _Updated by the PM._
 | scaffold + docs | 0 | main | ✅ |
 | art | 1 | ws/art | 🏃 |
 | rules-hearth | 1 | ws/rules-hearth | 🏃 |
-| rules-combat | 1 | ws/rules-combat | 🏃 |
+| rules-combat | 1 | ws/rules-combat | ✅ merged: bot wins all 20 stages on seeds 1–8; balance is bot-only (flame left high, light 7–29 per stage), loot/kit tables to align with hearth costs |
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | 🏃 |
 

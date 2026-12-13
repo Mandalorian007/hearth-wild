@@ -159,3 +159,6 @@ export function combatLine(id: CombatLineId, params?: Record<string, string | nu
     key in params ? String(params[key]) : whole,
   );
 }
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = COMBAT_LINES;
