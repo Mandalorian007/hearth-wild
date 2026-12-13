@@ -55,7 +55,7 @@ Each round is a set of lanes with disjoint files; briefs are in `workstreams/_ro
 | 2026-12-13 | "I also asked for upgraded gear to have a visual affect and animation when we get it and I am not seeing that." | PM | built (craft-r7: animated reveal, the traveller wears each gear level), on the home train, **not yet live** |
 
 ## The road to the next live version
-1. **Interim push:** `pm/merge-hearth` as it stands (rounds 6 and 7, the road train, Wardens, ending) once one browser-suite pass shows the story can be finished. Brings the fighting kit at home to the player.
-2. **Home train** (`ws/hearth-r8`: crafting and the gear reveal, no carrying, the menu book, home screens) merges; the tester runs a batch and fixes small things; push.
-3. **Road polish and befriending in the glade** merge; tester batch; push.
+1. ✅ (live as `0.1.0+5b94fde`) **Interim push:** `pm/merge-hearth` as it stands (rounds 6 and 7, the road train, Wardens, ending) once one browser-suite pass shows the story can be finished. Brings the fighting kit at home to the player.
+2. (merged; tester batch running; push next) **Home train** (`ws/hearth-r8`: crafting and the gear reveal, no carrying, the menu book, home screens) merges; the tester runs a batch and fixes small things; push.
+3. (merged, rides with step 2) **Road polish and befriending in the glade**, plus the straw Hollow pointed out at home.
 4. **Close-out:** whole gate (unit, browser suite, whole-story walker) clean on a quiet machine; docs (how to play, game design, architecture) true to the build; STATUS says what is verified and what no person has tried.
