@@ -20,3 +20,7 @@ ADR-lite. Newest at the bottom. A decision that contradicts the pitch must say w
 
 ## D-014 Large text keeps the action on the page
 At 130% text and up, How to play drops its three place notes so the rule, the controls and Close stay on one page; the homecoming report shows at most six lines (three at large text) then "And n more", so "what to do next" never scrolls away.
+
+## D-015 Hearth polish rules (wave 3)
+At the hearth, pad Y opens plans (eating has no use there, so its pad button is freed). Scene news shows one line at a time and never over a panel; news raised inside a panel is a status line in that panel. When a night Hollow stands at the edge of the light it takes over the objective chip until it is broken or leaves.
+

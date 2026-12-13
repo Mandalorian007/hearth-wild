@@ -9,8 +9,8 @@
  */
 import type { PanelHandle } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
-import * as regions from '../../content/regions';
 import type { GameCtx } from '../../game/ctx';
+import { campaignKits } from '../../rules/campaign';
 import type { CombatState } from '../../rules/combat';
 import type { DestinationId, ExpeditionKit, Stock } from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
@@ -47,27 +47,11 @@ interface RunFlow {
 
 const runFlow = (ctx: GameCtx): RunFlow => ctx.flow as unknown as RunFlow;
 
-type Kits = Partial<Record<DestinationId, ExpeditionKit>>;
-
-/**
- * The kit for a stage opened without a run (a dev route, or the flow before journey lands).
- * The table moved while this scene was written: the economy branch replaced `EXPECTED_KIT`
- * (content/regions) with `campaignKits()` (rules/campaign), so both are looked up by name and
- * whichever exists is used. Once journey's `expeditionRun` is in, this is only the dev fallback.
- */
-const campaign = import.meta.glob('../../rules/campaign.ts', { eager: true }) as Record<
-  string,
-  { campaignKits?: () => Kits }
->;
+/** The kit for a stage opened without a run (a dev route): what the campaign expects there. */
 function defaultKit(destination: DestinationId): ExpeditionKit {
-  for (const mod of Object.values(campaign)) {
-    const kit = mod.campaignKits?.()[destination];
-    if (kit) return kit;
-  }
-  const table = (regions as unknown as { EXPECTED_KIT?: Kits }).EXPECTED_KIT;
-  const kit = table?.[destination];
+  const kit = campaignKits()[destination];
   if (kit) return kit;
-  // Neither table: the bare traveller (a lantern and nothing else), so the stage still opens.
+  // No entry: the bare traveller (a lantern and nothing else), so the stage still opens.
   return { maxFlame: 100, staffLevel: 0, loadout: [], berries: 0, tonics: 0 };
 }
 
