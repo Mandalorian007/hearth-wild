@@ -171,7 +171,8 @@ async function startStoryByTouch(page: Page): Promise<void> {
   await expect(story).toBeVisible();
   for (let i = 0; i < 12 && (await story.count()) > 0; i++) {
     const turn = action(page, 'turn-page');
-    const last = (await turn.textContent()) === 'Close the chapter';
+    // The last page's button closes the chapter (the story lane may call it "Begin").
+    const last = ['Close the chapter', 'Begin'].includes((await turn.textContent())?.trim() ?? '');
     await turn.tap();
     if (last) break;
   }
@@ -706,10 +707,12 @@ test.describe('touch', () => {
     expect(fast).toBeGreaterThan(slow * 1.6);
     // Dragged far past the rim, the stick comes along: the thumb stays one radius from centre.
     await fingers.move(0, 370, 150);
-    await expect.poll(async () => Math.round((await at()).x)).toBe(370 - 56);
+    const radius = Math.round(((await stick.boundingBox())?.width ?? 0) / 2);
+    expect(radius).toBeGreaterThanOrEqual(56);
+    await expect.poll(async () => Math.round((await at()).x)).toBe(370 - radius);
     await shot(page, 'touch-arpg/844-road-free-stick');
     // So turning back is a short pull, not a long one.
-    await fingers.move(0, 370 - 56 - 50, 150);
+    await fingers.move(0, 370 - radius - 50, 150);
     await expect(root).toHaveAttribute('data-face', 'left');
     await fingers.lift(0);
     await expect(stick).toHaveAttribute('data-rest', '');
@@ -725,7 +728,7 @@ test.describe('touch', () => {
     await fingers.lift(0);
   });
 
-  test('the fixed stick: pinned in the corner, and only there', async ({ page }) => {
+  test("the fixed stick: pinned in the picture's corner, and only there", async ({ page }) => {
     await boot(page, ROAD);
     const root = expedition(page);
     const fact = async (name: string): Promise<number> => Number(await data(root, name));
@@ -739,9 +742,13 @@ test.describe('touch', () => {
     if (!box) throw new Error('no stick');
     const cx = box.x + box.width / 2;
     const cy = box.y + box.height / 2;
-    expect(cx).toBeLessThan(140);
+    // In the lower left of the picture itself: clear of the dark bar beside it.
+    const frame = await page.locator('canvas').boundingBox();
+    if (!frame) throw new Error('no canvas');
+    expect(box.x).toBeGreaterThanOrEqual(frame.x + 8);
+    expect(cx).toBeLessThan(frame.x + 200);
     expect(cy).toBeGreaterThan(PHONE.height - 140);
-    expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
     await shot(page, 'touch-arpg/844-road-fixed-stick');
 
     const fingers = await Fingers.on(page);
@@ -833,15 +840,25 @@ test.describe('touch', () => {
     expect(await fact('tx')).toBe(rest);
     await expect(mark).toBeHidden();
 
-    // A tap on something to gather walks to it and gathers it.
+    // A tap on something to gather walks to it; a tap gathers nothing (D-033). Once there,
+    // Use offers, and the same hold as with the stick gathers it.
     const nodes = await fact('nodes');
     expect(nodes).toBeGreaterThan(0);
+    const use = hand(page, 'interact');
     for (let i = 0; i < 12 && (await fact('nodes')) === nodes; i++) {
-      const p = await onGlass(page, await fact('nodex'), await fact('nodey'));
-      const x = Math.max(90, Math.min(PHONE.width - 240, p.x));
-      const y = Math.max(60, Math.min(PHONE.height - 40, p.y));
-      await tapGlass(page, fingers, x, y);
-      await page.waitForTimeout(1500);
+      if ((await use.getAttribute('data-live')) === null) {
+        const p = await onGlass(page, await fact('nodex'), await fact('nodey'));
+        const x = Math.max(90, Math.min(PHONE.width - 240, p.x));
+        const y = Math.max(60, Math.min(PHONE.height - 40, p.y));
+        await tapGlass(page, fingers, x, y);
+        await page.waitForTimeout(1500);
+        continue;
+      }
+      // There, and nothing is gathered until the player holds.
+      expect(await fact('nodes')).toBe(nodes);
+      await fingers.pressOn(9, use);
+      await expect.poll(() => fact('nodes'), { timeout: 6000 }).toBeLessThan(nodes);
+      await fingers.lift(9);
     }
     expect(await fact('nodes')).toBeLessThan(nodes);
   });
@@ -1036,22 +1053,25 @@ test.describe('touch', () => {
     await expect(root.locator('.hw-hearth-prompt')).toContainText('a tap on the ground');
     await shot(page, 'touch-arpg/844-hearth-tap');
     const fingers = await Fingers.on(page);
-    // Tap the gold marker (the hearthstone) until the traveller stands at it; the tap that
-    // arrives holds Use for the player, and the stone lights.
-    for (let i = 0; i < 6 && (await data(root, 'lit')) !== '1'; i++) {
+    // Tap the gold marker (the hearthstone) until the traveller stands at it and Use offers.
+    const use = hand(page, 'interact');
+    for (let i = 0; i < 6 && (await use.getAttribute('data-live')) === null; i++) {
       const goal = await point(root, 'goal');
       if (!goal) break;
       const p = await onGlass(page, goal[0], goal[1]);
       const x = Math.max(90, Math.min(PHONE.width - 240, p.x));
       const y = Math.max(70, Math.min(PHONE.height - 50, p.y));
       await tapGlass(page, fingers, x, y);
-      // Leave it be: a new touch would take the walk (and the hold) back.
-      await expect
-        .poll(() => data(root, 'lit'), { timeout: 6000 })
-        .toBe('1')
+      await expect(use)
+        .toHaveAttribute('data-live', '', { timeout: 6000 })
         .catch(() => {});
     }
+    // A tap does not light it: the player holds Use, as with the stick (D-033).
+    await page.waitForTimeout(800);
+    expect(await data(root, 'lit')).not.toBe('1');
+    await fingers.pressOn(9, use);
     await expect(root).toHaveAttribute('data-lit', '1', { timeout: 10_000 });
+    await fingers.lift(9);
   });
 
   test('left-handed: the buttons on the left, the thumb on the right', async ({ page }) => {
@@ -1141,7 +1161,7 @@ test.describe('touch', () => {
     await expect(overlay(page)).toHaveAttribute('data-hand', 'left');
     await expect(hand(page, 'strike')).toHaveCSS('opacity', '0.7');
     const stick = await page.locator('.hw-touch-stick').boundingBox();
-    expect(stick?.x).toBeGreaterThan(PHONE.width - 200);
+    expect((stick?.x ?? 0) + (stick?.width ?? 0) / 2).toBeGreaterThan(PHONE.width - 200);
   });
 
   test('a bigger phone (932×430): the same buttons, thumb-sized and clear of the page', async ({
@@ -1183,5 +1203,286 @@ test.describe('touch', () => {
     await expect(hands(page)).toBeHidden();
     await expect(page.locator('.hw-key[data-for="touch"]:visible')).toHaveCount(0);
     await context.close();
+  });
+});
+
+/** Rounded-rect shapes of the visible play buttons, in client px. */
+async function buttonShapes(
+  page: Page,
+): Promise<{ id: string; l: number; t: number; r: number; b: number; rad: number }[]> {
+  return page.locator('.hw-tb:visible').evaluateAll((els) =>
+    els
+      .filter((el) => getComputedStyle(el).visibility !== 'hidden')
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const raw = cs.borderTopLeftRadius;
+        const rad = raw.endsWith('%')
+          ? (Number.parseFloat(raw) / 100) * r.width
+          : Number.parseFloat(raw) || 0;
+        return {
+          id: (el as HTMLElement).dataset.touch ?? '',
+          l: r.left,
+          t: r.top,
+          r: r.right,
+          b: r.bottom,
+          rad: Math.min(rad, r.width / 2, r.height / 2),
+        };
+      }),
+  );
+}
+
+/** The narrowest gap between two rounded rects: their cores' distance less both radii. */
+function shapeGap(
+  a: { l: number; t: number; r: number; b: number; rad: number },
+  b: { l: number; t: number; r: number; b: number; rad: number },
+): number {
+  const dx = Math.max(0, b.l + b.rad - (a.r - a.rad), a.l + a.rad - (b.r - b.rad));
+  const dy = Math.max(0, b.t + b.rad - (a.b - a.rad), a.t + a.rad - (b.b - b.rad));
+  return Math.hypot(dx, dy) - a.rad - b.rad;
+}
+
+const MEADOW_ROAD = `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`;
+
+test.describe('touch, round 5', () => {
+  test.beforeAll(() => {
+    mkdirSync(join(SCREENS_DIR, 'touch-r5'), { recursive: true });
+  });
+
+  test('tap to walk: a finger on the thing, or on Use, never turns into a walk', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    const fingers = await Fingers.on(page);
+    const use = hand(page, 'interact');
+    // Tap the nearest thing to gather until the traveller stands at it and Use offers.
+    for (let i = 0; i < 12 && (await use.getAttribute('data-live')) === null; i++) {
+      const p = await onGlass(page, await fact('nodex'), await fact('nodey'));
+      await tapGlass(
+        page,
+        fingers,
+        Math.max(90, Math.min(PHONE.width - 240, p.x)),
+        Math.max(60, Math.min(PHONE.height - 40, p.y)),
+      );
+      await expect(use)
+        .toHaveAttribute('data-live', '', { timeout: 2500 })
+        .catch(() => {});
+    }
+    await expect(use).toHaveAttribute('data-live', '');
+    const useBox = await use.boundingBox();
+    if (!useBox) throw new Error('no Use button');
+    const nodes = await fact('nodes');
+    // A finger down by the traveller, on the thing at hand: that is a hold of Use.
+    // Let the walk end where it ends (Use offers a step before the place).
+    let last = '';
+    await expect
+      .poll(
+        async () => {
+          const now = `${await fact('tx')},${await fact('ty')}`;
+          const still = now === last;
+          last = now;
+          return still;
+        },
+        { intervals: [300] },
+      )
+      .toBe(true);
+    await expect(use).toHaveAttribute('data-live', '');
+    const at = await onGlass(page, await fact('tx'), await fact('ty'));
+    const x0 = await fact('tx');
+    const y0 = await fact('ty');
+    await fingers.press(0, at.x + 20, at.y - 10);
+    await expect(use).toHaveAttribute('data-down', '');
+    await shot(page, 'touch-r5/844-road-hold-at-hand');
+    await expect.poll(() => fact('nodes'), { timeout: 6000 }).toBeLessThan(nodes);
+    // Gathered. The finger stays down, slides away, and lifts: the traveller stays put.
+    await page.waitForTimeout(800);
+    await fingers.move(0, at.x + 160, at.y + 40);
+    await page.waitForTimeout(800);
+    expect([await fact('tx'), await fact('ty')]).toEqual([x0, y0]);
+    await fingers.lift(0);
+    await page.waitForTimeout(500);
+    expect([await fact('tx'), await fact('ty')]).toEqual([x0, y0]);
+    await expect(use).not.toHaveAttribute('data-down', '');
+
+    // A finger on Use's place once it has gone out: nothing, not a walk to the ground under it.
+    await expect(use).not.toHaveAttribute('data-live', '');
+    await fingers.press(1, useBox.x + useBox.width / 2, useBox.y + useBox.height / 2);
+    await page.waitForTimeout(700);
+    await fingers.lift(1);
+    await page.waitForTimeout(700);
+    expect([await fact('tx'), await fact('ty')]).toEqual([x0, y0]);
+    await expect(page.locator('.hw-touch-mark')).toBeHidden();
+  });
+
+  test('a change of place drops the held thumb until it lifts', async ({ page }) => {
+    test.setTimeout(60_000);
+    await boot(page, ROAD);
+    const root = expedition(page);
+    await expect(hands(page)).toBeVisible();
+    const fingers = await Fingers.on(page);
+    const x0 = Number(await data(root, 'tx'));
+    await fingers.press(0, 140, 280);
+    await fingers.move(0, 200, 280);
+    await expect.poll(async () => Number(await data(root, 'tx'))).toBeGreaterThan(x0 + 60);
+    // The road gives way to the hearth with the thumb still leaning right.
+    await page.evaluate(() => {
+      (window as unknown as { __hw: { flow: { toHearth(): void } } }).__hw.flow.toHearth();
+    });
+    const home = hearth(page);
+    await expect(home).toBeVisible();
+    await expect(hands(page)).toBeVisible();
+    await page.waitForTimeout(400);
+    const h0 = await data(home, 'hero');
+    await fingers.move(0, 210, 280);
+    await page.waitForTimeout(800);
+    expect(await data(home, 'hero')).toBe(h0);
+    await fingers.lift(0);
+    // A new touch walks again.
+    await fingers.press(0, 140, 280);
+    await fingers.move(0, 200, 280);
+    await expect.poll(() => data(home, 'hero')).not.toBe(h0);
+    await fingers.lift(0);
+  });
+
+  for (const view of [PHONE, { width: 667, height: 375 }, TABLET]) {
+    test(`${view.width}×${view.height}: buttons apart, no key names, stick in the picture, and the corners told`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(view);
+      await boot(page, MEADOW_ROAD);
+      await expect(expedition(page)).toBeVisible();
+      await expect(hands(page)).toBeVisible();
+      await expect(page.locator('.hw-touch-blessings .hw-tb:visible')).toHaveCount(1);
+      // No number or key on a blessing: its picture says what it is.
+      await expect(page.locator('.hw-touch-blessings .hw-tb b')).toHaveCount(0);
+      expect(await page.locator('.hw-touch-blessings').textContent()).not.toMatch(/\d/);
+      await expect(page.locator('.hw-touch kbd')).toHaveCount(0);
+      // At least 8 px of glass between any two buttons.
+      const shapes = await buttonShapes(page);
+      expect(shapes.length).toBeGreaterThan(3);
+      for (let i = 0; i < shapes.length; i++) {
+        for (let j = i + 1; j < shapes.length; j++) {
+          const a = shapes[i];
+          const b = shapes[j];
+          if (!a || !b) continue;
+          expect(shapeGap(a, b), `${a.id} to ${b.id}`).toBeGreaterThanOrEqual(8);
+        }
+      }
+      await expectThumbSized(page);
+      await expectHudClear(page, '.hw-objective, .hw-meter, .hwx-pack, .hwx-tr > *, .hwx-prompt');
+
+      // A fixed stick sits in the picture, clear of the bar beside it, and is a thumb wide.
+      await setTouch(page, { touchMove: 'fixed' });
+      const stick = page.locator('.hw-touch-stick');
+      await expect(stick).toBeVisible();
+      const s = await stick.boundingBox();
+      const frame = await page.locator('canvas').boundingBox();
+      if (!s || !frame) throw new Error('no stick or picture');
+      expect(s.x).toBeGreaterThanOrEqual(frame.x + 8);
+      expect(s.y + s.height).toBeLessThanOrEqual(frame.y + frame.height);
+      const strike = await hand(page, 'strike').boundingBox();
+      expect(s.width).toBeGreaterThanOrEqual((strike?.width ?? 0) * 1.3);
+      await shot(page, `touch-r5/${view.width}-road-fixed`);
+
+      // The corners the controls take are told to the scenes, and cover the controls.
+      const corners = await page.evaluate(() => {
+        const root = document.querySelector('.tc-overlay') as HTMLElement;
+        const v = (n: string) => Number.parseFloat(root.style.getPropertyValue(n)) || 0;
+        return {
+          lw: v('--hw-touch-left-w'),
+          lh: v('--hw-touch-left-h'),
+          rw: v('--hw-touch-right-w'),
+          rh: v('--hw-touch-right-h'),
+        };
+      });
+      const right = frame.x + frame.width;
+      const bottom = frame.y + frame.height;
+      expect(s.x + s.width).toBeLessThanOrEqual(frame.x + corners.lw + 1);
+      expect(s.y).toBeGreaterThanOrEqual(bottom - corners.lh - 1);
+      for (const b of await buttonShapes(page)) {
+        if (b.id === 'pause') continue;
+        expect(b.l, b.id).toBeGreaterThanOrEqual(right - corners.rw - 1);
+        expect(b.t, b.id).toBeGreaterThanOrEqual(bottom - corners.rh - 1);
+      }
+      // Left-handed, the corners swap.
+      await setTouch(page, { touchLeft: true });
+      await expect(overlay(page)).toHaveAttribute('data-hand', 'left');
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Number.parseFloat(
+              (document.querySelector('.tc-overlay') as HTMLElement).style.getPropertyValue(
+                '--hw-touch-right-w',
+              ),
+            ),
+          ),
+        )
+        .toBeCloseTo(corners.lw, 0);
+      const ls = await stick.boundingBox();
+      expect((ls?.x ?? 0) + (ls?.width ?? 0)).toBeLessThanOrEqual(right - 8);
+      await shot(page, `touch-r5/${view.width}-road-fixed-left`);
+      // A panel open: the hands hide and the corners are free.
+      await hand(page, 'pause').tap();
+      await expect(panel(page, 'hw-pause-panel')).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (document.querySelector('.tc-overlay') as HTMLElement).style.getPropertyValue(
+              '--hw-touch-left-w',
+            ),
+          ),
+        )
+        .toBe('0px');
+    });
+  }
+
+  test("a touch on an open panel is the panel's: it scrolls, and nothing walks", async ({
+    page,
+  }) => {
+    await boot(page, ROAD);
+    const root = expedition(page);
+    await expect(hands(page)).toBeVisible();
+    await hand(page, 'pause').tap();
+    const pause = panel(page, 'hw-pause-panel');
+    await expect(pause).toBeVisible();
+    await pause.getByRole('button', { name: 'Settings' }).tap();
+    const settings = panel(page, 'hw-settings-panel');
+    await expect(settings).toBeVisible();
+    const scroller = settings.locator('.tc-panel-body, .hw-panel-body').first();
+    const target = (await scroller.count()) > 0 ? scroller : settings;
+    const before = await target.evaluate((el) => {
+      let e: HTMLElement | null = el as HTMLElement;
+      while (e && e.scrollHeight <= e.clientHeight + 1) e = e.parentElement;
+      return e ? e.scrollTop : -1;
+    });
+    const box = await settings.boundingBox();
+    if (!box) throw new Error('no settings');
+    const x0 = await data(root, 'tx');
+    const fingers = await Fingers.on(page);
+    // A thumb drags up the page, from the lower left where the stick would be.
+    const sx = box.x + Math.min(120, box.width / 3);
+    await fingers.press(0, sx, box.y + box.height - 40);
+    for (let i = 1; i <= 8; i++) {
+      await fingers.move(0, sx, box.y + box.height - 40 - i * 25);
+      await frames(page);
+    }
+    await fingers.lift(0);
+    await page.waitForTimeout(300);
+    if (before >= 0) {
+      const after = await target.evaluate((el) => {
+        let e: HTMLElement | null = el as HTMLElement;
+        while (e && e.scrollHeight <= e.clientHeight + 1) e = e.parentElement;
+        return e ? e.scrollTop : -1;
+      });
+      expect(after).toBeGreaterThan(before);
+    }
+    await expect(hands(page)).toBeHidden();
+    expect(await data(root, 'tx')).toBe(x0);
+    await shot(page, 'touch-r5/844-settings-swipe');
   });
 });

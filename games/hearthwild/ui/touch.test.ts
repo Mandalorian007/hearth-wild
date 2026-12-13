@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS } from '../game/actions';
 import {
+  BUTTON_GAP,
   clusterLayout,
   FIXED_REACH,
   holdsButton,
   inMoveZone,
   inputMode,
+  onSpot,
   pausePlace,
   promptHolds,
   promptVerb,
@@ -13,6 +15,8 @@ import {
   type Spot,
   STICK_RADIUS,
   Stick,
+  stickRadius,
+  stickRest,
   stickVector,
   TAP_ARRIVE,
   TAP_NEAR,
@@ -183,6 +187,32 @@ describe('pausePlace', () => {
     );
     expect(at.right).toBe(12);
     expect(at.top).toBeGreaterThan(150);
+  });
+});
+
+describe('the fixed stick', () => {
+  it('is the phone size on a phone and grows with the buttons on a tablet', () => {
+    expect(stickRadius({ width: 667, height: 375 })).toBe(STICK_RADIUS);
+    expect(stickRadius({ width: 844, height: 390 })).toBe(57);
+    const tablet = stickRadius({ width: 1180, height: 820 });
+    expect(tablet / STICK_RADIUS).toBeCloseTo(touchUnit({ width: 1180, height: 820 }) / 54.6, 1);
+  });
+
+  it("rests inside the picture, clear of a dark side bar, on the walking thumb's side", () => {
+    // 844x390 with the 16:9 picture letterboxed: about 75 px of bar each side.
+    const frame = { left: 75, top: 0, right: 769, bottom: 390 };
+    const out = { x: 0, y: 0 };
+    const r = stickRadius({ width: 844, height: 390 });
+    stickRest(frame, false, r, out);
+    expect(out.x - r).toBeGreaterThanOrEqual(frame.left + 14);
+    expect(out.y + r).toBeLessThanOrEqual(frame.bottom - 14);
+    stickRest(frame, true, r, out);
+    expect(out.x + r).toBeLessThanOrEqual(frame.right - 14);
+    // On a tablet with no side bars it sits the same way in from the corner.
+    const big = stickRadius({ width: 1180, height: 820 });
+    stickRest({ left: 0, top: 79, right: 1180, bottom: 742 }, false, big, out);
+    expect(out.x).toBe(14 + big + 22);
+    expect(out.y).toBe(742 - 14 - big - 12);
   });
 });
 
@@ -479,17 +509,39 @@ describe('clusterLayout', () => {
     });
   });
 
-  it('leaves a gap between every two buttons', () => {
-    each((spots) => {
+  it("leaves at least 8 px between every two buttons, the blessings' corners included", () => {
+    expect(BUTTON_GAP).toBe(8);
+    // A blessing (slots 4 to 7) is a square with corners rounded by about 16 px: the edge of a
+    // square of half-width h - c, grown by c.
+    const CORNER = 16;
+    const core = (i: number, size: number): [number, number] =>
+      i >= 4 ? [size / 2 - CORNER, CORNER] : [0, size / 2];
+    each((spots, view) => {
       for (let i = 0; i < spots.length; i++) {
         for (let j = i + 1; j < spots.length; j++) {
           const a = spots[i]!;
           const b = spots[j]!;
-          const gap = Math.hypot(a.x - b.x, a.y - b.y) - a.size / 2 - b.size / 2;
-          expect(gap, `${i} and ${j}`).toBeGreaterThanOrEqual(4);
+          const [ha, ra] = core(i, a.size);
+          const [hb, rb] = core(j, b.size);
+          const dx = Math.max(0, Math.abs(a.x - b.x) - ha - hb);
+          const dy = Math.max(0, Math.abs(a.y - b.y) - ha - hb);
+          const gap = Math.hypot(dx, dy) - ra - rb;
+          expect(
+            gap,
+            `${TOUCH_BUTTONS[i]} and ${TOUCH_BUTTONS[j]} at ${view.width}x${view.height}`,
+          ).toBeGreaterThanOrEqual(BUTTON_GAP);
         }
       }
     });
+  });
+
+  it('knows a finger on a button, or just off its rim', () => {
+    const spot = { x: 100, y: 100, size: 60 };
+    expect(onSpot(100, 100, spot)).toBe(true);
+    expect(onSpot(129, 100, spot)).toBe(true);
+    expect(onSpot(135, 100, spot)).toBe(false);
+    expect(onSpot(135, 100, spot, 10)).toBe(true);
+    expect(onSpot(145, 100, spot, 10)).toBe(false);
   });
 
   it('puts the big button in the bottom right corner, or the bottom left left-handed', () => {
