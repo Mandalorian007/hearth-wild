@@ -35,6 +35,7 @@ import {
   stepCombat,
   wardenGuard,
 } from '../../rules/combat';
+import { wayToward } from '../../rules/combat/nav';
 import { type BlessingId, KEEPER_OF_BLESSING, type ResourceId } from '../../rules/types';
 import { drawnTall, StageDraw, spriteOf, type View } from './draw';
 import { FX, FxPool } from './fx';
@@ -99,6 +100,10 @@ const RING_WAIT = 1.7;
 const RING_FLY = 0.9;
 /** The gold arrow stands by the traveller when the marker is on the page but this far off. */
 const ARROW_FAR = 300;
+/** How far the arrow keeps from a touch control, frame px (its own half-size and a little). */
+const ARROW_CLEAR = 64;
+const ARROW_AT = { x: 0, y: 0 };
+const WAY = { x: 0, y: 0 };
 const VIEW_W = 1920;
 const VIEW_H = 1080;
 /** Room the camera keeps above the stage, so a fight at its top edge is clear of the HUD. */
@@ -178,6 +183,8 @@ class ExpeditionScene implements GameScene {
   private pRingTaken = '';
   private pShut = '';
   private pWait = '';
+  private pLight = '';
+  private pGate = '';
   private pNextMeadow = '';
   private pNextOn = '';
   private pStrike = '';
@@ -891,6 +898,45 @@ class ExpeditionScene implements GameScene {
       case 'encounterStart':
         ctx.sfx('telegraph', { gain: e.hunted ? 0.8 : 0.4, rate: 0.5 });
         break;
+      // The shape of the road. Warm things sound warm; wind and water are only air and wash.
+      case 'stoneLit':
+        fx.add(FX.warm, e.x, e.y - 60, 0.7, 120);
+        fx.add(FX.motes, e.x, e.y - 60, 0.6, 5);
+        ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.9 });
+        break;
+      case 'gateOpening':
+        ctx.sfx('buildKnock', { pan: this.pan(e.x), rate: 0.8, gain: 0.7 });
+        break;
+      case 'gateOpened':
+        fx.add(FX.warm, e.x, e.y, 0.6, 140);
+        ctx.sfx('buildDone', { pan: this.pan(e.x), gain: 0.7 });
+        break;
+      case 'pulseWarn': {
+        // Heard only where it can be seen: a breath in before the gust, a draw before the swell.
+        const p = s.stage.pulses?.[e.pulse];
+        if (!p || Math.hypot(p.shape.x - t.x, p.shape.y - t.y) > 1100) break;
+        if (e.kind === 'wind')
+          ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.5, gain: 0.35 });
+        else if (e.kind === 'wave')
+          ctx.sfx('gather', { pan: this.pan(p.shape.x), rate: 0.6, gain: 0.5 });
+        break;
+      }
+      case 'pulseLand': {
+        const p = s.stage.pulses?.[e.pulse];
+        if (!p || (!e.hit && Math.hypot(p.shape.x - t.x, p.shape.y - t.y) > 1100)) break;
+        if (e.kind === 'wind') {
+          ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.38, gain: e.hit ? 0.9 : 0.5 });
+          if (e.hit) this.teachOnce('expedition.lesson.wind');
+        } else if (e.kind === 'wave') {
+          ctx.sfx('tideWall', { pan: this.pan(p.shape.x), rate: 0.8, gain: e.hit ? 0.7 : 0.4 });
+          if (e.hit) this.teachOnce('expedition.lesson.wave');
+        }
+        break;
+      }
+      case 'chilled':
+        ctx.sfx('flameLow', { rate: 0.8, gain: 0.7 });
+        this.teachOnce('expedition.lesson.murk');
+        break;
       case 'waveStart':
         if (e.wave > 0) ctx.sfx('telegraph', { gain: 0.4, rate: 0.6 });
         break;
@@ -1428,22 +1474,25 @@ class ExpeditionScene implements GameScene {
           (VIEW_H / 2 - 250) / Math.max(0.001, Math.abs(Math.sin(a))),
         );
         const px = cx + Math.cos(a) * k;
-        const py = this.overThumb(px, cy + Math.sin(a) * k);
-        const ax = this.besideThumb(px, py);
+        const py = cy + Math.sin(a) * k;
+        this.clearOfThumbs(px, py);
+        const ax = ARROW_AT.x;
+        const ay = ARROW_AT.y;
         // Moved off the edge, it still points at the marker from where it now stands.
-        hud.point(true, ax, py, ax === px ? a : Math.atan2(sy - py, sx - ax));
+        hud.point(true, ax, ay, ax === px && ay === py ? a : Math.atan2(sy - ay, sx - ax));
         arrow = true;
       } else if (s.objective.id === 'followPath' || s.objective.id === 'wayOpen') {
         // On the page but a walk away: the arrow stands by the traveller and points the way.
-        const dx = mark.x - t.x;
-        const dy = mark.y - t.y;
-        const d = Math.hypot(dx, dy);
-        if (d > ARROW_FAR) {
-          const a = Math.atan2(dy, dx);
+        if (Math.hypot(mark.x - t.x, mark.y - t.y) > ARROW_FAR) {
+          // Round a wall, not through it: the arrow points down the way the feet can take.
+          wayToward(s, t.x, t.y, mark.x, mark.y, WAY);
+          const dx = WAY.x - t.x;
+          const dy = WAY.y - t.y;
+          const d = Math.max(1, Math.hypot(dx, dy));
           const px = t.x - this.camX + (dx / d) * 130;
-          const py = this.overThumb(px, t.y - this.camY - 50 + (dy / d) * 130);
-          const ax = this.besideThumb(px, py);
-          hud.point(true, ax, py, ax === px ? a : Math.atan2(sy - py, sx - ax));
+          const py = t.y - this.camY - 50 + (dy / d) * 130;
+          this.clearOfThumbs(px, py);
+          hud.point(true, ARROW_AT.x, ARROW_AT.y, Math.atan2(dy, dx));
           arrow = true;
         }
       }
@@ -1510,6 +1559,8 @@ class ExpeditionScene implements GameScene {
       this.pRingTaken = line('expedition.ring.taken');
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
       this.pWait = line('expedition.exit.gather');
+      this.pLight = line('expedition.prompt.light', { key: '{key}' });
+      this.pGate = line('expedition.exit.lamps');
       this.pNextMeadow = line('expedition.next.meadow');
       this.pNextOn = line('expedition.next.on');
       this.pStrike = line(
@@ -1567,6 +1618,28 @@ class ExpeditionScene implements GameScene {
       hud.prompt('gather', 'interact', this.pGather[n.resource] ?? '', 'lantern');
       return;
     }
+    // A lamp to light, at hand: the same hold.
+    const lamps = s.stage.stones;
+    if (lamps && (s.status === 'active' || s.status === 'cleared')) {
+      for (let i = 0; i < lamps.length; i++) {
+        const st = lamps[i]!;
+        if (s.stones[i]?.lit || Math.hypot(st.x - t.x, st.y - t.y) > GATHER.reach) continue;
+        hud.prompt('light', 'interact', this.pLight, 'lantern');
+        return;
+      }
+      // A shut hedge, stood at: what opens it.
+      const gates = s.stage.gates;
+      if (gates) {
+        for (let i = 0; i < gates.length; i++) {
+          const g = gates[i]!.wall;
+          if ((s.gates[i]?.open ?? 1) > 0) continue;
+          if (t.x < g.x - 70 || t.x > g.x + g.w + 70 || t.y < g.y - 70 || t.y > g.y + g.h + 70)
+            continue;
+          hud.prompt('gateShut', null, this.pGate);
+          return;
+        }
+      }
+    }
     if (dExit < 200) {
       if (s.status === 'active') {
         hud.prompt('exitShut', null, this.pShut);
@@ -1588,42 +1661,46 @@ class ExpeditionScene implements GameScene {
     } else hud.prompt(null);
   }
 
-  /** A frame point lies under the touch controls (a bottom corner, or pause) within `margin`. */
+  /** A frame point lies under the touch controls (a bottom corner, or any one box) within `margin`. */
   private underThumb(x: number, y: number, margin: number): boolean {
     const k = this.hud.keep;
     if (k.lw > 0 && x < k.lw + margin && y > VIEW_H - k.lh - margin) return true;
     if (k.rw > 0 && x > VIEW_W - k.rw - margin && y > VIEW_H - k.rh - margin) return true;
-    return (
-      k.pr > 0 && x > k.pl - margin && x < k.pr + margin && y > k.pt - margin && y < k.pb + margin
-    );
-  }
-
-  /**
-   * The arrow's height at `x`, moved clear of the touch controls when it would sit on them:
-   * lifted above a bottom corner, and dropped below the pause button.
-   */
-  private overThumb(x: number, y: number): number {
-    const k = this.hud.keep;
-    let at = y;
-    if (k.pr > 0 && x > k.pl - 60 && x < k.pr + 60 && at > k.pt - 60 && at < k.pb + 60) {
-      at = k.pb + 60;
+    const b = k.boxes;
+    for (let i = 0; i < 16; i += 4) {
+      if (
+        b[i + 2]! > b[i]! &&
+        x > b[i]! - margin &&
+        x < b[i + 2]! + margin &&
+        y > b[i + 1]! - margin &&
+        y < b[i + 3]! + margin
+      )
+        return true;
     }
-    if (k.lw > 0 && x < k.lw + 50) return Math.min(at, VIEW_H - k.lh - 50);
-    if (k.rw > 0 && x > VIEW_W - k.rw - 50) return Math.min(at, VIEW_H - k.rh - 50);
-    return at;
+    return false;
   }
 
   /**
-   * The arrow's place across the page at height `y`: where it was, unless the controls still
-   * cover it there (a small phone with blessings: pause sits right on top of the corner, so no
-   * height on that edge is free). Then it stands just inside them.
+   * The arrow's place, moved clear of every touch control (the buttons, Use in its own place,
+   * the stick, pause) when it would sit on one: it steps toward the middle of the page, where
+   * nothing is, until it is free. Writes `ARROW_AT`.
    */
-  private besideThumb(x: number, y: number): number {
-    if (!this.underThumb(x, y, 30)) return x;
-    const k = this.hud.keep;
-    if (x < VIEW_W / 2) return k.lw + 70;
-    const edge = VIEW_W - k.rw;
-    return (k.pr > 0 ? Math.min(edge, k.pl) : edge) - 70;
+  private clearOfThumbs(x: number, y: number): void {
+    const cx = VIEW_W / 2;
+    const cy = VIEW_H / 2 - 30;
+    const d = Math.hypot(cx - x, cy - y);
+    let ax = x;
+    let ay = y;
+    if (d > 1) {
+      const ux = (cx - x) / d;
+      const uy = (cy - y) / d;
+      for (let at = 0; at < d && this.underThumb(ax, ay, ARROW_CLEAR); at += 24) {
+        ax = x + ux * (at + 24);
+        ay = y + uy * (at + 24);
+      }
+    }
+    ARROW_AT.x = ax;
+    ARROW_AT.y = ay;
   }
 
   private get hasWarden(): boolean {
