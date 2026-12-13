@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against the tree on 2026-12-12. The contracts below (C1 to C9) are the agreements between
+Checked against the tree on 2026-12-13 (`main` at `8826ef4`: round 5 merged, D-001 to D-044). The contracts below (C1 to C9) are the agreements between
 workstreams; the exact signatures are in the code and in each workstream log.
 
 ## Folders
@@ -12,7 +12,8 @@ games/hearthwild/
     rng.ts           seeded RNG
     hearth/          the hearth sim: keepers, jobs, needs, buildings, days, away, report (C2)
     combat/          the blight sim: traveller, Hollows, Wardens, blessings, the bot (C3)
-    befriend.ts      the trust-ring minigame (C3)
+    befriend.ts      the meadow: read the creature, offer on the curious look (C3, D-036, D-040)
+    gather-hold.ts   the one gather hold, shared by the hearth and the road (D-033)
     progress.ts      story position: regions freed, checkpoints, keepers, ending (C4)
     kit.ts           kitFromHearth: what the hearth hands to the road (D-012)
     campaign.ts      the whole book played headless: bot loot → hearth → next kit (D-012)
@@ -20,22 +21,32 @@ games/hearthwild/
     keepers.ts buildings.ts gear.ts hearth.ts            the hearth's numbers
     blessings.ts enemies.ts regions.ts wardens.ts        the road's numbers
     befriend.ts                                          each keeper's rhythm in the meadow
+    gather.ts                                            the gather hold's times (D-033)
     lines/           all player-facing text (C7): index.ts (the registry), hearth.ts,
-                     combat.ts, story.ts, tutorial.ts, ui.ts, journey.ts, hearth-scene.ts,
-                     expedition-scene.ts
+                     combat.ts, befriend.ts, story.ts, tutorial.ts, ui.ts, journey.ts,
+                     hearth-scene.ts, expedition-scene.ts
   art/               procedural painters (painters/), atlas baking, the Stage renderer, light (C5)
   audio/             synthesised sounds and music: synth, bank, moods, music, mixdown (C8)
   game/              ctx.ts, actions.ts (input bindings), save.ts, settings.ts,
                      flow.ts (C9: every scene change and save write), run.ts (the run bank and
-                     homecoming), kit.ts, scene-css.ts (C6)
-  ui/                parchment theme, fonts, kit (chips, notes, glyphs), panels (pause,
-                     settings, how to play), lines.ts (the shell's own copy), touch.ts
+                     homecoming), kit.ts, scene-css.ts, pause-audio.ts (game sounds hold
+                     under the pause menu; music and UI sounds go on) (C6)
+  ui/                parchment theme, fonts, kit (chips, notes, glyphs, openPanel), panels
+                     (pause, settings, how to play), toast-place.ts (toasts sit below the
+                     chips), lines.ts (the shell's own copy), touch.ts (and its own copy)
   scenes/            title, story, hearth, map, expedition, befriend, homecoming, ending;
+                     hold-ring.ts (the gold hold ring both play scenes draw);
                      dev/ (the UI kit page) and _dev/ (gallery, audio bench): dev routes only
-scripts/check-boundaries.mjs   the import boundary check
+scripts/             check-boundaries.mjs (layering), check-public.mjs (no personal data or
+                     secrets), check-dist.mjs (no dev code in dist/)
 tests/e2e/           Playwright specs, fixtures and shared steps (see testing.md)
 ```
 Unit tests sit beside the code as `*.test.ts`.
+
+In flight and not on `main` (round 6): a `scenes/combat-kit/` folder, if hearth-r6 needs scene
+code shared by the hearth and the road for the fighting kit at home, and
+`tests/e2e/perf.spec.ts` and `gamepad.spec.ts`. This page describes `main`; update it when
+those merge.
 
 ## Layering rules
 1. `rules/` imports nothing from the engine, DOM, `art/`, `scenes/`, `ui/`, `game/`, `audio/`. It may import `content/` **data** and line-id types.
@@ -59,10 +70,12 @@ Ids for elements, keepers, blessings, regions, resources, buildings, jobs; `Tier
 
 ### C3 — combat sim (`rules/combat/index.ts`) and befriending (`rules/befriend.ts`)
 - `createCombat(stageDef, kit: ExpeditionKit, seed, options?)` → `CombatState`; `stepCombat(state, input: CombatInput, dt)` → events (hit, whiff, shielded, broken, telegraph start/land, blessing cast, light returned, hurt, stage cleared, fell, warden phase, line to say).
-- `CombatInput`: move vector, aim vector or null (it only leans the strike's choice of target, D-016), strike, sidestep, blessing slot pressed (0–3 or -1), eat, interact.
+- `CombatInput`: move vector, aim vector or null (it only leans the strike's choice of target, D-016), strike (held keeps swinging), sidestep, blessing slot pressed (0–3 or -1), eat, interact (held: the gather hold).
+- Frost is decided by one rule, `isHarm` (D-043): scenes ask it and never choose the colour themselves. A dimmed blessing casts one tier lower, never below I.
 - State exposes everything a scene must draw truthfully: actors (kind, x, y, facing, hp, state, timers), telegraphs (shape, progress), projectiles, the traveller (flame, max, cooldowns, shield, pack, current target), arena bounds/obstacles, objective.
 - `content/regions.ts`: three stage definitions per region and two for the Ringworks, plus `REGION_NODES` and `REGION_LIGHT`; `content/enemies.ts`, `content/wardens.ts`, `content/blessings.ts` (which also holds `TRAVELLER`).
-- `createBefriend(keeper, seed)`, `stepBefriend(state, holding: boolean, dt)` → events; state exposes trust 0..1, calm/startled, creature distance, done. Rhythms in `content/befriend.ts`.
+- `createBefriend(…)`, `stepBefriend(state, input: BefriendInput, dt)` → events; `viewBefriend(state, out)` is the one view of the creature's look that drives pose, bubble, chip, ring and the offer window in the same step (D-040). State exposes trust, mood (`curious | wary | startled | glad`), distance, done. Rhythms in `content/befriend.ts`. `runBefriend` with a `BefriendPolicy` plays it headless for tests.
+- `rules/gather-hold.ts`: `newGatherHold`, `stepGatherHold(h, held, node, dt)`, `dropGatherHold`: the same hold at home and on the road (D-033), timed by `content/gather.ts`.
 - A headless bot (`rules/combat/bot.ts`) used by unit tests, by `rules/campaign.ts`, and by the expedition scene's dev-only `?bot=1` (which the whole-story e2e uses).
 
 ### C4 — progress (`rules/progress.ts`)
@@ -76,10 +89,12 @@ Ids for elements, keepers, blessings, regions, resources, buildings, jobs; `Tier
 ### C6 — game shell (`game/`, `ui/`, `main.ts`)
 - `GameCtx` = engine ctx + `{ flow, settings, panels, art | null, sound | null, sfx(), music() }`. `art` and `sound` are null when WebGPU or audio is not there; scenes must cope.
 - Save (`game/save.ts`), version 1, game id `hearthwild`, slot `main`, through the engine save store (`localStorage`): `{ progress: ProgressState, hearth: HearthState | null, run, settings }`. `run` is what the traveller carries and has banked on the road (D-026). `repairSave` fills or mends anything an older or damaged save lacks, and the player is told when it had to.
-- Settings: volumes, `textScale` (100, 115, 130, 150), `reducedMotion` (null follows the system), `screenShake`. Reset story keeps settings.
+- Settings: volumes, `textScale` (100, 115, 130, 150), `reducedMotion` (null follows the system), `screenShake`, `effects` (`full` or `light`, D-039), and the touch settings (`touchMove`: `float | fixed | tap`, `touchLeft`, `touchOpacity`, `touchHaptics`; D-034). Reset story keeps settings.
 - Scenes are made through a `SCENES` factory table in `main.ts`, keyed by `SCENE_NAMES`.
 - `game/actions.ts`: 21 action names and their default key and pad bindings. Pause is handled once, in the game's update hook, and the press that closed a panel is swallowed until it is released.
-- UI kit (`ui/`): parchment theme CSS, `chip`, `note`, `panel`, `keyGlyph`, `objectiveChip`, `promptChip`, toasts, pause/settings/how-to-play panels.
+- UI kit (`ui/`): parchment theme CSS, `chip`, `note`, `button`, `keyGlyph`, `objectiveChip`, `promptChip`, `lanternMeter`, `toast`, `openPanel`, `confirmPanel`, `mountScreen`, and the pause, settings and how-to-play panels.
+- Every panel goes through `openPanel` and has one shape (D-044): title, one scrolling body, the last button row pinned, a "More below" cue; nothing pressable under 44 px under touch or a coarse pointer; a panel with exactly two buttons is a question and Left and Right move between them. Escape closes one layer (D-039).
+- The hearth autosaves 10 s after a change, otherwise every 60 s (D-039).
 
 ### C7 — copy (`content/lines/`)
 `line(id, params?)` → string. One module per owner, picked up by file glob; an unknown id returns the id itself so a missing line shows on screen and in tests. Tests assert every id used by rules and content has copy.
@@ -109,7 +124,8 @@ The flow owns every scene change and every save write (D-026). Scenes call it; t
 One set of actions (`game/actions.ts`), three sources, all through the engine's input:
 
 - **Keys and mouse**, **gamepad**: bindings in `game/actions.ts`. Pad buttons are named by the standard layout. `build` and `eat` share pad Y (plans at the hearth, eating on the road; D-015).
-- **Touch** (`ui/touch.ts`, installed by `installTouch(ctx)` in `main.ts`): a floating stick on the left half and buttons on the right (Use, Strike, Step, Eat, one per carried blessing, Plans and Ledger at the hearth) plus pause, drawn as DOM over the canvas and fed in as an engine action source, so no scene knows about touch. There is no aim stick (D-018). The controls show only at the hearth, on the road and in the meadow while no panel is open; portrait shows "Turn your device".
+- **Touch** (`ui/touch.ts`, installed by `installTouch(ctx)` in `main.ts`): movement on one side and buttons on the other (Use, Strike, Step, Eat, one per carried blessing, Plans and Ledger at the hearth) plus pause, drawn as DOM over the canvas and fed in as an engine action source, so no scene reads touches. Three ways to walk (D-034): a free stick, a fixed stick, or tap to walk; left-handed swaps the sides. There is no aim stick (D-018). The controls show only at the hearth, on the road and in the meadow while no panel is open; portrait shows "Turn your device".
+- **The touch contract with scenes** (D-041): the touch layer owns the bottom corners and publishes them (`touchKeepOut(root)`, `touchCovers(root, x, y, margin)`, CSS variables `--hw-touch-left-w/-h` and `--hw-touch-right-w/-h`); scenes keep signs, exits, arrows and prompts out of them. Scenes publish what the touch layer needs as `data-` attributes (the hearth's `data-reach="x,y"` for the thing in reach, D-042; `data-placing` while a plan is in hand; the road's `data-dimmed` on a blessing slot). A scene change drops held movement and presses until the finger lifts. The touch layer takes no touch that starts on an open panel.
 - The page root carries `data-input="touch|pad|keys"` for the device last used; glyphs and the How to play table follow it.
 
 ## Scene map
@@ -123,7 +139,8 @@ Read in `main.ts` only when `import.meta.env.DEV`:
 - `?scene=title | story (&chapter=) | hearth (&woke) | map | expedition (&dest= &stage=) | befriend (&region=) | homecoming (&region=) | ending`
 - workbenches: `?scene=ui`, `?scene=gallery`, `?scene=audio`
 - on the expedition route: `&bot=1` (the rules bot plays), `&seed=`, `&kit=save`
+- on the befriend route: `&bot=1`, `&seed=`, `&berries=`, `&kit=save`
 - `?nogpu` shows the no-WebGPU message
-- handles: `window.__hw` (the ctx) and `window.__hwHearth`, DEV only. `window.__hwOverflows()` exists in every build: it lists elements that spill off the frame, and the e2e fixture fails a test when it is not empty.
+- handles: `window.__hw` (the ctx), `window.__hwHearth` and, on the audio bench, `window.__hwAudio`, DEV only. `window.__hwOverflows()` exists in every build: it lists elements that spill off the frame, and the e2e fixture fails a test when it is not empty.
 
 `tests/e2e/boot.spec.ts`, `befriend.spec.ts` and `expedition.spec.ts` each prove the routes, the bot and the handles do nothing in a production build.

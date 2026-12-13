@@ -5,8 +5,9 @@ This page is the same thing in one place.
 
 ## The one rule
 
-**Your lantern is your life.** Blight dims it; the hearth and a good supper fill it again. If it
-goes out you wake at home, and what you had cleared stays cleared.
+**Your lantern is your life.** Blight dims it. A berry from your pack fills some of it again, and
+every trip from the hearth starts with it full. If it goes out you wake at home, and the stages
+you finished stay cleared.
 
 Warm light is home, cold light is harm. Anything gold is yours, safe, or something you can use.
 Anything the pale frost colour will hurt you.
@@ -24,11 +25,16 @@ Anything the pale frost colour will hurt you.
 | Plans, at the hearth | B | Y | **Plans** |
 | Keeper ledger | Tab | Select | **Ledger** |
 | Pause | Esc | Start | The pause button, top right |
-| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want |
+| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want. Tap outside a page to close it. |
 
 A strike finds its own target: the lantern turns to the nearest Hollow in reach, steps in and
 swings, on every device. The mouse or the stick only leans the choice when two are close. With a
-plan in hand, Enter, E or A sets it down and B or Backspace puts it away.
+plan in hand, Enter, E, a click or A sets it down where its outline stands, and B or Backspace
+puts it away.
+
+Every page has the same shape: its name on top, a body that scrolls, and its buttons held at the
+bottom. Esc (or B on a gamepad) closes one page at a time. When a page asks a question with two
+answers, Left and Right move between them.
 
 The game shows the buttons of whatever you used last: keys, a gamepad or touch. You can change
 at any time.
@@ -46,7 +52,8 @@ Hold the device sideways. There are three ways to walk; pick one in Settings, un
   as you would with the stick; the store and the road sign open as soon as you arrive. On the road, tap
   by a Hollow and the hero steps into reach and strikes. A bush or a rock in the way is walked
   round. When there is no way, the ring turns dashed and says "No way there": tap somewhere
-  else. Tap to walk works at the hearth and on the road; in a meadow the free stick takes over.
+  else. Tap to walk works at the hearth, on the road and in a meadow; in a meadow a tap only
+  walks, and the offer is always the button.
 
 The buttons are under your other thumb. **Strike** is the big one: hold it to keep swinging. You can also tap a Hollow
 to strike it.
@@ -69,6 +76,10 @@ Touch the keyboard or a gamepad and the buttons step aside; touch the screen and
   It also says whether a keeper will finish the job without you. Hold **Use** to help and it
   goes faster.
 - Open your **plans** (B, Y on a gamepad, or the Plans button), pick one, and set it down where the ground shows gold.
+  A place outside the warm light warns you in frost and asks twice: goods left waiting there can
+  be snuffed at night.
+- At night a Hollow may come to the edge of the light. It cannot hurt you at home. **Strike** it
+  as you would on the road (hold to keep swinging) and the hearth takes light back.
 - Each keeper you bring home takes up a kind of work. The **keeper ledger** (Tab) lists who is
   home, what they do, and what each one still needs.
 - The **hearthstone** is where you choose which blessings to carry. You can only choose there.
@@ -92,8 +103,12 @@ road the keepers go on working, and you read what happened when you come home.
 - Gather as you do at home: stand by the thing and hold **Use** until the gold bar fills.
 - **Sidestep** out of the way when a Hollow winds up. The cold mark on the ground shows where the
   blow will land.
-- **Blessings** (1 to 4) are lent by the keepers you have brought home. A keeper with no nest at
-  the hearth sleeps badly, and its blessing dims until it has one.
+- **Blessings** (1 to 4) are lent by the keepers you have brought home. A keeper that went
+  hungry or slept badly (one with no nest sleeps badly) lends a dimmed blessing: it still casts,
+  one step weaker, until the keeper is cared for. A blessing that is still cooling says it is not ready.
+- A **Warden** has one strip at the top of the screen: its name, its rounds, and its guard. Break
+  the guard to end a round. Frost arrows on the ground show where it will dash: step aside.
+- Brambles and puddles are brown, not frost: they slow you and do not hurt.
 - **Eat** (Q) from your pack to bring the lantern back up.
 - From the pause menu you can **walk home to the hearth** at any time. You keep what you carry
   and the stages you cleared stay cleared, but it is not free: two days pass at the hearth, and
@@ -107,8 +122,10 @@ When a Warden's ring is broken, the keeper it held is left in a meadow, frighten
 It looks away, then turns curious; the bubble over its head and the chip by the trust bar say
 which. Walk up while it is curious and stand still while it looks away, or your steps startle
 it. When it is curious and you are inside its ring, tap **Use** to offer a berry from your
-pack. A berry offered while it looks away is wasted. With no berries you offer an open hand,
-which works more slowly. You cannot fail: a patient traveller always makes a friend.
+pack. A well-timed berry is worth about three open hands. A berry offered while it looks away
+is wasted (the first time in your first meadow it is free, and the game says why). With no
+berries you offer an open hand, which works more slowly. You cannot fail: a patient traveller
+always makes a friend.
 
 ## The last page
 
@@ -125,8 +142,8 @@ can turn back and answer later.
 - **Reduce motion** stills the page turns, the glows and the drifting marks.
 - **Screen shake** can be turned off.
 - **Effects:** Full, or Light for a slower device (less drifting air on the road).
-- **Touch** (only on a device with a touch screen): how you walk, how solid the buttons look,
-  left-handed buttons, and the buzz.
+- **Touch** (only on a device with a touch screen; first on the page while you are using touch):
+  how you walk, how solid the buttons look, left-handed buttons, and the buzz.
 - **Reset story** erases the story on this device and keeps your settings. It asks first.
 
 Your story is saved in this browser only. Clearing the browser's site data erases it.
