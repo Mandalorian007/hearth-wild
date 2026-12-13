@@ -10,7 +10,6 @@
  */
 import type { Camera, Frame } from '@thunderclap-engine/engine/render';
 import { AMBIENT, effects, type SpriteOpts, type Stage } from '../../art';
-import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { HOLLOW_DEFS } from '../../content/enemies';
 import { GEAR_DEFS } from '../../content/gear';
@@ -28,6 +27,7 @@ import {
 import { regionInline } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
+import type { CombatEvent, CombatInput } from '../../rules/combat';
 import {
   dropGatherHold,
   type GatherHold,
@@ -38,15 +38,19 @@ import {
   addKeeper,
   addLight,
   buildingOf,
+  callNight,
   canPlace,
   chooseTask,
   craftAt,
   craftHelpers,
   craftSecondsLeft,
   createHearth,
+  createPractice,
   dayFraction,
+  dismissNight,
   drainEvents,
   effortOf,
+  figureOf,
   gatherByHand,
   type HearthEvent,
   type HearthState,
@@ -57,16 +61,23 @@ import {
   hungerShort,
   type LedgerRow,
   ledgerRows,
+  nightOf,
+  PRACTICE_OFFSET,
+  type Practice,
   packCapacity,
   packRoom,
   packToSupper,
   phaseOf,
   placePlan,
   planCost,
+  refitPractice,
   restUntilMorning,
+  STAND_SECONDS,
+  setFigure,
   siteHelpers,
   siteSecondsLeft,
   stepHearth,
+  stepPractice,
   stockChips,
   supperNeed,
   topUpPack,
@@ -75,9 +86,12 @@ import {
   warmRadius,
   warmthProgress,
 } from '../../rules/hearth';
+import { kitFromHearth } from '../../rules/kit';
 import { nextDestination } from '../../rules/progress';
 import { type BuildingId, type KeeperId, RESOURCES, type ResourceId } from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
+import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
+import { FxPool } from '../expedition/fx';
 import { GATHER_RING, holdRing } from '../hold-ring';
 import {
   berriesWanted,
@@ -96,10 +110,10 @@ import {
   CELL,
   clockPhase,
   collectSpots,
-  FOE_BODY,
   FOE_REACH,
   FOE_TURN,
   firstHollowSpot,
+  ghostAt,
   ghostCell,
   hollowShowing,
   hollowSpot,
@@ -117,9 +131,7 @@ import {
   type Spot,
   signLean,
   skyAt,
-  stepInToward,
   strikeStand,
-  swingLands,
   type Vec,
 } from './world';
 
@@ -178,6 +190,20 @@ const KICK = 0.2;
 const KICK_SECONDS = 0.3;
 /** How long "too far" stays up after a strike that missed a Hollow. */
 const MISS_SECONDS = 1.6;
+/** A tapped strike is kept this long, so tapping in time swings as well as holding (the road's). */
+const STRIKE_KEEP = 0.12;
+/** How long "your hands are full" stays up after a fighting key pressed while a plan is carried. */
+const HANDS_SECONDS = 2.4;
+/**
+ * The practice figure's post: on the edge of the road south, where nothing is ever built
+ * (`ROAD_CELLS`) and the way to the sign stays open beside it.
+ */
+const FIGURE_AT: Vec = { x: -108, y: 560 };
+const OFF = PRACTICE_OFFSET;
+/** Standard-layout pad: the right stick pressed in. */
+const PAD_PLANS = 11;
+/** How near the straw figure its prompt shows. */
+const FIGURE_NEAR = 300;
 
 const NODE_SPRITE: Record<string, string> = {
   berries: 'berryBush',
@@ -215,8 +241,6 @@ interface Foe {
   y: number;
   homeX: number;
   homeY: number;
-  hp: number;
-  hurt: number;
   /** Seconds since it broke, or -1. */
   broken: number;
   /** The first Hollow (it ends the first visit). */
@@ -277,18 +301,47 @@ class HearthScene implements GameScene {
   private flip = false;
   private walking = false;
   private walked = 0;
+  /** The swing in flight (the fight's own, mirrored for the gather ring), or -1. */
   private swing = -1;
-  private swingT = 0;
-  private swingHit = false;
-  /** World px still to step toward a soft-aimed Hollow before the swing lands. */
-  private lunge = 0;
-  private lungeFrom = 1;
-  /** The swing in flight turned to a Hollow: walking does not turn it away again. */
-  private aimed = false;
   private missT = 0;
-  private lastSwing = -1;
-  private comboT = 0;
-  private strikeBuffer = 0;
+  private strikeKeep = 0;
+  /** The pointer is where a strike or a blessing is aimed (a mouse in hand, as on the road). */
+  private mouseAim = false;
+  private readonly aim: Vec = { x: 0, y: 0 };
+  private handsT = 0;
+  /** The carried plan is held under the mouse pointer (else a step in front). */
+  private ghostMouse = false;
+  /** What stands in the way of the carried plan (its footprint in cells), or null. */
+  private blocker: CellRect | null = null;
+  private readonly blockRect: CellRect = { x: 0, y: 0, w: 0, h: 0 };
+  private pointerWas = false;
+  /**
+   * The fighting kit at home: the road's own fight on a quiet field (rules/hearth/practice),
+   * with a straw figure to try things on and tonight's Hollow when there is one.
+   */
+  private practice!: Practice;
+  private kit!: KitDraw;
+  private readonly fx = new FxPool(40);
+  private readonly pin: CombatInput = {
+    moveX: 0,
+    moveY: 0,
+    aim: null,
+    strike: false,
+    sidestep: false,
+    blessing: -1,
+    eat: false,
+    interact: false,
+  };
+  /** The practice figure's id in the fight, kept after it falls (its last marks are warm too). */
+  private figId = -1;
+  private readonly isStraw = (id: number): boolean => id === this.figId;
+  // Counted for the tests and the touch layer (`data-*` on the HUD root), written on change.
+  private strikes = 0;
+  private sidesteps = 0;
+  private casts = 0;
+  private bites = 0;
+  private figureHits = 0;
+  private figureFalls = 0;
   private strikeBlock = 0;
   /** False while a strike key held since a panel closed is still down. */
   private strikeArmed = true;
@@ -343,8 +396,6 @@ class HearthScene implements GameScene {
     y: 0,
     homeX: 0,
     homeY: 0,
-    hp: 0,
-    hurt: 0,
     broken: -1,
     first: false,
   };
@@ -443,6 +494,8 @@ class HearthScene implements GameScene {
     this.step = params.tutorial ? 'carryFlame' : null;
     this.lit = !params.tutorial;
     this.state = this.load();
+    this.practice = createPractice(kitFromHearth(this.state, ctx.save.get().progress), 1);
+    this.kit = new KitDraw(this.practice.sim, -OFF, -OFF);
   }
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────────────────
@@ -475,6 +528,8 @@ class HearthScene implements GameScene {
         this.strikeArmed = false;
       },
     });
+    (this.hud.root as HTMLElement & { hwHollowAt?: (x: number, y: number) => number }).hwHollowAt =
+      this.hollowAt;
     this.panels = new HomePanels(ctx, {
       state: () => this.state,
       changed: () => this.changed(),
@@ -557,13 +612,14 @@ class HearthScene implements GameScene {
   }
 
   /**
-   * At home the pad's top button opens the plans (there is nothing to eat from here), so the
-   * whole visit can be played on a pad. The base map gets it back when the scene is left.
+   * The whole fighting kit works at home, so the pad's top button eats here as it does on the
+   * road. The plans move to the right stick's click, which the road does not use: no button
+   * means two things. The base map gets its own back when the scene is left.
    */
   private bindPad(): void {
     if (this.dropInput) return;
     this.dropInput = this.ctx.input.pushContext('hearth', {
-      bindings: { build: [{ key: 'KeyB' }, { padButton: 3 }], eat: [{ key: 'KeyQ' }] },
+      bindings: { build: [{ key: 'KeyB' }, { padButton: PAD_PLANS }] },
     });
   }
 
@@ -672,6 +728,7 @@ class HearthScene implements GameScene {
       this.hud.setHold(0);
       this.hud.point(false);
       this.follow(dt);
+      this.pointerWas = ctx.input.pointer.down;
       return;
     }
     if (this.strikeBlock > 0) this.strikeBlock -= dt;
@@ -684,8 +741,7 @@ class HearthScene implements GameScene {
     if (this.events.length > 0) this.onEvents();
     if (this.duskT >= 0) this.rollDusk(dt);
 
-    this.moveHero(dt);
-    this.updateSwing(dt);
+    this.stepFight(dt);
     this.updateFoe(dt);
     this.moveKeepers(dt);
 
@@ -730,7 +786,28 @@ class HearthScene implements GameScene {
     if (this.modalCool > 0) this.modalCool -= dt;
     this.follow(dt);
     this.pointFoe();
+    this.hud.fight(this.practice.sim.traveller, this.lit, this.placing !== null, dt);
+    this.pointerWas = ctx.input.pointer.down;
   }
+
+  /**
+   * What stands under a point of the page that a strike is for (tonight's Hollow, the straw
+   * one), or -1. Published on the screen root as `hwHollowAt`, as the road does, for a tap.
+   */
+  private readonly hollowAt = (x: number, y: number): number => {
+    const screen = this.ctx.camera.screen;
+    const wx = this.camX + (x - screen.width / 2) / ZOOM + OFF;
+    const wy = this.camY + (y - screen.height / 2) / ZOOM + OFF;
+    const night = nightOf(this.practice);
+    const fig = figureOf(this.practice);
+    for (const h of [night, fig]) {
+      if (!h || h.broken) continue;
+      const dx = (wx - h.x) / (h.radius + 60);
+      const dy = (wy - (h.y - 70)) / 120;
+      if (dx * dx + dy * dy <= 1) return h.id;
+    }
+    return -1;
+  };
 
   /** Where the traveller stands, for tap-to-walk and the tests: written only when it changes. */
   private markHero(): void {
@@ -794,142 +871,207 @@ class HearthScene implements GameScene {
     if (this.glanceT > 0) this.glanceT -= dt;
     if (this.kickT > 0) this.kickT -= dt;
     if (this.missT > 0) this.missT -= dt;
+    if (this.handsT > 0) this.handsT -= dt;
     if (this.greetT >= 0) {
       this.greetT += dt / GREET_SECONDS;
       if (this.greetT >= 1) this.greetT = -1;
     }
   }
 
-  private moveHero(dt: number): void {
-    const input = this.ctx.input;
-    const m = input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.move);
-    let mx = m[0];
-    let my = m[1];
-    const len = Math.hypot(mx, my);
-    if (len > 1) {
-      mx /= len;
-      my /= len;
-    }
-    this.walking = len > 0.15;
-    if (!this.walking) return;
-    // A swing that has turned to a Hollow keeps its aim: walking does not make it miss.
-    if (!(this.swing >= 0 && this.aimed)) {
-      const l = Math.hypot(mx, my);
-      this.faceX = mx / l;
-      this.faceY = my / l;
-      if (Math.abs(mx) > 0.1) this.flip = mx < 0;
-    }
-    const speed = TRAVELLER.speed * (this.swing >= 0 ? TRAVELLER.swingMoveFactor : 1);
-    const x0 = this.hero.x;
-    const y0 = this.hero.y;
-    this.hero.x += mx * speed * dt;
-    this.hero.y += my * speed * dt;
-    resolveWalk(this.hero, this.state);
-    // A Hollow is in the way, not underfoot.
-    const f = this.foe;
-    if (f.on && f.broken < 0) {
-      const dx = this.hero.x - f.x;
-      const dy = this.hero.y - f.y;
-      const d = Math.hypot(dx, dy);
-      if (d < FOE_BODY && d > 0.01) {
-        this.hero.x = f.x + (dx / d) * FOE_BODY;
-        this.hero.y = f.y + (dy / d) * FOE_BODY;
-      }
-    }
-    this.walked += Math.hypot(this.hero.x - x0, this.hero.y - y0);
-  }
-
   private canStrike(): boolean {
     return this.lit && !this.placing && this.holdT <= 0;
   }
 
-  private updateSwing(dt: number): void {
+  /**
+   * One step of the fight at home: the road's inputs, read the road's way, into the road's
+   * rules. Walking is the fight's too (same pace, same sidestep), kept inside the meadow here.
+   */
+  private stepFight(dt: number): void {
     const input = this.ctx.input;
-    if (this.strikeBuffer > 0) this.strikeBuffer -= dt;
-    if (input.pressed('strike') && this.strikeBlock <= 0 && this.modalCool <= 0) {
-      if (this.canStrike()) this.strikeBuffer = 0.2;
-    }
-    // Held, the strike keeps swinging, as on the road: a press begun on a panel never counts.
+    const p = this.practice;
+    const t = p.sim.traveller;
+    const pin = this.pin;
+    const hero = this.hero;
+    const m = input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.move);
+    pin.moveX = m[0];
+    pin.moveY = m[1];
+
+    // A press begun on a panel or a HUD button is never a strike; with a plan in hand, or
+    // while something is held to, the hands are busy.
+    const free = this.strikeBlock <= 0 && this.modalCool <= 0;
+    const can = free && this.canStrike();
+    if (this.strikeKeep > 0) this.strikeKeep -= dt;
     if (!input.held('strike')) this.strikeArmed = true;
-    else if (this.strikeArmed && this.strikeBlock <= 0 && this.modalCool <= 0 && this.canStrike()) {
-      if (this.swing < 0 && this.strikeBuffer <= 0) this.strikeBuffer = 0.05;
+    pin.strike = false;
+    pin.sidestep = false;
+    pin.eat = false;
+    pin.blessing = -1;
+    pin.aim = null;
+    let asked = false;
+    if (can) {
+      // Hold to keep swinging; a tap is kept a moment, so tapping in time swings just as well.
+      if (input.pressed('strike')) {
+        this.strikeKeep = STRIKE_KEEP;
+        this.strikeArmed = true;
+      }
+      pin.strike = this.strikeKeep > 0 || (this.strikeArmed && input.held('strike'));
+      pin.sidestep = input.pressed('sidestep');
+      pin.eat = input.pressed('eat');
+      for (let i = 0; i < SLOT_ACTIONS.length; i++) {
+        if (input.pressed(SLOT_ACTIONS[i]!)) pin.blessing = i;
+      }
+      this.takeAim();
+      if (pin.eat) this.eatAsked();
+    } else if (free && this.lit && this.placing) {
+      // A plan is in both hands: the fighting keys say so, and do nothing else.
+      asked = input.pressed('sidestep') || input.pressed('eat');
+      // The mouse button is how a plan is set down, so only the key and the pad count here.
+      if (input.pressed('strike') && !this.clicked()) asked = true;
+      for (let i = 0; i < SLOT_ACTIONS.length; i++) {
+        if (input.pressed(SLOT_ACTIONS[i]!)) asked = true;
+      }
+      if (asked) {
+        this.handsT = HANDS_SECONDS;
+        this.ctx.sfx('deny');
+      }
     }
-    if (this.swing >= 0) {
-      const def = TRAVELLER.swings[this.swing]!;
-      this.swingT += dt;
-      if (this.lunge > 0 && !this.swingHit) {
-        const stepLen = Math.min(this.lunge, (dt / def.hitAt) * this.lungeFrom);
-        this.lunge -= stepLen;
-        this.hero.x += this.faceX * stepLen;
-        this.hero.y += this.faceY * stepLen;
-        resolveWalk(this.hero, this.state);
-      }
-      if (!this.swingHit && this.swingT >= def.hitAt) {
-        this.swingHit = true;
-        this.landSwing(def.damage);
-      }
-      if (this.swingT >= def.duration) {
-        this.lastSwing = this.swing;
-        this.swing = -1;
-        this.comboT = TRAVELLER.comboWindow;
-      }
-      return;
+
+    t.x = hero.x + OFF;
+    t.y = hero.y + OFF;
+    const x0 = hero.x;
+    const y0 = hero.y;
+    const events = stepPractice(p, pin, dt);
+    hero.x = t.x - OFF;
+    hero.y = t.y - OFF;
+    resolveWalk(hero, this.state);
+    t.x = hero.x + OFF;
+    t.y = hero.y + OFF;
+    this.walked += Math.hypot(hero.x - x0, hero.y - y0);
+    this.walking = t.moving;
+    this.swing = t.swing;
+    const busy = t.moving || t.swing >= 0 || t.sidestepT > 0 || t.dashT > 0;
+    if (busy || pin.blessing >= 0) {
+      this.faceX = t.fx;
+      this.faceY = t.fy;
+      if (Math.abs(t.fx) > 0.1) this.flip = t.fx < 0;
     }
-    if (this.comboT > 0) {
-      this.comboT -= dt;
-      if (this.comboT <= 0) this.lastSwing = -1;
-    }
-    if (this.strikeBuffer > 0 && this.canStrike()) {
-      this.strikeBuffer = 0;
-      this.swing = (this.lastSwing + 1) % TRAVELLER.swings.length;
-      this.swingT = 0;
-      this.swingHit = false;
-      this.lunge = 0;
-      this.aimed = false;
-      // The road's auto-target, at home: a strike turns to the Hollow (from further than out
-      // there, as it is the only one) and steps in as far as the road's, so a swing that looks
-      // as if it lands does.
-      const f = this.foe;
-      if (f.on && f.broken < 0) {
-        const dx = f.x - this.hero.x;
-        const dy = f.y - this.hero.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 1 && d < FOE_TURN) {
-          this.faceX = dx / d;
-          this.faceY = dy / d;
-          this.flip = dx < 0;
-          this.aimed = true;
-          this.lunge = stepInToward(d);
-          this.lungeFrom = Math.max(1, this.lunge);
-        }
-      }
-      this.ctx.sfx(this.swing === 0 ? 'strike1' : this.swing === 1 ? 'strike2' : 'strike3');
+    this.kit.update(dt);
+    this.fx.update(dt);
+    if (events.length > 0) this.onFight(events);
+    if (p.nightBroken) this.breakFoe();
+    const night = nightOf(p);
+    if (night) {
+      this.foe.x = night.x - OFF;
+      this.foe.y = night.y - OFF;
     }
   }
 
-  private landSwing(damage: number): void {
-    const f = this.foe;
-    if (!f.on || f.broken >= 0) return;
-    const dx = f.x - this.hero.x;
-    const dy = f.y - this.hero.y;
-    const d = Math.hypot(dx, dy);
-    if (!swingLands(dx, dy, this.faceX, this.faceY)) {
-      // A swing at a Hollow that turned to it and did not reach says so, and what to do.
-      if (this.aimed && d > FOE_REACH) this.missT = MISS_SECONDS;
+  /** The mouse button went down this frame (a click, not the strike key or the pad). */
+  private clicked(): boolean {
+    const input = this.ctx.input;
+    return input.lastDevice === 'mouse' && input.pointer.down && !this.pointerWas;
+  }
+
+  /**
+   * Where a strike or a blessing is aimed. The rules turn a strike to the best Hollow in reach;
+   * a mouse says which way to lean, and tonight's Hollow is turned to from further off than the
+   * road's reach (it is the only one about, and a swing that turns away from it teaches the
+   * wrong fight).
+   */
+  private takeAim(): void {
+    const input = this.ctx.input;
+    const pin = this.pin;
+    const ptr = input.pointer;
+    if (input.lastDevice === 'gamepad' || input.lastDevice === 'touch') this.mouseAim = false;
+    else if (ptr.down || Math.abs(ptr.dx) + Math.abs(ptr.dy) > 0.5) this.mouseAim = ptr.inside;
+    else if (input.held('strike') && !ptr.down) this.mouseAim = false;
+    if (!pin.strike && pin.blessing < 0) return;
+    const hero = this.hero;
+    if (this.mouseAim) {
+      const screen = this.ctx.camera.screen;
+      this.aim.x = this.camX + (ptr.x - screen.width / 2) / ZOOM - hero.x;
+      this.aim.y = this.camY + (ptr.y - screen.height / 2) / ZOOM - (hero.y - 40);
+      pin.aim = this.aim;
       return;
     }
-    this.missT = 0;
-    f.hp -= damage;
-    f.hurt = 0.22;
-    this.sparkT = 0;
-    this.sparkAt.x = f.x;
-    this.sparkAt.y = f.y - 70;
-    if (d > 1) {
-      f.x += (dx / d) * 26;
-      f.y += (dy / d) * 26;
+    const f = this.foe;
+    if (!f.on || f.broken >= 0 || this.swing >= 0) return;
+    const dx = f.x - hero.x;
+    const dy = f.y - hero.y;
+    const d = Math.hypot(dx, dy);
+    if (d > 1 && d < FOE_TURN && Math.hypot(pin.moveX, pin.moveY) <= 0.1) {
+      this.aim.x = dx;
+      this.aim.y = dy;
+      pin.aim = this.aim;
     }
-    this.ctx.sfx('hit');
-    if (f.hp <= 0) this.breakFoe();
+  }
+
+  /** An Eat press says what happened, so the key is never silent (and never a surprise). */
+  private eatAsked(): void {
+    const t = this.practice.sim.traveller;
+    if (t.eating) this.hud.packNote(line('expedition.pack.eating'));
+    else if (!t.nextEat) this.hud.packNote(line('expedition.pack.empty'), 2.4);
+  }
+
+  /** What the fight's step raised: the road's sounds and marks, and what home makes of them. */
+  private onFight(events: readonly CombatEvent[]): void {
+    const p = this.practice;
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i]!;
+      if (e.type === 'spawn' && e.kind === 'brute') this.figId = e.id;
+    }
+    playEvents(events, p.sim, this.ctx, this.fx, this.kit, -OFF, -OFF, this.isStraw);
+    const f = this.foe;
+    const root = this.hud.root;
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i]!;
+      switch (e.type) {
+        case 'strike':
+          this.strikeKeep = 0;
+          root.dataset.strikes = String(++this.strikes);
+          break;
+        case 'whiff': {
+          // A swing at tonight's Hollow that did not reach says so, and what to do.
+          if (!f.on || f.broken >= 0) break;
+          const d = Math.hypot(f.x - this.hero.x, f.y - this.hero.y);
+          if (d > FOE_REACH && d < FOE_TURN) this.missT = MISS_SECONDS;
+          break;
+        }
+        case 'sidestep':
+          root.dataset.sidesteps = String(++this.sidesteps);
+          break;
+        case 'hit':
+          if (e.id !== this.figId) this.missT = 0;
+          else {
+            root.dataset.figureHits = String(++this.figureHits);
+            const fig = figureOf(p);
+            if (fig) root.dataset.figureHp = String(Math.ceil(fig.hp));
+          }
+          break;
+        case 'broken':
+          if (e.id === this.figId) {
+            root.dataset.figureFalls = String(++this.figureFalls);
+            root.dataset.figureHp = '0';
+          }
+          break;
+        case 'spawn':
+          if (e.id === this.figId) {
+            const fig = figureOf(p);
+            if (fig) root.dataset.figureHp = String(Math.ceil(fig.hp));
+          }
+          break;
+        case 'blessingCast':
+          root.dataset.casts = String(++this.casts);
+          root.dataset.cast = e.blessing;
+          break;
+        case 'ate':
+          root.dataset.bites = String(++this.bites);
+          this.hud.packNote(line('hearthScene.pack.practice'), 3.2);
+          break;
+        default:
+          break;
+      }
+    }
   }
 
   private breakFoe(): void {
@@ -937,8 +1079,6 @@ class HearthScene implements GameScene {
     f.broken = 0;
     const light = HOLLOW_DEFS.stalker.light[0];
     addLight(this.state, light);
-    this.ctx.sfx('broken');
-    this.ctx.sfx('lightReturned');
     this.flashT = 0;
     this.flashAt.x = f.x;
     this.flashAt.y = f.y;
@@ -971,11 +1111,11 @@ class HearthScene implements GameScene {
         this.refreshHud();
       } else if (!showing && f.on && f.broken < 0) {
         f.on = false;
+        dismissNight(this.practice);
         this.refreshHud();
       }
     }
     if (!f.on) return;
-    if (f.hurt > 0) f.hurt -= dt;
     if (f.broken >= 0) {
       f.broken += dt;
       if (f.broken > 1.1) {
@@ -984,10 +1124,8 @@ class HearthScene implements GameScene {
       }
       return;
     }
-    // It will not come into warm light: it drifts back to its place at the edge.
-    const k = Math.min(1, dt * 1.6);
-    f.x += (f.homeX - f.x) * k;
-    f.y += (f.homeY - f.y) * k;
+    // It will not come into warm light: pushed, it goes back to its place at the edge (the
+    // practice rules walk it there).
     // "Too far" is never left up once the Hollow is in reach.
     if (this.missT > 0 && Math.hypot(f.x - this.hero.x, f.y - this.hero.y) <= FOE_REACH) {
       this.missT = 0;
@@ -1001,10 +1139,9 @@ class HearthScene implements GameScene {
     f.y = y;
     f.homeX = x;
     f.homeY = y;
-    f.hp = HOLLOW_DEFS.stalker.hp;
-    f.hurt = 0;
     f.broken = -1;
     f.first = first;
+    callNight(this.practice, x, y);
   }
 
   private moveKeepers(dt: number): void {
@@ -1128,6 +1265,13 @@ class HearthScene implements GameScene {
         this.prompt(line('tutorial.prompt.move'), 'move', 'plain', 'move');
       } else if (nearFoe || this.step === 'strikeHollow') {
         this.prompt(line('tutorial.prompt.strike'), 'strike', 'plain', 'strike');
+      } else if (
+        this.practice.figureOn &&
+        Math.hypot(FIGURE_AT.x - this.hero.x, FIGURE_AT.y - this.hero.y) < FIGURE_NEAR
+      ) {
+        // Beside the straw figure: what it is for, and that trying things here costs nothing.
+        this.prompt(line('hearthScene.prompt.practice'), 'strike', 'plain', 'practice');
+        this.hint(line('hearthScene.hint.practice'), null, 'plain');
       } else {
         this.prompt('', null, 'plain', '');
       }
@@ -1413,20 +1557,10 @@ class HearthScene implements GameScene {
             'sign-wait',
           );
           if (pressed) this.ctx.sfx('deny');
-        } else if (this.ctx.save.get().progress.ending !== null) {
-          // The story is told, and the last page can be turned back to choose again.
-          this.prompt(
-            line('hearthScene.prompt.signTurnBack'),
-            'interact',
-            'gold',
-            'sign-turn-back',
-          );
-          if (pressed) {
-            this.ctx.sfx('confirm');
-            this.save();
-            this.ctx.flow.turnBackPage();
-          }
-        } else if (nextDestination(this.ctx.save.get().progress) === null) {
+        } else if (
+          this.ctx.save.get().progress.ending === null &&
+          nextDestination(this.ctx.save.get().progress) === null
+        ) {
           this.prompt(line('hearthScene.prompt.signDone'), null, 'quiet', 'sign-done');
         } else {
           this.prompt(line('tutorial.prompt.roadSign'), 'interact', 'gold', s.kind);
@@ -1746,8 +1880,46 @@ class HearthScene implements GameScene {
     this.panels.plans();
   }
 
+  /**
+   * What the carried plan would stand on, by name (a building, a plan going up, something
+   * growing wild), with its cells kept in `blocker` for the ground mark. '' when nothing is.
+   */
+  private blockerAt(kind: BuildingId): string {
+    const def = BUILDING_DEFS[kind];
+    const x = this.cell.x;
+    const y = this.cell.y;
+    const out = this.blockRect;
+    const state = this.state;
+    for (let i = 0; i < state.buildings.length; i++) {
+      const b = state.buildings[i]!;
+      const d = BUILDING_DEFS[b.kind];
+      if (x < b.x + d.w && x + def.w > b.x && y < b.y + d.h && y + def.h > b.y) {
+        out.x = b.x;
+        out.y = b.y;
+        out.w = d.w;
+        out.h = d.h;
+        this.blocker = out;
+        return BUILDING_NAMES[b.kind];
+      }
+    }
+    for (let i = 0; i < state.nodes.length; i++) {
+      const n = state.nodes[i]!;
+      if (n.x >= x && n.x < x + def.w && n.y >= y && n.y < y + def.h) {
+        out.x = n.x;
+        out.y = n.y;
+        out.w = 1;
+        out.h = 1;
+        this.blocker = out;
+        return line(`hearthScene.place.wild.${n.res}`);
+      }
+    }
+    return '';
+  }
+
   private startPlacing(kind: BuildingId): void {
     this.placing = kind;
+    this.handsT = 0;
+    this.ghostMouse = false;
     this.fits = false;
     this.cold = false;
     this.coldArmed = false;
@@ -1759,7 +1931,29 @@ class HearthScene implements GameScene {
     if (!kind) return;
     const input = this.ctx.input;
     const hud = this.hud;
-    ghostCell(this.hero.x, this.hero.y, this.faceX, this.faceY, kind, this.cell);
+    // With a mouse in hand the plan is held under the pointer, so a click sets it down where
+    // it is clicked; walking takes it back out in front of the traveller. It goes to the
+    // pointer on a move or a fresh press (never on the click that chose it in the panel), and
+    // a key that is not a step leaves it where it is shown: Enter sets down what is seen.
+    const ptr = input.pointer;
+    const device = input.lastDevice;
+    if (this.walking || (device !== 'mouse' && device !== 'keyboard')) this.ghostMouse = false;
+    else if (
+      device === 'mouse' &&
+      ptr.inside &&
+      ((ptr.down && !this.pointerWas) || Math.abs(ptr.dx) + Math.abs(ptr.dy) > 0.5)
+    ) {
+      this.ghostMouse = true;
+    }
+    if (this.ghostMouse) {
+      const screen = this.ctx.camera.screen;
+      ghostAt(
+        this.camX + (ptr.x - screen.width / 2) / ZOOM,
+        this.camY + (ptr.y - screen.height / 2) / ZOOM,
+        kind,
+        this.cell,
+      );
+    } else ghostCell(this.hero.x, this.hero.y, this.faceX, this.faceY, kind, this.cell);
     const r = canPlace(this.state, kind, this.cell.x, this.cell.y);
     this.fits = r.ok;
     this.cold = r.ok && !r.lit;
@@ -1770,10 +1964,28 @@ class HearthScene implements GameScene {
     this.coldX = this.cell.x;
     this.coldY = this.cell.y;
     hud.setHold(0);
-    if (!r.ok) {
+    this.blocker = null;
+    if (this.handsT > 0) {
+      // A fighting key was pressed: what it does with a plan in hand, said plainly.
+      hud.setHint(line('hearthScene.hint.handsFull'), null, 'why');
+      this.prompt(
+        line(r.ok ? 'tutorial.prompt.placePlan' : 'hearthScene.prompt.putAway'),
+        r.ok ? 'confirm' : 'build',
+        r.ok && r.lit ? 'gold' : 'plain',
+        r.ok ? (r.lit ? 'place' : this.coldArmed ? 'place-cold-sure' : 'place-cold') : 'put-away',
+      );
+    } else if (!r.ok) {
+      // What is in the way is named, and marked on the ground.
+      const what = r.reason === 'no.blocked' ? this.blockerAt(kind) : '';
       hud.setHint(
-        this.kept(1, r.reason, this.cell.x * 1000 + this.cell.y, 0) ??
-          this.keep(1, hearthLine(r.reason, r.params)),
+        what
+          ? (this.kept(1, 'hearthScene.place.blockedBy', what, this.cell.x * 1000 + this.cell.y) ??
+              this.keep(1, line('hearthScene.place.blockedBy', { thing: what })))
+          : (this.kept(1, r.reason, this.cell.x * 1000 + this.cell.y, 0) ??
+              this.keep(
+                1,
+                line('hearthScene.place.move', { why: hearthLine(r.reason, r.params) }),
+              )),
         null,
         'why',
       );
@@ -1792,13 +2004,17 @@ class HearthScene implements GameScene {
     }
     this.markPlacing();
     if (this.modalCool > 0) return;
-    if (input.pressed('cancel') && !input.pressed('pause')) {
+    // Sidestep's keys (Space, the pad's B) are fighting keys here as everywhere: they neither
+    // set the plan down nor put it away.
+    const fighting = input.pressed('sidestep');
+    if (input.pressed('cancel') && !input.pressed('pause') && !fighting) {
       this.togglePlans();
       return;
     }
-    // A click (the strike button) sets it down where the ghost stands, as Enter does: the
-    // mouse is never ignored while a plan is in hand.
-    if (!input.pressed('confirm') && !input.pressed('strike')) return;
+    // A click sets it down under the pointer, as Enter does where the ghost stands: the mouse
+    // is never ignored while a plan is in hand. The strike key and the pad's X do not.
+    const click = this.strikeBlock <= 0 && this.clicked();
+    if (!(input.pressed('confirm') && !fighting) && !click) return;
     if (!r.ok) {
       this.ctx.sfx('deny');
       return;
@@ -1856,6 +2072,7 @@ class HearthScene implements GameScene {
     this.events.length = 0;
     for (const b of this.bodies) b.placed = false;
     this.foe.on = false;
+    dismissNight(this.practice);
     this.glanceT = 0;
     this.hush();
     this.ctx.sfx('supper');
@@ -2370,6 +2587,9 @@ class HearthScene implements GameScene {
     const w = warmthProgress(state);
     hud.setRank(state.rank, w.warmth, w.next, state.light);
     hud.setPack(state.pack.berries, state.pack.tonics, packCapacity(state));
+    // What is worn and carried is what is practised with: the road's own numbers.
+    refitPractice(this.practice, kitFromHearth(state, this.ctx.save.get().progress));
+    setFigure(this.practice, this.step === null && this.lit, FIGURE_AT.x, FIGURE_AT.y);
     const chips = this.keeperRows;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]!;
@@ -2506,7 +2726,7 @@ class HearthScene implements GameScene {
     const dark = sky.dark;
 
     this.drawGround(s, t);
-    this.drawWorld(s, dark, t);
+    this.drawWorld(s, dark, t, calm);
 
     // Lights: the hearthstone's circle is the rule, drawn as it is.
     if (this.lit) {
@@ -2524,6 +2744,7 @@ class HearthScene implements GameScene {
     }
     const f = this.foe;
     if (f.on && f.broken < 0) s.light(f.x, f.y - 60, 300, 'cold', 0.9);
+    this.fx.draw(s, this.hero.x, this.hero.y - 58);
 
     // Unlit marks.
     if (this.sparkT >= 0) effects.strikeSparks(s, this.sparkAt.x, this.sparkAt.y, this.sparkT);
@@ -2607,6 +2828,16 @@ class HearthScene implements GameScene {
       g.dab(x0 + w, y0 + h / 2, 5, h * 0.52, hex, a);
     }
 
+    // What is in the way of it wears dull ink too: the thing the hint names.
+    const bl = this.placing ? this.blocker : null;
+    if (bl) {
+      const w = bl.w * CELL;
+      const h = bl.h * CELL;
+      g.ring(bl.x * CELL + w / 2, bl.y * CELL + h / 2, w * 0.5, h * 0.44, INK, 5, 16, 10, 0, 0.8);
+    }
+
+    this.kit.ground(s);
+
     // Plans going up show their footprint too.
     const buildings = state.buildings;
     for (let i = 0; i < buildings.length; i++) {
@@ -2630,7 +2861,7 @@ class HearthScene implements GameScene {
     }
   }
 
-  private drawWorld(s: Stage, dark: number, t: number): void {
+  private drawWorld(s: Stage, dark: number, t: number, calm: boolean): void {
     const state = this.state;
     const hero = this.hero;
 
@@ -2743,27 +2974,29 @@ class HearthScene implements GameScene {
       if (f.broken >= 0) {
         o.pose = 'broken';
         o.alpha = Math.max(0, 1 - f.broken / 1.1);
-      } else if (f.hurt > 0) {
-        o.pose = 'hurt';
-        o.flash = Math.min(1, f.hurt / 0.22);
+        this.draw(s, 'stalker', f.x, f.y, o);
+      } else {
+        const night = nightOf(this.practice);
+        if (night) this.kit.hollow(s, night, 'cold', calm);
+        else this.draw(s, 'stalker', f.x, f.y, o);
       }
-      this.draw(s, 'stalker', f.x, f.y, o);
     }
 
-    // The traveller.
-    {
-      const o = this.so();
-      o.flip = this.flip;
-      if (this.swing >= 0) {
-        o.pose = this.swing === 0 ? 'strike1' : this.swing === 1 ? 'strike2' : 'strike3';
-        o.progress = this.swingT / TRAVELLER.swings[this.swing]!.duration;
-      } else if (this.holdT > 0 || (this.gather.holdProgress > 0 && !this.walking)) {
-        o.pose = 'kneel';
-      } else if (this.walking) {
-        o.pose = 'walk';
-      }
-      this.draw(s, 'hero', hero.x, hero.y, o);
+    // The practice figure: straw, warm, and back on its feet a moment after it falls.
+    const p = this.practice;
+    if (p.figureOn) {
+      const fig = figureOf(p);
+      if (fig) this.kit.hollow(s, fig, 'straw', calm);
+      else this.kit.fallen(s, p.figureX, p.figureY, 1 - p.standT / STAND_SECONDS);
     }
+
+    // The traveller: the road's own picture, strike, sidestep, blessings and all.
+    this.kit.hero(
+      s,
+      calm,
+      this.holdT > 0 || (this.gather.holdProgress > 0 && !this.walking) ? 'kneel' : null,
+      this.flip,
+    );
 
     // A carried plan, held out in front.
     if (this.placing) {
@@ -2782,6 +3015,13 @@ class HearthScene implements GameScene {
       );
     }
   }
+}
+
+interface CellRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** Buildings where gear is asked for (the forge and the sawmill make it). */

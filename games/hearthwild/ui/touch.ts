@@ -36,8 +36,9 @@ import type { GameCtx } from '../game/ctx';
 /** This module's copy. Registered here so the touch layer needs no other workstream's file. */
 export const TOUCH_LINES = {
   'touch.use': 'Use',
+  'touch.offer': 'Offer',
   'touch.strike': 'Strike',
-  'touch.sidestep': 'Step',
+  'touch.sidestep': 'Sidestep',
   'touch.eat': 'Eat',
   'touch.plans': 'Plans',
   'touch.ledger': 'Ledger',
@@ -422,7 +423,8 @@ export function tapIntent(
   useLive: boolean,
   placing: boolean,
 ): 'strike' | 'use' | 'none' {
-  if (scene === 'expedition' && hollows > 0) return 'strike';
+  // On the road and at home alike (the hearth has the whole fighting kit).
+  if ((scene === 'expedition' || scene === 'hearth') && hollows > 0 && !placing) return 'strike';
   // In a meadow the offer is a choice of moment, made with the button; a tap only walks.
   if (scene === 'befriend') return 'none';
   // A plan in the hand is set down on purpose, with the button; a tap only walks.
@@ -459,8 +461,12 @@ const RAD = Math.PI / 180;
  * With the gaps below they leave at least `BUTTON_GAP` CSS px between any two buttons on every
  * screen from 667x375 up (the blessings are rounded squares: their corners count).
  */
-const INNER = [134, 186, 82] as const; // Use, Step, Eat
+const INNER = [186, 82] as const; // Sidestep, Eat
 const OUTER = [174, 145, 115, 85] as const; // blessings 1..4
+/** Where Use stands, past the outer arc, up and towards the middle of the screen. */
+const USE_AT = 128;
+/** Use's size, in button units: big, so the one thing at hand is easy to hit. */
+const USE_SIZE = 1.3;
 /** CSS px from the big button to the inner arc, and from the inner arc to the outer one. */
 const INNER_GAP = 14;
 const OUTER_GAP = 12;
@@ -505,24 +511,28 @@ export function onSpot(x: number, y: number, spot: Spot, margin = 0): boolean {
 }
 
 /**
- * Where the action buttons go: the big one in the bottom corner under the thumb, Use, Step and
- * Eat on an arc round it, the blessings on a second arc. `out[i]` is the spot of
- * `TOUCH_BUTTONS[i]` (pause is placed by `pausePlace`). `big` is the corner button: Strike, or
- * Use in a place with no fighting. `leftHanded` mirrors it all to the bottom left.
+ * Where the action buttons go. The ring under the thumb holds only what is always there: Strike
+ * in the bottom corner, Step beside it and Eat above it, the blessings on a second arc. Use (the
+ * verb for the thing at hand: gather, talk, open, set down) comes and goes, so it has a place of
+ * its own past the outer arc, and nothing moves when it appears or leaves. The places are the
+ * same in every scene: a button a place does not have is absent and the rest stay put.
+ * `out[i]` is the spot of `TOUCH_BUTTONS[i]` (pause is placed by `pausePlace`). `leftHanded`
+ * mirrors it all to the bottom left.
  */
 export function clusterLayout(
   view: { width: number; height: number },
   leftHanded: boolean,
   out: Spot[],
-  big: 'strike' | 'interact' = 'strike',
 ): Spot[] {
   const t = touchUnit(view);
   const s = t * 1.5;
   const cx = view.width - EDGE - s / 2;
   const cy = view.height - EDGE - s / 2;
-  const useR = (t * 1.15) / 2;
-  const r1 = s / 2 + INNER_GAP + useR;
-  const r2 = r1 + useR + OUTER_GAP + t / 2;
+  const r1 = s / 2 + INNER_GAP + (t * 1.15) / 2;
+  const r2 = r1 + (t * 1.15) / 2 + OUTER_GAP + t / 2;
+  // Past the blessings' corners (they are rounded squares), with the same room between.
+  const u = t * USE_SIZE;
+  const r3 = r2 + t * 0.66 + BUTTON_GAP + u / 2;
   const put = (i: number, x: number, y: number, size: number): void => {
     const spot = out[i] ?? { x: 0, y: 0, size: 0 };
     out[i] = spot;
@@ -532,15 +542,10 @@ export function clusterLayout(
   };
   const arc = (i: number, r: number, deg: number, size: number): void =>
     put(i, cx + r * Math.cos(deg * RAD), cy - r * Math.sin(deg * RAD), size);
-  if (big === 'interact') {
-    put(0, cx, cy, s);
-    arc(1, r1, INNER[0], t * 1.15);
-  } else {
-    put(1, cx, cy, s);
-    arc(0, r1, INNER[0], t * 1.15);
-  }
-  arc(2, r1, INNER[1], t);
-  arc(3, r1, INNER[2], t);
+  arc(0, r3, USE_AT, u);
+  put(1, cx, cy, s);
+  arc(2, r1, INNER[0], t);
+  arc(3, r1, INNER[1], t);
   for (let i = 0; i < 4; i++) arc(4 + i, r2, OUTER[i]!, t);
   return out;
 }
@@ -640,15 +645,50 @@ export function pausePlace(
   view: { width: number; height: number },
   frame: { left: number; top: number; right: number; bottom: number },
   size = 48,
+  avoid: readonly Spot[] | null = null,
 ): { right: number; top: number } {
   const side = view.width - frame.right;
   const above = frame.top;
   const room = size + 12;
-  if (side >= room) return { right: Math.round((side - size) / 2), top: Math.round(above + 10) };
-  if (above >= room) return { right: 12, top: Math.round((above - size) / 2) };
-  // No bars: below the chips in the top right corner of the page.
-  return { right: 12, top: Math.round(above + (frame.bottom - frame.top) * 0.27) };
+  if (side >= room) {
+    PAUSE_AT.right = Math.round((side - size) / 2);
+    PAUSE_AT.top = Math.round(above + 10);
+  } else if (above >= room) {
+    PAUSE_AT.right = 12;
+    PAUSE_AT.top = Math.round((above - size) / 2);
+  } else {
+    // No bars: below the chips in the top right corner of the page.
+    PAUSE_AT.right = 12;
+    PAUSE_AT.top = Math.round(above + (frame.bottom - frame.top) * 0.27);
+  }
+  if (!avoid) return { right: PAUSE_AT.right, top: PAUSE_AT.top };
+  // On a short screen the thumb's buttons reach up to where Pause would stand. It gives way:
+  // a few px up if that is enough (the chips above it leave that much), else along towards
+  // the middle of the screen, past the button it would touch. Twice, for a second neighbour.
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < avoid.length && i < PAUSE; i++) {
+      const sp = avoid[i]!;
+      const h = sp.size / 2 + PAUSE_GAP;
+      const left = view.width - PAUSE_AT.right - size;
+      if (left >= sp.x + h || left + size <= sp.x - h) continue;
+      if (PAUSE_AT.top >= sp.y + h || PAUSE_AT.top + size <= sp.y - h) continue;
+      const up = Math.floor(sp.y - h - size);
+      if (sp.y > PAUSE_AT.top && PAUSE_AT.top - up <= PAUSE_LIFT && up >= above) {
+        PAUSE_AT.top = up;
+      } else if (sp.x > view.width / 2) {
+        PAUSE_AT.right = Math.ceil(view.width - (sp.x - h));
+      } else {
+        PAUSE_AT.right = Math.floor(view.width - (sp.x + h) - size);
+      }
+    }
+  }
+  return { right: PAUSE_AT.right, top: PAUSE_AT.top };
 }
+
+/** CSS px kept between Pause and a thumb button, and how far up Pause may go to keep them. */
+const PAUSE_GAP = 4;
+const PAUSE_LIFT = 5;
+const PAUSE_AT = { right: 0, top: 0 };
 
 const CSS = /* css */ `
 .tc-overlay .hw-touch-pad, .tc-overlay .hw-touch, .tc-overlay .hw-rotate {
@@ -735,6 +775,7 @@ const CSS = /* css */ `
 .tc-overlay .hw-tb svg { width: calc(var(--s, 56px) * 0.36); height: calc(var(--s, 56px) * 0.36); flex: none; display: block; pointer-events: none; }
 .tc-overlay .hw-tb svg path { fill: none; stroke: var(--hw-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .tc-overlay .hw-tb[data-touch="strike"] { font-size: calc(var(--s, 56px) * 0.2); }
+.tc-overlay .hw-tb[data-touch="sidestep"] { font-size: max(11px, calc(var(--s, 56px) * 0.19)); letter-spacing: -0.01em; }
 
 .tc-overlay .hw-touch-blessings .hw-tb { border-radius: 16px 18px 15px 19px; background: var(--hw-paper); --cd: 0; }
 .tc-overlay .hw-touch-blessings .hw-tb img { width: 78%; height: 78%; display: block; pointer-events: none; }
@@ -753,10 +794,14 @@ const CSS = /* css */ `
 .tc-overlay .hw-tb[data-dimmed] img { opacity: 0.4; filter: grayscale(1); }
 .tc-overlay .hw-tb[data-off] { opacity: calc(var(--ta) * 0.45); }
 
-/* Use: only there when something is in reach, and it says what it will do. A hold fills the ring. */
+/* Use: only there when something is in reach, and it says what it will do. A hold fills the ring.
+   In the meadow it stays (the one button there): dim paper until a tap would be taken, then gold. */
 .tc-overlay .hw-tb[data-touch="interact"] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 20px rgba(255, 217, 131, 0.9); transition: transform 60ms ease-out, opacity 160ms ease-out, visibility 0s; }
 .tc-overlay .hw-touch:not([data-scene="befriend"]) .hw-tb[data-touch="interact"]:not([data-live]):not([data-down]) {
   opacity: 0; visibility: hidden; transition: opacity 160ms ease-out 200ms, visibility 0s 360ms;
+}
+.tc-overlay .hw-touch[data-scene="befriend"] .hw-tb[data-touch="interact"]:not([data-live]):not([data-down]) {
+  opacity: calc(var(--ta, 0.9) * 0.4); background: var(--hw-paper); box-shadow: 0 4px 0 var(--hw-ink);
 }
 .tc-overlay .hw-tb i.hw-tb-ring {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: none; display: none;
@@ -775,10 +820,17 @@ const CSS = /* css */ `
 }
 
 /* Which buttons each place has. */
-.tc-overlay .hw-touch:not([data-scene="expedition"]) .hw-tb[data-touch="sidestep"],
-.tc-overlay .hw-touch:not([data-scene="expedition"]) .hw-tb[data-touch="eat"],
-.tc-overlay .hw-touch:not([data-scene="expedition"]) .hw-touch-blessings,
-.tc-overlay .hw-touch[data-scene="befriend"] .hw-tb[data-touch="strike"] { display: none; }
+/* The fighting buttons are there wherever the fighting kit is (the road, a lit hearth), in the
+   same places; where it is not, they are absent and nothing else moves. */
+.tc-overlay .hw-touch:not([data-arms]) .hw-tb[data-touch="strike"],
+.tc-overlay .hw-touch:not([data-arms]) .hw-tb[data-touch="sidestep"],
+.tc-overlay .hw-touch:not([data-arms]) .hw-tb[data-touch="eat"],
+.tc-overlay .hw-touch:not([data-arms]) .hw-touch-blessings { display: none; }
+/* A plan in both hands: the fighting buttons stay where they are, and wait. */
+.tc-overlay .hw-touch[data-full] .hw-tb[data-touch="strike"],
+.tc-overlay .hw-touch[data-full] .hw-tb[data-touch="sidestep"],
+.tc-overlay .hw-touch[data-full] .hw-tb[data-touch="eat"],
+.tc-overlay .hw-touch[data-full] .hw-touch-blessings .hw-tb { opacity: calc(var(--ta) * 0.4); filter: grayscale(0.8); }
 
 /* Pause: two bars, where the page leaves room. */
 .tc-overlay .hw-tb[data-touch="pause"] { width: 48px; height: 48px; margin: 0; flex-direction: row; gap: 6px; background: var(--hw-paper); }
@@ -786,7 +838,25 @@ const CSS = /* css */ `
 
 /* The scenes' HUD under a thumb (their sheets are theirs; these rules only apply on touch). */
 .tc-overlay[data-input="touch"] .hwx-bar { display: none; }
-.tc-overlay[data-input="touch"] .hw-hearth-bar { left: 50%; bottom: 6px; transform: translateX(-50%); gap: 10px; }
+/* Plans and Ledger, and the prompt over them, sit between the thumbs: never under a button. */
+.tc-overlay[data-input="touch"] .hw-hearth-bar {
+  left: calc((100% + var(--hw-touch-left-w, 0px) - var(--hw-touch-right-w, 0px)) / 2);
+  bottom: 6px; transform: translateX(-50%); gap: 10px;
+}
+.tc-overlay[data-input="touch"] .hw-hearth-prompt {
+  left: calc(var(--hw-touch-left-w, 0px) + 8px); right: calc(var(--hw-touch-right-w, 0px) + 8px);
+  bottom: 62px; gap: 4px;
+}
+.tc-overlay[data-input="touch"] .hw-hearth-prompt .hw-chip {
+  max-width: 100%; box-sizing: border-box; white-space: normal; text-align: center;
+  font-size: max(13px, calc(26 * var(--tc-unit, 1px))); padding: 4px 12px; line-height: 1.2;
+}
+/* A keeper's chip is a button: finger-sized under a finger, and two abreast once there are many. */
+.tc-overlay[data-input="touch"] .hw-hearth-keeper { min-height: 44px; box-sizing: border-box; }
+.tc-overlay[data-input="touch"] .hw-hearth-keepers[data-many] { display: grid; grid-template-columns: auto auto; justify-content: start; }
+@media (pointer: coarse) {
+  .tc-overlay .hw-hearth-keeper { min-height: 44px; box-sizing: border-box; }
+}
 .tc-overlay[data-input="touch"] .hw-hearth-bar .tc-button { min-height: 48px; min-width: 76px; padding: 4px 16px; font-size: max(14px, calc(26 * var(--tc-unit, 1px))); }
 /* Map stops are drawn small on a phone: give each a finger-sized place to land. */
 .tc-overlay[data-input="touch"] .hw-stop::before { content: ''; position: absolute; inset: -10px; border-radius: 50%; }
@@ -989,8 +1059,10 @@ export function touchSettingsSection(ctx: GameCtx): HTMLElement {
 export interface TouchKeepOut {
   /** The hands are on the field. */
   readonly shown: boolean;
-  /** The action buttons (Strike, Use and round them), with Use's place kept while it is hidden. */
+  /** The fighting buttons (Strike and round it), where the place has them. */
   readonly buttons: Readonly<Box>;
+  /** Use's own place, past the cluster: kept while it is hidden, since it comes and goes. */
+  readonly use: Readonly<Box>;
   /** The stick at rest (fixed, or a free stick's resting place). Empty when tapping to walk. */
   readonly stick: Readonly<Box>;
   /** The pause button. */
@@ -1012,7 +1084,10 @@ export function touchCovers(root: HTMLElement, x: number, y: number, margin = 0)
   const k = keepOuts.get(root);
   if (!k?.shown) return false;
   return (
-    inBox(k.buttons, x, y, margin) || inBox(k.stick, x, y, margin) || inBox(k.pause, x, y, margin)
+    inBox(k.buttons, x, y, margin) ||
+    inBox(k.use, x, y, margin) ||
+    inBox(k.stick, x, y, margin) ||
+    inBox(k.pause, x, y, margin)
   );
 }
 
@@ -1057,6 +1132,8 @@ const WATCH: MutationObserverInit = { childList: true, subtree: true, characterD
 const TAP_SCENES: readonly string[] = ['hearth', 'expedition', 'befriend'];
 /** The road's screen root says which Hollow is under a point (frame px), or -1. */
 type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
+/** Seconds Use's place stays a control after it fades. */
+const USE_GONE = 0.6;
 const USE = 0;
 const STRIKE = 1;
 const PAUSE = 8;
@@ -1121,6 +1198,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
   // Use: a picture, the verb of what it will do here ("Gather"), "hold" when it needs holding,
   // and a ring that fills while it is held.
   const useName = line('touch.use');
+  const offerName = line('touch.offer');
   const useIcon = icon(doc, 'use');
   const useWord = h('span', null, useName);
   const useHold = h('small');
@@ -1200,6 +1278,10 @@ export function installTouch(ctx: GameCtx): TouchControls {
   let stepCd = '';
   let eatOff = false;
   let useLive = false;
+  /** The fighting kit is in the hands here: the road, or a lit hearth. */
+  let kit = false;
+  let placingSeen = '';
+  let useGone = 0;
   let useHolds = false;
   let useVerb = '';
   let holdShown = '';
@@ -1209,7 +1291,6 @@ export function installTouch(ctx: GameCtx): TouchControls {
   let kind: TouchMove = 'float';
   let leftHanded = false;
   let haptics = true;
-  let big: 'strike' | 'interact' = 'strike';
   const moveKind = (): TouchMove => {
     const want = ctx.settings.get().touchMove;
     return want === 'tap' && !TAP_SCENES.includes(scene) ? 'float' : want;
@@ -1413,9 +1494,10 @@ export function installTouch(ctx: GameCtx): TouchControls {
    * place is kept while it is hidden: it comes and goes with what is in reach.
    */
   const present = (slot: number): boolean => {
-    if (slot === USE) return true;
-    if (slot === STRIKE) return scene !== 'befriend';
-    if (scene !== 'expedition') return false;
+    // Use's place is its own while it shows, and for a moment after (the thumb going for it as
+    // the bush goes bare lands there); the rest of the time the ground under it is ground.
+    if (slot === USE) return useLive || useGone > 0 || scene === 'befriend';
+    if (!kit) return false;
     return slot < 4 || !buttons[slot]!.hidden;
   };
   const dropButtons = (): void => {
@@ -1514,7 +1596,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
    * or -1. Asked once, on the tap.
    */
   const hollowUnder = (x: number, y: number): number => {
-    if (scene !== 'expedition' || screenEl === null) return -1;
+    if (!kit || screenEl === null) return -1;
     ctx.surface.clientToLogical(x + viewL, y + viewT, logical);
     return (screenEl as HollowPick).hwHollowAt?.(logical.x, logical.y) ?? -1;
   };
@@ -1681,10 +1763,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     // The road says which Hollow a strike would reach (D-016). With one in reach, a tap near it
     // stops a strike's step short and swings; with none, the tap is only a walk.
     // A tap on a Hollow itself is a strike however far off it stands: walk into reach, swing.
-    const hollows =
-      scene === 'expedition' && (tapHollow >= 0 || Number(screenEl?.dataset.target ?? -1) >= 0)
-        ? 1
-        : 0;
+    const hollows = kit && (tapHollow >= 0 || Number(screenEl?.dataset.target ?? -1) >= 0) ? 1 : 0;
     const reach = !held && tapQuick && hollows > 0 ? TAP_STRIKE_REACH : TAP_ARRIVE;
     const res = walk.step(hx, hy, dt, reach, !held);
     state.setStick(walk.v[0], walk.v[1]);
@@ -1721,6 +1800,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
   const keep = {
     shown: false,
     buttons: { left: 0, top: 0, right: 0, bottom: 0 },
+    use: { left: 0, top: 0, right: 0, bottom: 0 },
     stick: { left: 0, top: 0, right: 0, bottom: 0 },
     pause: { left: 0, top: 0, right: 0, bottom: 0 },
   };
@@ -1756,14 +1836,17 @@ export function installTouch(ctx: GameCtx): TouchControls {
   const publishKeep = (): void => {
     keep.shown = shown;
     clear(keep.buttons);
+    clear(keep.use);
     clear(keep.stick);
     clear(keep.pause);
     if (shown) {
-      for (let i = 0; i < PAUSE; i++) {
+      for (let i = STRIKE; i < PAUSE; i++) {
         if (!present(i)) continue;
         const sp = spots[i]!;
         grow(keep.buttons, sp.x + viewL, sp.y + viewT, sp.size / 2 + 4);
       }
+      const us = spots[USE]!;
+      grow(keep.use, us.x + viewL, us.y + viewT, us.size / 2 + 4);
       if (kind !== 'tap') grow(keep.stick, restX + viewL, restY + viewT, stick.radius);
       const ps = spots[PAUSE]!;
       grow(keep.pause, ps.x + viewL, ps.y + viewT, 24);
@@ -1800,13 +1883,13 @@ export function installTouch(ctx: GameCtx): TouchControls {
       frame.right = viewW;
       frame.bottom = viewH;
     }
-    const at = pausePlace({ width: view.width, height: view.height }, frame);
+    clusterLayout({ width: viewW, height: viewH }, leftHanded, spots);
+    const at = pausePlace({ width: view.width, height: view.height }, frame, 48, spots);
     pause.style.right = `${at.right}px`;
     pause.style.top = `${at.top}px`;
     const ps = spots[PAUSE]!;
     ps.x = viewW - at.right - 24;
     ps.y = at.top + 24;
-    clusterLayout({ width: viewW, height: viewH }, leftHanded, spots, big);
     for (let i = 0; i < PAUSE; i++) {
       const spot = spots[i]!;
       const st = buttons[i]!.style;
@@ -1874,13 +1957,15 @@ export function installTouch(ctx: GameCtx): TouchControls {
   let watching = false;
   offs.push(() => watch.disconnect());
   const setUse = (verb: string, hold: boolean, live: boolean): void => {
+    if (useLive && !live) useGone = USE_GONE;
     useLive = live;
     useHolds = hold;
-    const word = verb || useName;
+    // In the meadow the one thing the button ever does is offer, lit or not.
+    const word = verb || (scene === 'befriend' ? offerName : useName);
     if (word !== useVerb) {
       useVerb = word;
       useWord.textContent = word;
-      useIcon.path.setAttribute('d', ICONS[verbIcon(verb)]);
+      useIcon.path.setAttribute('d', ICONS[verbIcon(verb || (word === offerName ? word : ''))]);
     }
     const small = hold ? line('touch.hold') : '';
     if (useHold.textContent !== small) useHold.textContent = small;
@@ -1915,26 +2000,24 @@ export function installTouch(ctx: GameCtx): TouchControls {
       scene = name;
       layer.dataset.scene = name;
       heroStr = '';
-      const nextBig = name === 'befriend' ? 'interact' : 'strike';
-      const nextKind = moveKind();
-      if (nextBig !== big || nextKind !== kind) {
-        big = nextBig;
-        applySettings();
-      }
+      if (moveKind() !== kind) applySettings();
     }
     eatFrom = null;
     eatN = null;
     stepFrom = null;
     promptEl = null;
     for (const b of blessings) b.from = null;
+    let nextKit = false;
     let want = '';
     let word = '';
     let hold = false;
     let live = false;
     if (el && PLAY_SCENES.includes(name)) {
-      if (name === 'expedition') {
+      nextKit = name === 'expedition' || (name === 'hearth' && 'fight' in el.dataset);
+      if (nextKit) {
+        // The road's pack, or the hearth's (the same bar is at both).
         eatFrom = el.querySelector<HTMLElement>('.hwx-pack .hw-keys');
-        eatN = el.querySelector<HTMLElement>('.hwx-pack .hwx-item span');
+        eatN = el.querySelector<HTMLElement>('.hwx-pack .hwx-item span, .hw-hearth-eat-n');
         stepFrom = el.querySelector<HTMLElement>('.hwx-slot[data-act="sidestep"]');
         for (const slot of el.querySelectorAll<HTMLElement>('.hwx-slot[data-blessing]')) {
           const b = blessings[Number(slot.dataset.slot)];
@@ -1989,6 +2072,13 @@ export function installTouch(ctx: GameCtx): TouchControls {
       const off = b.from === null;
       if (b.el.hidden !== off) b.el.hidden = off;
     }
+    if (nextKit !== kit) {
+      kit = nextKit;
+      layer.toggleAttribute('data-arms', kit);
+      if (!kit) dropButtons();
+    }
+    placingSeen = el?.getAttribute('data-placing') || '';
+    layer.toggleAttribute('data-full', kit && placingSeen !== '');
     setUse(word, hold, live);
     if ((layer.dataset.want ?? '') !== want) layer.dataset.want = want;
     pad.toggleAttribute('data-want', want === 'move');
@@ -2029,7 +2119,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
       eatText = n;
       eatCount.textContent = n;
     }
-    const off = (eatFrom?.hasAttribute('data-hide') ?? false) || n === '0';
+    // Nothing to eat, or a berry still working (the scene says so): Eat waits, dimmed.
+    const off =
+      (eatFrom?.hasAttribute('data-hide') ?? false) ||
+      n === '0' ||
+      screenEl?.dataset.eating === '1';
     if (off !== eatOff) {
       eatOff = off;
       eat.toggleAttribute('data-off', off);
@@ -2077,6 +2171,12 @@ export function installTouch(ctx: GameCtx): TouchControls {
           watch.observe(hud, WATCH);
           dirty = true;
         }
+        // The hearth says its kit and a plan in the hand as attributes (not watched): ask.
+        if (scene === 'hearth' && screenEl !== null) {
+          if (screenEl.hasAttribute('data-fight') !== kit) dirty = true;
+          else if (kit && (screenEl.getAttribute('data-placing') || '') !== placingSeen)
+            dirty = true;
+        }
         if (dirty) {
           dirty = false;
           rescan();
@@ -2089,6 +2189,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
         mode === 'touch' && screenEl !== null && PLAY_SCENES.includes(scene) && !ui.stack.hasModal;
       if (next !== shown) show(next);
       if (!shown) return;
+      if (useGone > 0) useGone -= dt;
       if (kind === 'tap') driveTap(dt);
       if (noT > 0) {
         noT -= dt;

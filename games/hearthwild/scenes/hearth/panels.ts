@@ -7,7 +7,7 @@
 import { h, type PanelHandle } from '@thunderclap-engine/engine/ui';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { GEAR_DEFS } from '../../content/gear';
-import { RANK_AT, SLOT_RANKS } from '../../content/hearth';
+import { SLOT_RANKS } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
 import { line } from '../../content/lines';
 import {
@@ -62,7 +62,7 @@ import {
 } from '../../rules/types';
 import { button, openPanel } from '../../ui/kit';
 import { iconImg } from './hud';
-import { comfortOf, workersOf } from './world';
+import { comfortOf, warmthFill, workersOf } from './world';
 
 export type PanelName =
   'plans' | 'keeper' | 'ledger' | 'hearthstone' | 'gear' | 'store' | 'morning';
@@ -637,7 +637,6 @@ export class HomePanels {
         const state = this.host.state();
         const open = openSlots(state);
         const w = warmthProgress(state);
-        const from = RANK_AT[state.rank - 1] ?? 0;
         root.append(p('hw-lead', line('ui.hearthstone.lead')));
 
         // Carried.
@@ -674,7 +673,7 @@ export class HomePanels {
           } else if (!blessing) {
             if (empty < 0) empty = i;
             el.dataset.state = 'empty';
-            el.append(p(null, line('ui.hearthstone.slotEmpty')));
+            el.append(p(null, line('hearthScene.hearthstone.slotEmpty')));
           } else {
             el.dataset.state = 'carried';
             el.append(
@@ -740,7 +739,8 @@ export class HomePanels {
           h(
             'div',
             { class: 'hw-costs' },
-            this.bar(w.next === null ? 1 : (w.warmth - from) / Math.max(1, w.next - from)),
+            // The same fill as the bar on the page: warmth of the next level's need.
+            this.bar(warmthFill(w.warmth, w.next)),
             h(
               'span',
               null,
@@ -770,10 +770,11 @@ export class HomePanels {
             }),
           );
         }
-        root.append(this.closeRow(...foot));
+        // What resting does, said before the button that does it (never a stray line after).
         if (!this.host.tutorial()) {
-          root.append(p('hw-dim', line('ui.hearthstone.rest.hint')));
+          root.append(p('hw-dim', line('hearthScene.hearthstone.restHint')));
         }
+        root.append(this.closeRow(...foot));
       },
       focus,
     );
@@ -853,6 +854,10 @@ export class HomePanels {
             const foot = h('div', { class: 'hw-row' }, go);
             if (why) foot.append(h('span', { class: 'hw-why' }, why));
             body.append(foot);
+            // Short of fibre: say where fibre comes from, here where it is first needed.
+            if (!next.locked && (next.cost.fibre ?? 0) > state.stock.fibre) {
+              body.append(p('hw-dim', line('hearthScene.gear.fibre')));
+            }
           } else {
             body.append(p('hw-good', line('ui.forge.best')));
           }

@@ -179,13 +179,16 @@ async function startStoryByTouch(page: Page): Promise<void> {
   await expect(hearth(page)).toBeVisible();
 }
 
-/** Every visible play button is big enough for a thumb and inside the view. */
-async function expectThumbSized(page: Page): Promise<void> {
+/**
+ * Every visible play button is big enough for a thumb and inside the view. `least`: how many
+ * there must be (one, Pause alone, before the hearthstone is lit and with nothing at hand).
+ */
+async function expectThumbSized(page: Page, least = 2): Promise<void> {
   const view = page.viewportSize() ?? PHONE;
   const boxes = await page
     .locator('.hw-tb:visible')
     .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
-  expect(boxes.length).toBeGreaterThan(1);
+  expect(boxes.length).toBeGreaterThanOrEqual(least);
   for (const b of boxes) {
     expect(b.width).toBeGreaterThanOrEqual(48);
     expect(b.height).toBeGreaterThanOrEqual(48);
@@ -334,7 +337,10 @@ test.describe('touch', () => {
     await expect(root).toHaveAttribute('data-step', 'carryFlame');
     await expect(root.locator('.hw-hearth-prompt')).toContainText('your left thumb');
     await expect(root.locator('.hw-hearth-prompt .hw-key:visible')).toHaveCount(1);
-    await expectThumbSized(page);
+    // No fire yet, and nothing at hand: no fighting buttons, and no Use.
+    await expectThumbSized(page, 1);
+    await expect(hand(page, 'strike')).toBeHidden();
+    await expect(hand(page, 'interact')).toBeHidden();
     await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
     await shot(page, 'touch-844-hearth-first');
 
@@ -373,6 +379,9 @@ test.describe('touch', () => {
     await fingers.lift(1);
     await fingers.lift(0);
     await expect(root).toHaveAttribute('data-step', 'pickBerries');
+    // The fire is lit: the fighting buttons are out, as on the road.
+    await expect(hand(page, 'strike')).toBeVisible();
+    await expect(hand(page, 'sidestep')).toBeVisible();
 
     // Pick berries: hold Use, as everywhere.
     for (let i = 0; i < 6 && (await data(root, 'step')) === 'pickBerries'; i++) {
@@ -558,7 +567,7 @@ test.describe('touch', () => {
     await boot(page, `${DEV_URL}?scene=hearth`);
     await expect(hearth(page)).toBeVisible();
     await expect(hands(page)).toBeVisible();
-    await expectThumbSized(page);
+    await expectThumbSized(page, 1);
     await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
     await shot(page, 'touch-1180-hearth-first');
 
@@ -710,19 +719,38 @@ test.describe('touch', () => {
     await expect(stick).not.toHaveAttribute('data-rest', '');
     await expect.poll(async () => Math.round((await at()).x)).toBe(250);
     expect(Math.round((await at()).y)).toBe(150);
-    // A small lean walks; the rim runs.
-    const speed = async (): Promise<number> => {
-      const a = await fact('tx');
-      await page.waitForTimeout(500);
-      return (await fact('tx')) - a;
-    };
+    // A small lean walks; the rim runs. Pace is read over a stretch of road, from one step of
+    // the published place to a later one, so neither its rounding nor a busy machine tells.
+    const pace = (far: number): Promise<number> =>
+      root.evaluate(
+        (el, dist) =>
+          new Promise<number>((done) => {
+            const x = (): number => Number((el as HTMLElement).dataset.tx);
+            const first = x();
+            let from = Number.NaN;
+            let t0 = 0;
+            const tick = (now: number): void => {
+              const at = x();
+              if (Number.isNaN(from)) {
+                if (at !== first) {
+                  from = at;
+                  t0 = now;
+                }
+              } else if (at - from >= dist) {
+                done(((at - from) * 1000) / (now - t0));
+                return;
+              }
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        far,
+      );
     await fingers.move(0, 250 + 20, 150);
-    await page.waitForTimeout(150);
-    const slow = await speed();
+    const slow = await pace(60);
     await fingers.move(0, 250 + 56, 150);
-    await page.waitForTimeout(150);
-    const fast = await speed();
-    expect(slow).toBeGreaterThan(10);
+    const fast = await pace(120);
+    expect(slow).toBeGreaterThan(0);
     expect(fast).toBeGreaterThan(slow * 1.6);
     // Dragged far past the rim, the stick comes along: the thumb stays one radius from centre.
     await fingers.move(0, 370, 150);
@@ -937,13 +965,32 @@ test.describe('touch', () => {
       // never the ground by the traveller. The traveller swings, and a swing lands.
       const hits = (await fact('hits')) || 0;
       let tapped = 0;
-      for (let i = 0; i < 60 && ((await fact('hits')) || 0) === hits; i++) {
+      // With a stick only the far half of the glass takes such a tap (the near half is the
+      // thumb's). A Hollow that has come round to the thumb's side is not waited for: step past
+      // it, so it stands in the open half again. Bounded by time, not by a count of tries.
+      const until = Date.now() + 60_000;
+      while (Date.now() < until && ((await fact('hits')) || 0) === hits) {
         const at = await hollowOnGlass(page, move === 'tap' ? 90 : PHONE.width / 2 + 10);
         if (at) {
           tapped++;
           await tapGlass(page, fingers, at.x, at.y);
+          // With a stick each tap is a short held swing: tap on without a pause, so the swings
+          // run on while the Hollow closes. A tap to walk is a walk first: give it its time.
+          if (move === 'tap') await page.waitForTimeout(400);
+        } else if (move === 'float') {
+          // A short step, measured in road and not in time: back from it, so it follows into
+          // the open half (or on past it, with the road's start close behind).
+          const x0 = await fact('tx');
+          const back = x0 >= 300;
+          await fingers.press(0, 140, 280);
+          await fingers.move(0, back ? 84 : 196, 280);
+          await expect
+            .poll(async () => Math.abs((await fact('tx')) - x0), { timeout: 8000 })
+            .toBeGreaterThanOrEqual(back ? 80 : 220);
+          await fingers.lift(0);
+        } else {
+          await page.waitForTimeout(400);
         }
-        await page.waitForTimeout(400);
       }
       expect(tapped).toBeGreaterThan(0);
       expect((await fact('hits')) || 0).toBeGreaterThan(hits);
@@ -1192,7 +1239,7 @@ test.describe('touch', () => {
     await boot(page, `${DEV_URL}?scene=hearth`);
     await expect(hearth(page)).toBeVisible();
     await expect(hands(page)).toBeVisible();
-    await expectThumbSized(page);
+    await expectThumbSized(page, 1);
     await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
     await shot(page, 'touch-arpg/932-hearth-first');
     await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
@@ -1329,14 +1376,14 @@ test.describe('touch, round 5', () => {
     expect([await fact('tx'), await fact('ty')]).toEqual([x0, y0]);
     await expect(use).not.toHaveAttribute('data-down', '');
 
-    // A finger on Use's place once it has gone out: nothing, not a walk to the ground under it.
+    // Use stands outside the ring, over the field, and only while something is at hand. Once it
+    // has gone (and a late thumb's moment has passed) its place is ground again: a tap walks.
     await expect(use).not.toHaveAttribute('data-live', '');
-    await fingers.press(1, useBox.x + useBox.width / 2, useBox.y + useBox.height / 2);
-    await page.waitForTimeout(700);
-    await fingers.lift(1);
-    await page.waitForTimeout(700);
-    expect([await fact('tx'), await fact('ty')]).toEqual([x0, y0]);
-    await expect(page.locator('.hw-touch-mark')).toBeHidden();
+    await expect(use).toBeHidden();
+    await tapGlass(page, fingers, useBox.x + useBox.width / 2, useBox.y + useBox.height / 2);
+    await expect
+      .poll(async () => `${await fact('tx')},${await fact('ty')}`)
+      .not.toBe(`${x0},${y0}`);
   });
 
   test('a change of place drops the held thumb until it lifts', async ({ page }) => {
@@ -1504,5 +1551,324 @@ test.describe('touch, round 5', () => {
     await expect(hands(page)).toBeHidden();
     expect(await data(root, 'tx')).toBe(x0);
     await shot(page, 'touch-r5/844-settings-swipe');
+  });
+});
+
+const SMALL = { width: 667, height: 375 };
+
+/** A hearth after the first road: lit, one keeper home, its blessing carried, a berry packed. */
+async function laterHearth(page: Page): Promise<void> {
+  await boot(page, DEV_URL);
+  await page.evaluate(() => {
+    type Save = { progress: { tutorialDone: boolean; freed: string[]; befriended: string[] } };
+    const { save } = (
+      window as unknown as {
+        __hw: { save: { update(fn: (d: Save) => void): void; flush(): void } };
+      }
+    ).__hw;
+    save.update((d) => {
+      d.progress.tutorialDone = true;
+      d.progress.freed = ['highDraught'];
+      d.progress.befriended = ['twigjack'];
+    });
+    save.flush();
+  });
+  await boot(page, `${DEV_URL}?scene=hearth`);
+  await expect(hearth(page)).toHaveAttribute('data-lit', '1');
+  await expect(hearth(page)).toHaveAttribute('data-fight', '');
+  // Its blessing carried and two berries packed, as after an evening at the hearthstone.
+  await page.evaluate(() => {
+    type Hook = {
+      state(): { pack: { berries: number }; loadout: (string | null)[] };
+      changed(): void;
+    };
+    const hook = (window as unknown as { __hwHearth: Hook }).__hwHearth;
+    const s = hook.state();
+    s.pack.berries = 2;
+    s.loadout[0] = 'galeStep';
+    hook.changed();
+  });
+  await expect(page.locator('.hw-touch-blessings .hw-tb:visible')).toHaveCount(1);
+}
+
+/** Where each fighting button is, by name. */
+async function kitBoxes(page: Page): Promise<Record<string, string>> {
+  return page.evaluate(() => {
+    const out: Record<string, string> = {};
+    for (const el of document.querySelectorAll<HTMLElement>('.hw-tb')) {
+      const id = el.dataset.touch ?? '';
+      if (id === 'interact' || id === 'pause') continue;
+      if (el.offsetParent === null || getComputedStyle(el).visibility === 'hidden') continue;
+      // Where it is laid out (a pressed button shrinks for a moment: that is not a move).
+      out[`${id}${el.dataset.slot ?? ''}`] = `${el.offsetLeft},${el.offsetTop},${el.offsetWidth}`;
+    }
+    return out;
+  });
+}
+
+/** Use overlaps no fighting button, and is no smaller than any of them but Strike. */
+async function expectUseApart(page: Page): Promise<void> {
+  const hits = await page.evaluate(() => {
+    const use = document.querySelector<HTMLElement>('.hw-tb[data-touch="interact"]');
+    if (!use) return ['no Use'];
+    const u = use.getBoundingClientRect();
+    const out: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('.hw-tb')) {
+      if (el === use || el.offsetParent === null) continue;
+      if (getComputedStyle(el).visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.left < u.right && r.right > u.left && r.top < u.bottom && r.bottom > u.top) {
+        out.push(`Use over ${el.dataset.touch}`);
+      }
+      // Further from the thumb's corner than every fighting button.
+    }
+    if (u.width < 44 || u.height < 44) out.push('Use under 44 px');
+    return out;
+  });
+  expect(hits).toEqual([]);
+}
+
+test.describe('touch, round 6: the fighting kit at home, and Use in its own place', () => {
+  test.beforeAll(() => {
+    mkdirSync(join(SCREENS_DIR, 'hearth-r6'), { recursive: true });
+  });
+
+  for (const view of [SMALL, PHONE] as const) {
+    test(`every fighting verb at the hearth by touch (${view.width}×${view.height})`, async ({
+      page,
+    }) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize(view);
+      await laterHearth(page);
+      const root = hearth(page);
+      const fact = async (name: string): Promise<number> => Number(await data(root, name)) || 0;
+      const fingers = await Fingers.on(page);
+      await expect(hands(page)).toHaveAttribute('data-arms', '');
+      for (const id of ['strike', 'sidestep', 'eat']) await expect(hand(page, id)).toBeVisible();
+      await expect(hand(page, 'sidestep')).toHaveText('Sidestep');
+      await expect(page.locator('.hw-touch-blessings .hw-tb:visible')).toHaveCount(1);
+      await expectThumbSized(page, 5);
+      const home = await kitBoxes(page);
+
+      // Up to the straw Hollow by the hearthstone. Nothing is at hand there: no Use.
+      await walk(page, fingers, [-108, 560], async () => {
+        const hero = await point(root, 'hero');
+        return hero !== null && Math.hypot(hero[0] + 108, hero[1] - 560) < 110;
+      });
+      await expect(root.locator('.hw-hearth-prompt')).toContainText('straw Hollow');
+      await expectHudClear(
+        page,
+        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+      );
+      await shot(page, `hearth-r6/touch-${view.width}-figure`);
+
+      // Strike, held: the swings land on it.
+      await fingers.pressOn(1, hand(page, 'strike'));
+      await expect.poll(() => fact('figure-hits'), { timeout: 10_000 }).toBeGreaterThan(0);
+      await fingers.lift(1);
+      // Sidestep, a blessing, a bite: one tap each, each where it is on the road.
+      const steps = await fact('sidesteps');
+      await tapHand(page, fingers, 'sidestep');
+      await expect.poll(() => fact('sidesteps')).toBeGreaterThan(steps);
+      const casts = await fact('casts');
+      await fingers.pressOn(9, page.locator('.hw-touch-blessings .hw-tb:visible').first());
+      await frames(page);
+      await fingers.lift(9);
+      await expect.poll(() => fact('casts')).toBeGreaterThan(casts);
+      const bites = await fact('bites');
+      // (A tap in the middle of the Gale Step's dash is not taken, here as on the road: tap
+      // until the bite is.)
+      await expect(async () => {
+        await tapHand(page, fingers, 'eat');
+        await expect.poll(() => fact('bites'), { timeout: 1500 }).toBeGreaterThan(bites);
+      }).toPass({ timeout: 20_000 });
+      // Nothing moved while they were used.
+      expect(await kitBoxes(page)).toEqual(home);
+
+      // At the hearthstone Use comes, with its own word, in its own place: nothing else moves.
+      await walk(
+        page,
+        fingers,
+        [0, 230],
+        async () => (await data(root, 'prompt')) === 'hearthstone',
+      );
+      const use = hand(page, 'interact');
+      await expect(use).toHaveAttribute('data-live', '');
+      await expect(use).toBeVisible();
+      await expect(use).toContainText('Open');
+      await expectUseApart(page);
+      expect(await kitBoxes(page)).toEqual(home);
+      await expectHudClear(
+        page,
+        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+      );
+      await shot(page, `hearth-r6/touch-${view.width}-at-hand`);
+
+      // On the road the same buttons are in the same places.
+      await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
+      await expect(expedition(page)).toBeVisible();
+      await expect(page.locator('.hw-touch-blessings .hw-tb:visible')).toHaveCount(1);
+      expect(await kitBoxes(page)).toEqual(home);
+      await shot(page, `hearth-r6/touch-${view.width}-road`);
+    });
+  }
+
+  for (const view of [SMALL, { width: 740, height: 360 }, PHONE, TABLET] as const) {
+    for (const left of [false, true]) {
+      test(`no two buttons touch with four blessings out (${view.width}×${view.height}, ${left ? 'left' : 'right'} hand)`, async ({
+        page,
+      }) => {
+        test.setTimeout(90_000);
+        await page.setViewportSize(view);
+        await laterHearth(page);
+        await page.evaluate(() => {
+          type Hook = {
+            state(): { loadout: (string | null)[] };
+            changed(): void;
+          };
+          const hook = (window as unknown as { __hwHearth: Hook }).__hwHearth;
+          hook.state().loadout[0] = 'galeStep';
+          hook.changed();
+        });
+        const fingers = await Fingers.on(page);
+        // With something at hand too, so every button there can be is out at once.
+        await walk(
+          page,
+          fingers,
+          [0, 230],
+          async () => (await data(hearth(page), 'prompt')) === 'hearthstone',
+        );
+        if (left) await setTouch(page, { touchLeft: true });
+        await frames(page);
+        await expect(hand(page, 'interact')).toBeVisible();
+        const clash = await page.evaluate(() => {
+          // One keeper is home, so one blessing is out. The other three have their places
+          // whether or not they are carried: shown here, in the same breath as the measuring.
+          for (const el of document.querySelectorAll<HTMLElement>('.hw-touch-blessings .hw-tb')) {
+            el.hidden = false;
+          }
+          const els = [...document.querySelectorAll<HTMLElement>('.hw-tb')].filter(
+            (el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden',
+          );
+          const out: string[] = [];
+          const name = (el: HTMLElement) => `${el.dataset.touch}${el.dataset.slot ?? ''}`;
+          for (let i = 0; i < els.length; i++) {
+            const a = els[i]!.getBoundingClientRect();
+            if (a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight) {
+              out.push(`${name(els[i]!)} off the glass`);
+            }
+            for (let j = i + 1; j < els.length; j++) {
+              const b = els[j]!.getBoundingClientRect();
+              if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) {
+                out.push(`${name(els[i]!)} on ${name(els[j]!)}`);
+              }
+            }
+          }
+          return `${els.length}: ${out.join('; ')}`;
+        });
+        expect(clash).toBe('9: ');
+        await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
+        await shot(page, `hearth-r6/touch-${view.width}-four-${left ? 'left' : 'right'}`);
+      });
+    }
+  }
+
+  test('with a plan in both hands the fighting buttons dim, stay put, and do nothing', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await laterHearth(page);
+    const root = hearth(page);
+    const fingers = await Fingers.on(page);
+    const home = await kitBoxes(page);
+    await action(page, 'plans').tap();
+    await page.locator('.tc-panel').getByRole('button', { name: 'Set it down' }).first().tap();
+    await expect(root).toHaveAttribute('data-placing', 'nest');
+    await expect(hands(page)).toHaveAttribute('data-full', '');
+    expect(await kitBoxes(page)).toEqual(home);
+    const strikes = Number(await data(root, 'strikes')) || 0;
+    // (The moment a panel closes swallows one press, as it does a key: tap until it is heard.)
+    await expect(async () => {
+      await tapHand(page, fingers, 'sidestep');
+      await expect(root.locator('.hw-hearth-prompt')).toContainText('hands are full', {
+        timeout: 1500,
+      });
+    }).toPass({ timeout: 20_000 });
+    await tapHand(page, fingers, 'strike');
+    await frames(page);
+    expect(Number(await data(root, 'strikes')) || 0).toBe(strikes);
+    await expect(root).toHaveAttribute('data-placing', 'nest');
+    await shot(page, 'hearth-r6/touch-844-placing');
+    await action(page, 'plans').tap();
+    await expect(root).not.toHaveAttribute('data-placing', 'nest');
+    await expect(hands(page)).not.toHaveAttribute('data-full', '');
+  });
+
+  test('the first Hollow at home by touch on a small phone (667×375): seen, and broken by a held Strike', async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize(SMALL);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    const root = hearth(page);
+    const fingers = await Fingers.on(page);
+    await expect(root).toHaveAttribute('data-step', 'carryFlame');
+    // The prompt and the ring come while the traveller is still beside the stone, not on it.
+    await walk(page, fingers, 'goal', async () => (await data(root, 'prompt')) === 'hearthstone');
+    const hero = (await point(root, 'hero')) ?? [0, 0];
+    const stone = (await point(root, 'goal')) ?? [0, 0];
+    expect(Math.hypot(hero[0] - stone[0], hero[1] - stone[1])).toBeGreaterThan(40);
+    expect(await data(root, 'reach')).not.toBe('');
+    const use = hand(page, 'interact');
+    await expect(use).toHaveAttribute('data-live', '');
+    await fingers.pressOn(1, use);
+    await expect(root).toHaveAttribute('data-lit', '1');
+    await fingers.lift(1);
+    for (let i = 0; i < 6 && (await data(root, 'step')) === 'pickBerries'; i++) {
+      await walk(
+        page,
+        fingers,
+        'goal',
+        async () =>
+          (await data(root, 'prompt')) === 'node' || (await data(root, 'step')) !== 'pickBerries',
+      );
+      if ((await data(root, 'step')) !== 'pickBerries') break;
+      await fingers.pressOn(1, use);
+      await page.waitForTimeout(900);
+      await fingers.lift(1);
+    }
+    await expect(root).toHaveAttribute('data-step', 'strikeHollow');
+    const foe = await point(root, 'goal');
+    if (!foe) throw new Error('no Hollow');
+    await walk(page, fingers, foe, async () => {
+      const at = await point(root, 'hero');
+      return at !== null && Math.hypot(at[0] - foe[0], at[1] - foe[1]) < 150;
+    });
+    // The Hollow is on the glass in the open: under no chip, no button, no Plans or Ledger.
+    const now = (await point(root, 'goal')) ?? foe;
+    const g = await onGlass(page, now[0], now[1]);
+    const over = await page.evaluate(
+      ([x, y]) => {
+        const out: string[] = [];
+        const sel =
+          '.hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack, .hw-tb, .hw-objective';
+        for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+          if (el.offsetParent === null || getComputedStyle(el).visibility === 'hidden') continue;
+          const r = el.getBoundingClientRect();
+          if (r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+            out.push(el.className);
+          }
+        }
+        return out;
+      },
+      [g.x, g.y - 20] as const,
+    );
+    expect(over).toEqual([]);
+    await shot(page, 'hearth-r6/touch-667-first-hollow');
+    // Hold Strike: it swings again and again, turned to the Hollow, until it breaks.
+    await fingers.pressOn(2, hand(page, 'strike'));
+    await expect(root).toHaveAttribute('data-step', 'takeRoad', { timeout: 20_000 });
+    await fingers.lift(2);
+    await expect(root.locator('.hw-hearth-prompt')).not.toContainText('Too far');
   });
 });

@@ -164,7 +164,17 @@ const CSS = /* css */ `
   0%, 100% { box-shadow: 4px 5px 0 var(--hw-ink-soft), 0 0 0 rgba(255, 217, 131, 0); }
   50% { box-shadow: 4px 5px 0 var(--hw-ink-soft), 0 0 34px rgba(255, 217, 131, 0.95); }
 }
+/* The road's action slots, in the road's place: foot of the page, in the middle. */
+.tc-overlay .hw-hearth-fight {
+  position: absolute; left: 0; right: 0; bottom: 30px; display: flex; justify-content: center;
+}
+.tc-overlay .hw-hearth-fight .hwx-bar[data-off] { opacity: 0.45; filter: grayscale(0.8); }
+/* The prompt stands above the slots (by touch the slots are the thumb's buttons instead). */
+.tc-overlay:not([data-input="touch"]) .hw-hearth[data-fight] .hw-hearth-prompt { bottom: 212px; }
 .tc-overlay .hw-hearth-pack { position: absolute; right: 28px; bottom: 30px; }
+.tc-overlay .hw-hearth-pack .hw-key { min-width: 38px; height: 38px; font-size: 21px; }
+.tc-overlay .hw-hearth-pack-note { font-size: 19px; font-weight: 700; color: #5a4326; }
+.tc-overlay[data-input="touch"] .hw-hearth-pack .hw-keys { display: none; }
 .tc-overlay .hw-hearth-pack .hw-chip { gap: 10px; }
 .tc-overlay .hw-hearth-pack-words { display: flex; flex-direction: column; line-height: 1.1; }
 .tc-overlay .hw-hearth-heal { display: flex; align-items: center; gap: 7px; font-size: 19px; font-weight: 600; color: #7c3320; }
@@ -181,7 +191,8 @@ const CSS = /* css */ `
 
 /* ── Panels ──────────────────────────────────────────────────────────────── */
 .tc-overlay .hw-home-panel { max-width: 1640px; }
-.tc-overlay .hw-home-panel .hw-live { max-height: 790px; overflow-y: auto; padding: 4px 14px 10px 4px; }
+/* The panel itself scrolls (D-044): no second scroller inside it. */
+.tc-overlay .hw-home-panel .hw-live { padding: 4px 14px 10px 4px; }
 .tc-overlay .hw-home-panel .hw-said {
   margin: 10px 0 0; padding: 8px 18px; font-size: 24px; font-weight: 600;
   border-left: 10px solid var(--hw-lantern); background: rgba(255, 250, 232, 0.7);
@@ -198,7 +209,8 @@ const CSS = /* css */ `
 .tc-overlay .hw-home-panel .hw-good { font-size: 23px; color: #46602f; font-weight: 600; }
 .tc-overlay .hw-home-panel .tc-button { min-height: 54px; padding: 4px 24px; font-size: 25px; }
 .tc-overlay .hw-home-panel img { display: block; flex: none; }
-.tc-overlay .hw-cards { display: grid; grid-template-columns: repeat(2, minmax(560px, 1fr)); gap: 14px; }
+/* Two abreast where two fit, one column on a narrow panel: never a card cut off at the edge. */
+.tc-overlay .hw-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); gap: 14px; }
 .tc-overlay .hw-cards[data-gear] { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 1560px; max-width: 100%; }
 .tc-overlay .hw-cards[data-gear] .hw-card { gap: 6px 14px; padding: 12px 14px; }
 .tc-overlay .hw-cards[data-gear] .hw-card h4 { font-size: 30px; flex-direction: column; gap: 2px; }

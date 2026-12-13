@@ -327,6 +327,28 @@ export function spotDistance(s: Spot, x: number, y: number): number {
 }
 
 /**
+ * The traveller as drawn, from the feet (where they stand): half as wide, and as tall. A thing
+ * the body touches is in reach, so the prompt and the gold ring come when the picture says the
+ * traveller is next to it, not a step later when they stand on it (walking up to a thing from
+ * below, the hat reaches it long before the feet do).
+ */
+export const BODY = { hw: 40, tall: 190, touch: 24 } as const;
+
+/** The gap between the traveller's drawn body, standing at (x, y), and a spot's box. */
+export function bodyGap(s: Spot, x: number, y: number): number {
+  return boxDistance(x, y - BODY.tall / 2, s.x, s.y, s.hw + BODY.hw, s.hh + BODY.tall / 2);
+}
+
+/**
+ * Within reach: near enough by the spot's own measure, or (a fixed thing) touched by the
+ * traveller's body. One rule for keys, a stick and a tap walk.
+ */
+export function inReach(s: Spot, x: number, y: number): boolean {
+  if (spotDistance(s, x, y) <= s.reach) return true;
+  return s.kind !== 'keeper' && bodyGap(s, x, y) <= BODY.touch;
+}
+
+/**
  * The nearest spot within its reach, or null.
  *
  * `keptKind`/`keptId` name the spot that has the prompt while the traveller stands still. If it
@@ -346,7 +368,7 @@ export function nearestSpot(
     for (let i = 0; i < n; i++) {
       const s = spots[i]!;
       if (s.kind !== keptKind || s.id !== keptId) continue;
-      noKeepers = !s.dull && spotDistance(s, x, y) <= s.reach;
+      noKeepers = !s.dull && inReach(s, x, y);
       break;
     }
   }
@@ -355,8 +377,8 @@ export function nearestSpot(
   for (let i = 0; i < n; i++) {
     const s = spots[i]!;
     if (noKeepers && s.kind === 'keeper') continue;
+    if (!inReach(s, x, y)) continue;
     const d = spotDistance(s, x, y);
-    if (d > s.reach) continue;
     // A keeper standing at a building should not hide the building: prefer the smaller box.
     // Nor should one waiting by the hearthstone take the hearthstone's place under E.
     // A picked-clean node never talks over something that can be used.
@@ -387,6 +409,14 @@ export function ghostCell(
   const cy = heroY + faceY * (ahead + (def.h * CELL) / 2 - CELL / 2);
   out.x = Math.round(cx / CELL - def.w / 2);
   out.y = Math.round(cy / CELL - def.h / 2);
+  return out;
+}
+
+/** The top-left cell of a plan held with its middle at (x, y), world px: under the pointer. */
+export function ghostAt(x: number, y: number, kind: BuildingId, out: Vec): Vec {
+  const def = BUILDING_DEFS[kind];
+  out.x = Math.round(x / CELL - def.w / 2);
+  out.y = Math.round(y / CELL - def.h / 2);
   return out;
 }
 
@@ -562,8 +592,6 @@ export function firstHollowSpot(state: HearthState, heroX: number, heroY: number
 
 // ── Striking the hearth's Hollow ─────────────────────────────────────────────────────────
 
-/** The hearth's Hollow is drawn wider than its body: the traveller stops this far from it. */
-export const FOE_BODY = HOLLOW_DEFS.stalker.radius + TRAVELLER.radius + 62;
 /** How far a swing reaches the Hollow, centre to centre: the staff plus its body. */
 export const FOE_REACH = TRAVELLER.strikeReach + HOLLOW_DEFS.stalker.radius;
 /**
@@ -571,28 +599,6 @@ export const FOE_REACH = TRAVELLER.strikeReach + HOLLOW_DEFS.stalker.radius;
  * further: it is the only one about, and a swing that turns away from it teaches the wrong fight.
  */
 export const FOE_TURN = 520;
-
-/**
- * Does a swing facing (fx, fy) land on a Hollow at (dx, dy) from the traveller? In reach and in
- * the arc, with the arc widened by the Hollow's width; one standing against the traveller is hit
- * whichever way the swing faces (as on the road).
- */
-export function swingLands(dx: number, dy: number, fx: number, fy: number): boolean {
-  const d = Math.hypot(dx, dy);
-  if (d > FOE_REACH) return false;
-  if (d <= FOE_BODY + 12) return true;
-  const slack = Math.asin(Math.min(1, HOLLOW_DEFS.stalker.radius / d));
-  return (dx * fx + dy * fy) / d >= Math.cos(TRAVELLER.strikeHalfArc + slack);
-}
-
-/** How far a swing steps in toward a Hollow `d` away (centre to centre), as on the road. */
-export function stepInToward(d: number): number {
-  const gap = d - HOLLOW_DEFS.stalker.radius;
-  if (gap >= TRAVELLER.autoAim.range) return 0;
-  const si = TRAVELLER.stepIn;
-  // Never into its body: the step ends where walking would stop.
-  return Math.max(0, Math.min(si.distance, gap - (TRAVELLER.strikeReach - si.stop), d - FOE_BODY));
-}
 
 /** Where to stand to strike a Hollow at (x, y): a step toward the hearthstone, in the warm. */
 export function strikeStand(x: number, y: number, out: Vec): Vec {

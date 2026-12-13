@@ -163,6 +163,45 @@ describe('labels and mode', () => {
 });
 
 describe('pausePlace', () => {
+  it('never touches a thumb button, at any size, either hand, with every blessing out', () => {
+    const sizes = [
+      [667, 375],
+      [740, 360],
+      [800, 360],
+      [844, 390],
+      [932, 430],
+      [1024, 768],
+      [1180, 820],
+      [1280, 720],
+    ] as const;
+    for (const [width, height] of sizes) {
+      for (const left of [false, true]) {
+        const view = { width, height };
+        const frame = { left: 0, top: 0, right: width, bottom: height };
+        const spots = clusterLayout(view, left, []);
+        const plain = pausePlace(view, frame);
+        const at = pausePlace(view, frame, 48, spots);
+        const box = { l: width - at.right - 48, t: at.top, r: width - at.right, b: at.top + 48 };
+        for (const sp of spots) {
+          const h = sp.size / 2;
+          const apart =
+            box.l >= sp.x + h + 4 ||
+            box.r <= sp.x - h - 4 ||
+            box.t >= sp.y + h + 4 ||
+            box.b <= sp.y - h - 4;
+          expect(apart, `${width}x${height} ${left ? 'left' : 'right'}`).toBe(true);
+        }
+        // Still on the glass, on its own side of the middle, and no more than a nudge higher.
+        expect(box.l).toBeGreaterThan(width / 2);
+        expect(box.r).toBeLessThanOrEqual(width - 12);
+        expect(plain.top - at.top).toBeLessThanOrEqual(5);
+        expect(at.top).toBeLessThanOrEqual(plain.top);
+        // Room enough already: it stays where it always was.
+        if (height >= 700 || left) expect(at).toEqual(plain);
+      }
+    }
+  });
+
   it('uses the side bar on a wide phone', () => {
     const at = pausePlace(
       { width: 844, height: 390 },
@@ -431,7 +470,11 @@ describe('tap to move', () => {
     expect(tapIntent('hearth', 0, true, false)).toBe('use');
     expect(tapIntent('hearth', 0, true, true)).toBe('none');
     expect(tapIntent('hearth', 0, false, false)).toBe('none');
-    expect(tapIntent('hearth', 3, false, false)).toBe('none');
+    // The hearth has the fighting kit: a Hollow (tonight's, or the straw one) is struck there too,
+    // but never with a plan in both hands.
+    expect(tapIntent('hearth', 3, false, false)).toBe('strike');
+    expect(tapIntent('hearth', 3, true, true)).toBe('none');
+    expect(tapIntent('expedition', 1, true, true)).toBe('none');
   });
 
   it('only walks in a meadow: the offer is the button, at a moment the player picks', () => {
@@ -479,9 +522,7 @@ describe('clusterLayout', () => {
   const each = (fn: (spots: Spot[], view: { width: number; height: number }) => void): void => {
     for (const view of views) {
       for (const left of [false, true]) {
-        for (const big of ['strike', 'interact'] as const) {
-          fn(clusterLayout(view, left, [], big), view);
-        }
+        fn(clusterLayout(view, left, []), view);
       }
     }
   };
@@ -493,7 +534,8 @@ describe('clusterLayout', () => {
     expect(touchUnit({ width: 568, height: 320 })).toBe(52);
     const spots = clusterLayout({ width: 844, height: 390 }, false, []);
     expect(spots[1]!.size).toBeCloseTo(81.9);
-    expect(spots[0]!.size).toBeCloseTo(62.79);
+    // Use is big too: the one thing at hand should be easy to hit.
+    expect(spots[0]!.size).toBeCloseTo(70.98);
   });
 
   it('keeps every button at least 48 px and inside the view', () => {
@@ -555,8 +597,24 @@ describe('clusterLayout', () => {
       expect(left[i]!.x).toBeCloseTo(view.width - right[i]!.x);
       expect(left[i]!.y).toBeCloseTo(right[i]!.y);
     }
-    // In the meadow there is no fighting: Use takes the corner.
-    expect(clusterLayout(view, false, [], 'interact')[0]!.x).toBeCloseTo(right[1]!.x);
+  });
+
+  it('keeps Use out of the ring under the thumb: past the blessings, up and inward', () => {
+    for (const view of views) {
+      const s = clusterLayout(view, false, []);
+      const from = (i: number): number => Math.hypot(s[i]!.x - s[1]!.x, s[i]!.y - s[1]!.y);
+      // Step and Eat are the inner ring, the blessings the outer one; Use is beyond them all.
+      for (let i = 2; i < 8; i++) expect(from(0)).toBeGreaterThan(from(i) + s[i]!.size / 2);
+      expect(from(2)).toBeCloseTo(from(3));
+      expect(from(4)).toBeGreaterThan(from(2));
+      expect(s[0]!.x).toBeLessThan(s[1]!.x);
+      expect(s[0]!.y).toBeLessThan(s[1]!.y);
+    }
+  });
+
+  it('never moves a button for the place it is in: one layout for the hearth and the road', () => {
+    // The layout takes no scene: a place hides what it does not have, and the rest stay put.
+    expect(clusterLayout.length).toBe(3);
   });
 
   it('reuses the spots it is given', () => {

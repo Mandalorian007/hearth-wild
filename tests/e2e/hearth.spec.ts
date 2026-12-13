@@ -310,12 +310,34 @@ async function settle(page: Page, step: string): Promise<void> {
 }
 
 /** Put a nest down for Twigjack and raise it by hand: the first job of any later day. */
+/**
+ * Walk out until the plan fits in the warm light and still does once the traveller has stopped
+ * (letting go of the keys can turn the traveller, and the plan with them).
+ */
+async function standWhereItFits(page: Page): Promise<void> {
+  await expect(async () => {
+    await walk(page, [-450, 420], promptIs(page, 'place'));
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+    );
+    expect(await data(page, 'prompt')).toBe('place');
+  }).toPass({ timeout: 40_000 });
+}
+
+/** Set the carried plan down in the warm light: the chip then asks for it to be raised. */
+async function setDown(page: Page): Promise<void> {
+  await expect(async () => {
+    await standWhereItFits(page);
+    await tap(page, 'Enter');
+    await expect(hud(page)).toHaveAttribute('data-step', 'raisePlan', { timeout: 1500 });
+  }).toPass({ timeout: 60_000 });
+}
+
 async function raiseNest(page: Page): Promise<void> {
   await tap(page, 'b');
   await action(page, 'plan-nest').click();
-  await walk(page, [-450, 420], async () => (await data(page, 'fits')) === '1');
-  await tap(page, 'Enter');
-  await expect(hud(page)).toHaveAttribute('data-step', 'raisePlan');
+  // In the warm light, not merely somewhere it fits: a cold spot fits too, and asks first.
+  await setDown(page);
   await walk(page, 'goal', promptIs(page, 'site'));
   await page.keyboard.down('e');
   await expect
@@ -407,7 +429,8 @@ test.describe('the hearth', () => {
     await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
 
     // Too close to the hearthstone it will not fit, and says why; further out it does.
-    await walk(page, [-450, 420], async () => (await data(page, 'fits')) === '1');
+    await standWhereItFits(page);
+    expect(await data(page, 'fits')).toBe('1');
     await shot(page, 'hearth-build');
     await tap(page, 'Enter');
     await expect(hud(page)).toHaveAttribute('data-placing', '');
@@ -907,5 +930,247 @@ test.describe('the hearth', () => {
       .toBe(true);
     await page.keyboard.up('j');
     await shot(page, 'hearth-hollow-broken');
+  });
+
+  test('the whole fighting kit at home, by keys: same keys as the road, and nothing is spent', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    await stockUp(page, 2, {}, true);
+    const fact = async (name: string): Promise<number> => Number(await data(page, name)) || 0;
+    const pack = (): Promise<number> => page.evaluate(() => hook().state().pack.berries);
+    await expect(hud(page)).toHaveAttribute('data-fight', '');
+    // The same slots as the road, in the bar.
+    const bar = hud(page).locator('.hw-hearth-fight .hwx-bar');
+    await expect(hud(page).locator('[data-kind="blessing"][data-slot="0"]')).toBeVisible();
+    await expect(bar).toBeVisible();
+
+    // Beside the straw Hollow: the prompt says what it is, and that nothing is spent.
+    await walk(page, [-108, 560], near(page, -108, 560, 110));
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('straw Hollow');
+    await shot(page, 'hearth-r6/keys-figure');
+
+    // Strike (J), held: the swings land. Sidestep (Space). The blessing (1). A bite (Q).
+    await page.keyboard.down('j');
+    await expect.poll(() => fact('figure-hits')).toBeGreaterThan(0);
+    await page.keyboard.up('j');
+    const steps = await fact('sidesteps');
+    await tap(page, 'Space');
+    await expect.poll(() => fact('sidesteps')).toBeGreaterThan(steps);
+    const casts = await fact('casts');
+    await tap(page, '1');
+    await expect.poll(() => fact('casts')).toBeGreaterThan(casts);
+    await expect(hud(page)).toHaveAttribute('data-cast', 'galeStep');
+    const bites = await fact('bites');
+    // (A key pressed in the middle of the Gale Step's dash is not taken, here as on the road:
+    // press until the bite is.)
+    await expect(async () => {
+      await tap(page, 'q');
+      await expect.poll(() => fact('bites'), { timeout: 1500 }).toBeGreaterThan(bites);
+    }).toPass({ timeout: 20_000 });
+    await expect(hud(page)).toHaveAttribute('data-eating', '1');
+    // No fighting key opened a panel or took up a plan, and the berry is still in the pack.
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await expect(hud(page)).toHaveAttribute('data-placing', '');
+    expect(await pack()).toBe(2);
+
+    // With a plan in both hands the fighting keys say so and do nothing: no swing, no placing.
+    await tap(page, 'b');
+    await action(page, 'plan-nest').click();
+    await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+    const strikes = await fact('strikes');
+    const dodges = await fact('sidesteps');
+    // (The panel that handed the plan over swallows keys for a moment as it shuts.)
+    await expect(async () => {
+      await tap(page, 'Space');
+      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('hands are full', {
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 10_000 });
+    await tap(page, 'j');
+    await tap(page, '1');
+    await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+    expect(await fact('strikes')).toBe(strikes);
+    expect(await fact('sidesteps')).toBe(dodges);
+    expect((await peek(page)).buildings.some((b) => b.kind === 'nest')).toBe(false);
+    await shot(page, 'hearth-r6/keys-hands-full');
+    // Backspace puts it away; then Strike is a strike again.
+    await tap(page, 'Backspace');
+    await expect(hud(page)).toHaveAttribute('data-placing', '');
+    await tap(page, 'j');
+    await expect.poll(() => fact('strikes')).toBeGreaterThan(strikes);
+  });
+
+  for (const how of ['a click', 'Enter'] as const) {
+    test(`a plan follows the pointer, ${how} sets it down there, and what is in the way is named`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await laterDay(page);
+      const glass = (wx: number, wy: number): Promise<{ x: number; y: number }> =>
+        page.evaluate(
+          ([x, y]) => {
+            type P = { x: number; y: number };
+            const hw = (
+              window as unknown as {
+                __hw: {
+                  camera: { worldToScreen(x: number, y: number, z: number): P };
+                  surface: { logicalToClient(x: number, y: number): P };
+                };
+              }
+            ).__hw;
+            const s = hw.camera.worldToScreen(x, y, 0);
+            return hw.surface.logicalToClient(s.x, s.y);
+          },
+          [wx, wy] as const,
+        );
+      // A click as the game sees one: held across a frame or two, however slow the machine.
+      const press = async (): Promise<void> => {
+        await page.mouse.down();
+        await page.evaluate(
+          () =>
+            new Promise((r) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))),
+            ),
+        );
+        await page.mouse.up();
+      };
+      await tap(page, 'b');
+      await action(page, 'plan-nest').click();
+      await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+      // Over the store: it does not fit, and the hint names the thing in the way.
+      const [sx, sy] = await storeAt(page);
+      const stone = await glass(sx, sy);
+      await page.mouse.move(stone.x, stone.y);
+      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('put the plan away');
+      await expect(hud(page)).toHaveAttribute('data-fits', '');
+      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('is in the way');
+      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
+        /The [a-z ]+ is in the way/,
+      );
+      await shot(page, 'hearth-r6/place-blocked');
+      // A click there sets nothing down.
+      await press();
+      await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+      // Out on open grass in the warm light the ghost is under the pointer, and a click sets it.
+      const hero = (await point(page, 'hero')) ?? [0, 0];
+      const open = await glass(hero[0] - 330, hero[1] + 40);
+      await page.mouse.move(open.x, open.y);
+      await expect(hud(page)).toHaveAttribute('data-prompt', 'place');
+      // Enter sets down what is shown: a key that is not a step does not move the plan.
+      if (how === 'Enter') await tap(page, 'Enter');
+      else await press();
+      await expect(hud(page)).toHaveAttribute('data-placing', '');
+      const site = await page.evaluate(() => {
+        const hookNow = (
+          window as unknown as {
+            __hwHearth: {
+              scene: { spots: { kind: string; x: number; y: number }[]; spotN: number };
+            };
+          }
+        ).__hwHearth;
+        const sp = hookNow.scene.spots.slice(0, hookNow.scene.spotN).find((s) => s.kind === 'site');
+        return sp ? [sp.x, sp.y] : null;
+      });
+      expect(site).not.toBeNull();
+      // Where the pointer was, not a step in front of the traveller (who has not moved).
+      expect(Math.hypot(site![0]! - (hero[0] - 330), site![1]! - (hero[1] + 40))).toBeLessThan(140);
+      expect(await point(page, 'hero')).toEqual(hero);
+    });
+  }
+
+  test("tonight's chip never blinks between the Hollow and the day's errand", async ({ page }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    // An errand for the day (a nest to raise), then night with a Hollow at the edge of the light.
+    await tap(page, 'b');
+    await action(page, 'plan-nest').click();
+    await setDown(page);
+    // Every word the chip ever shows, in order, from here on.
+    await page.evaluate(() => {
+      const chip = document.querySelector('.hw-screen[data-screen="hearth"] .hw-objective');
+      const w = window as unknown as { chipSaid: string[] };
+      w.chipSaid = [chip?.textContent ?? ''];
+      if (!chip) return;
+      new MutationObserver(() => {
+        const now = chip.textContent ?? '';
+        if (now !== w.chipSaid[w.chipSaid.length - 1]) w.chipSaid.push(now);
+      }).observe(chip, { childList: true, characterData: true, subtree: true });
+    });
+    await page.evaluate(() => {
+      const s = hook().state();
+      s.time = 300 * 0.83;
+      s.hollow = { outcome: 'light', target: -1 };
+    });
+    await expect.poll(() => page.evaluate(() => hook().scene.foe.on)).toBe(true);
+    await expect(hud(page)).toHaveAttribute('data-step', 'nightHollow');
+    // What used to shake it: a plan taken up and put away, and walking about, with the Hollow
+    // still standing.
+    for (let i = 0; i < 4; i++) {
+      await tap(page, 'b');
+      await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+      await tap(page, 'Escape');
+      await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+      await holdKey(page, i % 2 ? 'a' : 'd', 400);
+    }
+    await expect(hud(page)).toHaveAttribute('data-step', 'nightHollow');
+    const said = await page.evaluate(() => (window as unknown as { chipSaid: string[] }).chipSaid);
+    // It went from the errand to the Hollow once, and never came back.
+    const hollow = said.findIndex((t) => t.includes('Hollow'));
+    expect(hollow, said.join(' | ')).toBeGreaterThanOrEqual(0);
+    expect(new Set(said.slice(hollow)).size, said.join(' | ')).toBe(1);
+  });
+
+  test('after an ending the road stays open: the sign opens the map', async ({ page }) => {
+    test.setTimeout(60_000);
+    await boot(page, DEV_URL);
+    await page.evaluate(() => {
+      type Save = {
+        progress: {
+          tutorialDone: boolean;
+          freed: string[];
+          befriended: string[];
+          ending: string | null;
+        };
+      };
+      const { save } = (
+        window as unknown as {
+          __hw: { save: { update(fn: (d: Save) => void): void; flush(): void } };
+        }
+      ).__hw;
+      save.update((d) => {
+        d.progress.tutorialDone = true;
+        d.progress.freed = [
+          'highDraught',
+          'greenwake',
+          'lowFens',
+          'shalefall',
+          'cinderSteps',
+          'stormfield',
+        ];
+        d.progress.befriended = ['twigjack'];
+        d.progress.ending = 'mend';
+      });
+      save.flush();
+    });
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(hud(page)).toHaveAttribute('data-lit', '1');
+    await expect(hud(page)).toHaveAttribute('data-ended', 'true');
+    await page.evaluate(() => {
+      const s = (
+        window as unknown as { __hwHearth: { state(): { pack: { berries: number } } } }
+      ).__hwHearth.state();
+      s.pack.berries = 4;
+    });
+    await walk(page, [0, 1320], promptIs(page, 'sign'), 25);
+    await expect(hud(page).locator('.hw-hearth-prompt')).not.toContainText('nowhere');
+    await tap(page, 'e');
+    // A light pack may be asked about once; either way the map opens.
+    await expect(mapScene(page).or(lightPack(page))).toBeVisible();
+    if (await lightPack(page).isVisible()) {
+      await lightPack(page).getByRole('button', { name: 'Set out anyway' }).click();
+    }
+    await expect(mapScene(page)).toBeVisible();
   });
 });

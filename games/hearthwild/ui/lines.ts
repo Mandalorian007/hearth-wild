@@ -62,7 +62,7 @@ export const SHELL_LINES = {
     'Your lantern is your life. Blight dims it. A berry from your pack fills some of it again. If it goes out you wake at home, and the stages you finished stay cleared.',
   'shell.how.hearth': 'At the hearth',
   'shell.how.hearthBody':
-    'Hold {use} to gather. Set down plans and give each keeper its work. The note at the top of the screen says what to do next.',
+    'Hold {use} to gather. Set down plans and give each keeper its work. The note at the top of the screen says what to do next. Every fighting button works here too: try them on the straw Hollow by the hearthstone. Nothing you try at home is spent.',
   'shell.how.road': 'On the road',
   'shell.how.roadBody':
     'Strike with {strike}: the lantern finds the nearest Hollow by itself. Slip out of reach with {sidestep}. Eat a berry with {eat} to heal. Hold {use} to gather.',
@@ -76,12 +76,12 @@ export const SHELL_LINES = {
   'shell.how.move': 'Move',
   'shell.how.move.keys': 'W A S D or arrows',
   'shell.how.move.pad': 'Left stick or d-pad',
-  'shell.how.interact': 'Use (hold to work)',
+  'shell.how.interact': 'Use what is at hand (hold to work)',
   'shell.how.strike': 'Lantern strike',
   'shell.how.strike.keys': 'or left mouse',
   'shell.how.sidestep': 'Sidestep',
   'shell.how.blessings': 'Blessings',
-  'shell.how.eat': 'Eat a berry, on the road',
+  'shell.how.eat': 'Eat a berry',
   'shell.how.build': 'Plans, at the hearth',
   'shell.how.ledger': 'Keeper ledger',
   'shell.how.pause': 'Pause',
