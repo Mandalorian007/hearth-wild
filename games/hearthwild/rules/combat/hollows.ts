@@ -22,7 +22,12 @@ import {
   resolveBody,
   setState,
 } from './core';
+import { hasNav, wayToTraveller } from './nav';
 import type { CombatState, Hollow } from './types';
+import { clearLine, fliesOver } from './walls';
+
+/** Scratch: where a Hollow behind a wall heads next. */
+const WAY = { x: 0, y: 0 };
 
 /** Walk toward a point at the Hollow's pace (statuses applied). Returns the distance left. */
 export function walkToward(h: Hollow, x: number, y: number, pace: number, dt: number): number {
@@ -269,6 +274,21 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
   }
   if (kind === 'wick' || pushed) return;
 
+  // Behind a wall from the lantern: walk the way round (the same way the gold arrow shows).
+  if (hasNav(s) && !clearLine(s, h.x, h.y, t.x, t.y, 14, fliesOver(s, h))) {
+    if (fliesOver(s, h)) {
+      // Only a gate stops a Flit: it waits there.
+      face(h, t.x, t.y);
+      return;
+    }
+    if (h.state !== 'approach') setState(h, 'approach', 0);
+    if (wayToTraveller(s, h.x, h.y, WAY)) {
+      face(h, WAY.x, WAY.y);
+      walkToward(h, WAY.x, WAY.y, h.speed, dt);
+    }
+    return;
+  }
+
   const d = face(h, t.x, t.y);
   if (kind === 'stalker' || kind === 'flit') {
     if (h.state === 'approach') {
@@ -315,7 +335,8 @@ export function stepHollows(s: CombatState, dt: number): void {
     if (h.broken || h.kind === 'wick' || !isLive(h)) continue;
     for (const w of s.hollows) {
       // A Hollow that carries its Warden's wick shields the Warden, and nothing else.
-      if ((w.kind !== 'wick' && !(w.carries && h.boss)) || !isLive(w)) continue;
+      // (A wick the lock's wave rolled over is out until it dries.)
+      if ((w.kind !== 'wick' && !(w.carries && h.boss)) || !isLive(w) || w.soaked > 0) continue;
       const r = HOLLOW_RULES.wickRadius + h.radius;
       const dx = w.x - h.x;
       const dy = w.y - h.y;
@@ -381,6 +402,6 @@ export function stepHollows(s: CombatState, dt: number): void {
         b.y += (dx / d) * push * b.spin;
       }
     }
-    resolveBody(s, a);
+    resolveBody(s, a, fliesOver(s, a));
   }
 }

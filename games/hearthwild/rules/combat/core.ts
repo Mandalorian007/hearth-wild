@@ -33,6 +33,7 @@ import type {
   Telegraph,
   TelegraphEffect,
 } from './types';
+import { pushOutOfWalls } from './walls';
 
 /** How fast a shove travels, px/s. */
 const PUSH_SPEED = 1100;
@@ -45,8 +46,12 @@ export function say(s: CombatState, warden: WardenId, id: string): void {
   if (isCombatLine(id)) emit(s, { type: 'say', id, warden });
 }
 
-/** Keep a body inside the arena and out of the rocks. */
-export function resolveBody(s: CombatState, a: { x: number; y: number; radius: number }): void {
+/** Keep a body inside the arena and out of the rocks and walls (`flies`: only gates stop it). */
+export function resolveBody(
+  s: CombatState,
+  a: { x: number; y: number; radius: number },
+  flies = false,
+): void {
   const st = s.stage;
   for (const o of st.obstacles) {
     const ox = a.x - o.x;
@@ -63,6 +68,7 @@ export function resolveBody(s: CombatState, a: { x: number; y: number; radius: n
       }
     }
   }
+  if (s.walls.length > 0) pushOutOfWalls(s, a, flies);
   if (a.x < a.radius) a.x = a.radius;
   else if (a.x > st.width - a.radius) a.x = st.width - a.radius;
   if (a.y < a.radius) a.y = a.radius;

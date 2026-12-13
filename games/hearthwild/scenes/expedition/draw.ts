@@ -27,6 +27,7 @@ import {
 } from '../../rules/combat';
 import type { ResourceId } from '../../rules/types';
 import { GATHER_RING, holdRing } from '../hold-ring';
+import { TraversalDraw } from './draw-traversal';
 
 const U = UNIT;
 const FROST = PALETTE.frost;
@@ -308,7 +309,10 @@ export class StageDraw {
   private arenaPhase = 0;
   private shadeNow = 0;
 
+  private readonly traversal: TraversalDraw;
+
   constructor(private readonly s: CombatState) {
+    this.traversal = new TraversalDraw(s);
     const dest = s.stage.destination;
     this.blight = dest === 'ringworks' ? 'ringworks' : `${dest}:blight`;
     this.gold = dest === 'ringworks' ? 'ringworks' : `${dest}:gold`;
@@ -408,6 +412,7 @@ export class StageDraw {
       this.shade(stage, v);
       this.arena(stage, v, calm ? 0 : time);
     }
+    this.traversal.draw(stage, v.freed);
 
     // ---- ground ----
     for (const hz of s.hazards) this.hazard(stage, hz, time);
@@ -549,7 +554,8 @@ export class StageDraw {
     if (frac <= 0.25 && !calm) glow = 0.7 + 0.25 * Math.sin(time * 17) * Math.sin(time * 5.3);
     if (frac > 0) {
       // The lantern's circle is the flame: full flame, full reach.
-      stage.light(tx + t.fx * 18, ty - 58, 150 + 400 * frac, 'warm', glow * (0.45 + 0.55 * frac));
+      const reach = this.traversal.lantern(150 + 400 * frac);
+      stage.light(tx + t.fx * 18, ty - 58, reach, 'warm', glow * (0.45 + 0.55 * frac));
     }
     if (t.shieldHits > 0) {
       const pulse = calm ? 0 : Math.sin(time * 4) * 2;

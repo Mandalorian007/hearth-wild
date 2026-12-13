@@ -9,6 +9,7 @@ import type { Page } from '@playwright/test';
 import { GATHER } from '../../games/hearthwild/content/gather';
 import { expect, test } from './fixtures';
 import { boot, DEV_URL, PREVIEW_URL, panel, SCREENS_DIR, screen, shot, tap } from './helpers';
+import { hurryBot, watchRoute } from './play-steps';
 
 const expedition = (page: Page) => screen(page, 'expedition');
 const url = (query: string) => `${DEV_URL}?scene=expedition&${query}`;
@@ -219,6 +220,9 @@ test.describe('expedition', () => {
       }).toPass({ timeout: 30_000, intervals: [50] });
       for (const key of [...held]) await hold(key, false);
     };
+    // The kite path runs between two drops, and the nearest glow as the crow flies is across
+    // one: walk the first straight to the glow that lies on it.
+    await walkTo(page, 1000, 1540, 60);
     await toNode(async () => false);
     // The prompt says the key and the thing, and that it is a hold.
     await expect(root).toHaveAttribute('data-prompt', 'gather');
@@ -384,9 +388,12 @@ test.describe('expedition', () => {
     // Said once: the next press, still cooling, only says it is not ready.
     await tap(page, 'Digit1');
     await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.cooling');
-    // The step woke a brute. Its lesson waited for the note instead of wiping it, and is still
-    // said afterwards.
-    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 20_000 });
+    // Walk on until a brute wakes. Its lesson waits for whatever is being said instead of
+    // wiping it, and is still said afterwards.
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.keyboard.up('KeyD');
+    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 30_000 });
   });
 
   test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {
@@ -695,13 +702,26 @@ test.describe('expedition', () => {
 
   test('a won glade says what to do next', async ({ page }) => {
     test.setTimeout(240_000);
+    // The way on is beside the last pack now, and the bot is through it within a second: so
+    // the page itself keeps what was said, the moment it is said.
+    await page.addInitScript(() => {
+      const seen = { next: '' };
+      (window as unknown as { __said: typeof seen }).__said = seen;
+      new MutationObserver(() => {
+        const root = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+        if (root?.dataset.prompt === 'next')
+          seen.next = root.querySelector('.hwx-prompt')?.textContent ?? '';
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-prompt'] });
+    });
     await boot(page, url('dest=highDraught&stage=1&bot=1&seed=7'));
-    const root = expedition(page);
-    await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 200_000 });
-    await expect(root).toHaveAttribute('data-prompt', 'next', { timeout: 30_000 });
-    await expect(root.locator('.hwx-prompt')).toHaveText(
-      'The way is open. Walk on through the gold marker.',
-    );
+    await expect
+      .poll(
+        () => page.evaluate(() => (window as unknown as { __said: { next: string } }).__said.next),
+        {
+          timeout: 200_000,
+        },
+      )
+      .toBe('The way is open. Walk on through the gold marker.');
   });
 
   test('eating is never silent: the pack says a berry is working, and why a second waits', async ({
@@ -800,12 +820,15 @@ test.describe('expedition', () => {
           const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
           const done = (el?.dataset.answered ?? '').split(' ').filter(Boolean);
           if (done.length === 0) return el?.dataset.status !== 'active';
+          const w = window as unknown as { __after?: number; __gone?: Record<string, boolean> };
+          w.__gone ??= {};
           for (const a of done) {
             if (el?.dataset.answer === a) throw new Error(`${a} is answered and still asked`);
-            if (el?.dataset.prompt === `expedition.answer.${a}`)
-              throw new Error(`the answer to ${a} is said again`);
+            // Its words may still be fading when it is answered; once gone they never return.
+            const said = el?.dataset.prompt === `expedition.answer.${a}`;
+            if (said && w.__gone[a]) throw new Error(`the answer to ${a} is said again`);
+            if (!said) w.__gone[a] = true;
           }
-          const w = window as unknown as { __after?: number };
           w.__after = (w.__after ?? 0) + 1;
           return w.__after > 600 || el?.dataset.status !== 'active';
         },
@@ -842,7 +865,7 @@ test.describe('expedition', () => {
     });
     await expect(root.locator('.hwx-prompt')).toContainText('Gale Step');
     await shot(page, 'wardens-r8-ring');
-    await expect.poll(() => fact(page, 'ringsAnswered'), { timeout: 200_000 }).toBeGreaterThan(0);
+    await expect.poll(() => fact(page, 'rings'), { timeout: 200_000 }).toBeGreaterThan(0);
     await expect.poll(() => fact(page, 'called'), { timeout: 240_000 }).toBeGreaterThan(0);
   });
 
@@ -850,6 +873,172 @@ test.describe('expedition', () => {
     await boot(page, `${PREVIEW_URL}?scene=expedition&dest=highDraught&stage=1&bot=1`);
     await expect(screen(page, 'title')).toBeVisible();
     await expect(expedition(page)).toHaveCount(0);
+  });
+});
+
+/** Walk by the keys to a place in the world, by what the scene says of where you stand. */
+async function walkTo(page: Page, x: number, y: number, near = 40, ms = 30_000): Promise<void> {
+  const keys = [
+    ['KeyA', (dx: number, _dy: number) => dx < -near],
+    ['KeyD', (dx: number, _dy: number) => dx > near],
+    ['KeyW', (_dx: number, dy: number) => dy < -near],
+    ['KeyS', (_dx: number, dy: number) => dy > near],
+  ] as const;
+  const held = new Set<string>();
+  try {
+    await expect(async () => {
+      const dx = x - (await fact(page, 'tx'));
+      const dy = y - (await fact(page, 'ty'));
+      for (const [key, want] of keys) {
+        const on = want(dx, dy);
+        if (on === held.has(key)) continue;
+        if (on) held.add(key);
+        else held.delete(key);
+        await (on ? page.keyboard.down(key) : page.keyboard.up(key));
+      }
+      expect(Math.abs(dx)).toBeLessThanOrEqual(near);
+      expect(Math.abs(dy)).toBeLessThanOrEqual(near);
+    }).toPass({ timeout: ms, intervals: [40] });
+  } finally {
+    for (const key of held) await page.keyboard.up(key);
+  }
+}
+
+/** Lamps lit, of how many, as the page says it ("1/2"). */
+const lamps = (page: Page) => expedition(page).getAttribute('data-stones');
+
+test.describe('the shape of the road', () => {
+  test.beforeAll(async () => {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(SCREENS_DIR, 'road-r8a'), { recursive: true });
+  });
+
+  // Each of the six glades, crossed by the bot through the same controls a player holds.
+  const GLADES = [
+    { dest: 'highDraught', stage: 1, lit: 0, goals: 4 },
+    // (Here the bot takes the low room and its pack; the ledge is crossed by thumb below.)
+    { dest: 'highDraught', stage: 2, lit: 0, goals: 2 },
+    { dest: 'greenwake', stage: 1, lit: 2, goals: 3 },
+    { dest: 'greenwake', stage: 2, lit: 3, goals: 1 },
+    { dest: 'lowFens', stage: 1, lit: 2, goals: 4 },
+    { dest: 'lowFens', stage: 2, lit: 0, goals: 2 },
+  ] as const;
+  for (const g of GLADES) {
+    test(`${g.dest} glade ${g.stage} is crossed and its way leads on`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await hurryBot(page, 3);
+      await boot(page, url(`dest=${g.dest}&stage=${g.stage}&bot=1&seed=7`));
+      const root = expedition(page);
+      await expect(root).toHaveAttribute('data-bot', '1');
+      await shot(page, `road-r8a/${g.dest}-${g.stage}-start`);
+      const note = await watchRoute(page, 200_000);
+      expect(note.status).toBe('cleared');
+      // The gold marker led along the way, a leg at a time, and the lamps it needed are lit.
+      expect(note.goals.length).toBeGreaterThanOrEqual(g.goals);
+      expect(note.lit).toBeGreaterThanOrEqual(g.lit);
+      // The dark never takes the flame past a quarter, and wind and water take none at all.
+      expect(note.flameLow).toBeGreaterThan(0);
+    });
+  }
+
+  test('a headwind only pushes: walking into it still arrives, with a full flame', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    await expect(root).toHaveAttribute('data-stones', '0/0');
+    // The first straight is the wind lane (420 to 940): nothing else is awake there.
+    await walkTo(page, 520, 1430, 60);
+    await shot(page, 'road-r8a/wind-lane');
+    // Out of its far end, and no further: the first pack wakes from 1090.
+    await walkTo(page, 980, 1430, 30);
+    expect(await fact(page, 'flame')).toBe(100);
+    expect(await fact(page, 'hollows')).toBe(0);
+  });
+
+  test('a hedge stays shut until its lamp is lit by a hold, then lets you through', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, url('dest=greenwake&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-objective', 'lightWay');
+    await expect(root.locator('.hw-objective')).toContainText('Light the way');
+    await expect(root.locator('.hwx-lamps i:not([data-hide])')).toHaveCount(1);
+    await expect(root.locator('.hwx-lamps i[data-lit]')).toHaveCount(0);
+    expect(await lamps(page)).toBe('0/2');
+    // Straight at the hedge: it does not give, and it says what opens it.
+    await page.keyboard.down('KeyD');
+    await expect(root).toHaveAttribute('data-prompt', 'gateShut', { timeout: 15_000 });
+    await page.keyboard.up('KeyD');
+    expect(await fact(page, 'tx')).toBeLessThan(620);
+    await expect(root.locator('.hwx-prompt')).toContainText('lamps');
+    await shot(page, 'road-r8a/hedge-shut');
+    // The lamp stands in the same pocket, in plain sight: walk to it, and the prompt offers.
+    await walkTo(page, 470, 350);
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await expect(root.locator('.hwx-prompt')).toContainText(/Hold .+ to light the lamp/);
+    // A tap lights nothing; a hold does.
+    await tap(page, 'KeyE');
+    expect(await lamps(page)).toBe('0/2');
+    await page.keyboard.down('KeyE');
+    await expect.poll(() => lamps(page), { timeout: 8000 }).toBe('1/2');
+    await page.keyboard.up('KeyE');
+    await shot(page, 'road-r8a/lamp-lit');
+    // The hedge draws back and the way is plain walking.
+    await walkTo(page, 760, 400, 40, 20_000);
+    expect(await fact(page, 'tx')).toBeGreaterThan(700);
+    await expect(root).not.toHaveAttribute('data-objective', 'lightWay');
+  });
+
+  test('the dark is cold: it bites after a few breaths, and a lit lamp ends it', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, url('dest=lowFens&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    // The first lamp is lit already, and you start in its light: no chill.
+    expect(await lamps(page)).toBe('1/5');
+    expect(await fact(page, 'chill')).toBe(0);
+    const full = await fact(page, 'flame');
+    // Out past its ring, and stand there.
+    await walkTo(page, 830, 900);
+    await expect.poll(() => fact(page, 'chill'), { timeout: 15_000 }).toBe(100);
+    await expect(root.locator('.hwx-status[data-status="murk"]')).toBeVisible();
+    await shot(page, 'road-r8a/murk-chill');
+    // Then it bites: the flame falls, slowly, and nothing else is near to take it.
+    await expect.poll(() => fact(page, 'flame'), { timeout: 15_000 }).toBeLessThan(full);
+    expect(await fact(page, 'hollows')).toBe(0);
+    // Back in the light the cold lifts, and the flame stays where the dark left it (the rules
+    // stop the bite at a quarter: `traversal.test.ts`; a pack comes long before that here).
+    await walkTo(page, 480, 760);
+    await expect.poll(() => fact(page, 'chill'), { timeout: 15_000 }).toBe(0);
+    await expect(root.locator('.hwx-status[data-status="murk"]')).toBeHidden();
+    const left = await fact(page, 'flame');
+    expect(left).toBeGreaterThan(full / 4);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    await expect.poll(() => fact(page, 'chill')).toBe(0);
+    expect(await fact(page, 'flame')).toBe(left);
+  });
+
+  test('the wave only pushes and soaks: no flame is lost to it', async ({ page }) => {
+    test.setTimeout(60_000);
+    await boot(page, url('dest=lowFens&stage=2&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const full = await fact(page, 'flame');
+    // Into the first lock (500 to 1260), short of where the first pack wakes, and wait there.
+    await walkTo(page, 640, 650);
+    await expect(root.locator('.hwx-status[data-status="soaked"]')).toBeVisible({
+      timeout: 20_000,
+    });
+    await shot(page, 'road-r8a/wave-soaked');
+    expect(await fact(page, 'flame')).toBe(full);
+    // It carried you the way you were going.
+    expect(await fact(page, 'tx')).toBeGreaterThan(640);
   });
 });
 
@@ -932,5 +1121,99 @@ test.describe('expedition on a small phone', () => {
     await expect.poll(covered).toEqual([]);
     await expect(arrow).toBeVisible();
     await shot(page, 'road-r6-arrow-667-left');
+  });
+
+  /**
+   * Walk by the free stick (a thumb on the left of the glass, leant the way to go) through
+   * each place in turn, by what the scene says of where the traveller stands.
+   */
+  async function thumbWalk(
+    page: Page,
+    way: readonly (readonly [number, number])[],
+    near = 60,
+    ms = 60_000,
+  ): Promise<void> {
+    const cdp = await page.context().newCDPSession(page);
+    const base = { x: 170, y: 210 };
+    const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: type === 'touchEnd' ? [] : [{ id: 0, x, y }],
+      });
+    await send('touchStart', base.x, base.y);
+    try {
+      for (const [x, y] of way) {
+        await expect(async () => {
+          const dx = x - (await fact(page, 'tx'));
+          const dy = y - (await fact(page, 'ty'));
+          const d = Math.hypot(dx, dy);
+          if (d > near) await send('touchMove', base.x + (dx / d) * 50, base.y + (dy / d) * 50);
+          expect(d).toBeLessThanOrEqual(near);
+        }).toPass({ timeout: ms, intervals: [50] });
+      }
+    } finally {
+      await send('touchEnd');
+      await cdp.detach();
+    }
+  }
+
+  test('a lamp is lit by holding Use under the thumb, and the hedge opens', async ({ page }) => {
+    test.setTimeout(90_000);
+    await boot(page, url('dest=greenwake&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-objective', 'lightWay');
+    const overlay = page.locator('.tc-overlay');
+    const use = overlay.locator('.hw-tb[data-touch="interact"]');
+    await thumbWalk(page, [[470, 360]], 40);
+    // At the lamp the Use button comes, and says what it does there.
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await expect(use).toBeVisible();
+    await expect(use).toHaveAttribute('data-live', '');
+    await shot(page, 'road-r8a/phone-lamp');
+    const box = await use.boundingBox();
+    if (!box) throw new Error('no Use button');
+    const cdp = await page.context().newCDPSession(page);
+    const at = { id: 3, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await expect(root).toHaveAttribute('data-stones', '1/2', { timeout: 8000 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await shot(page, 'road-r8a/phone-lamp-lit');
+    // Through where the hedge stood.
+    await thumbWalk(page, [[780, 400]], 50, 20_000);
+    await expect(root).not.toHaveAttribute('data-objective', 'lightWay');
+  });
+
+  test('the windy ledge is crossed by thumb with a full flame', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=highDraught&stage=2&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    // Up to the ledge and along it, against three gusts, to its far end.
+    await thumbWalk(page, [
+      [700, 700],
+      [760, 330],
+      [1140, 310],
+    ]);
+    await shot(page, 'road-r8a/phone-ledge');
+    await thumbWalk(page, [
+      [1600, 310],
+      [2080, 310],
+    ]);
+    expect(await fact(page, 'flame')).toBe(100);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    // The arrow to the way on stands clear of every control the whole way.
+    const hit = await page.evaluate(() => {
+      const a = document.querySelector('.hwx-arrow')?.getBoundingClientRect();
+      if (!a || a.width === 0) return [];
+      const hit: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>('.hw-tb, .hw-touch-stick')) {
+        if (el.offsetParent === null) continue;
+        const b = el.getBoundingClientRect();
+        if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top)
+          hit.push(el.dataset.touch ?? 'stick');
+      }
+      return hit;
+    });
+    expect(hit).toEqual([]);
   });
 });

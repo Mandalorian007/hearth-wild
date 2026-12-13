@@ -88,6 +88,17 @@ describe('stages', () => {
     expect(green.hints.map((h) => h.id)).toContain('hint.bramble');
   });
 
+  it('nothing waits at the door: no pack on a glade wakes within 600 px of the start', () => {
+    for (const stage of ALL_STAGES) {
+      // A Warden's ground is the Warden lane's: its guards stand where that lane put them.
+      if (stage.ground !== 'glade') continue;
+      for (const e of stage.encounters) {
+        const wakeAt = Math.hypot(e.x - stage.start.x, e.y - stage.start.y) - e.radius;
+        expect(wakeAt, stage.id).toBeGreaterThanOrEqual(600);
+      }
+    }
+  });
+
   it('every hint id is a real line', () => {
     for (const stage of ALL_STAGES) {
       for (const h of stage.hints) expect(isCombatLine(h.id), h.id).toBe(true);

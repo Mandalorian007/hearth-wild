@@ -44,7 +44,7 @@ const HIT_NUMBERS = 10;
 /** The numbers a strike can show, as text made once. */
 const DIGITS: readonly string[] = Array.from({ length: 400 }, (_, i) => String(i));
 const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
-const STATUSES = ['rooted', 'soaked', 'burning', 'slowed', 'bramble', 'shield'] as const;
+const STATUSES = ['rooted', 'soaked', 'burning', 'slowed', 'bramble', 'shield', 'murk'] as const;
 
 /** The key for an action as plain text, for the device in the player's hands. */
 export function keyText(ctx: GameCtx, action: Action): string {
@@ -114,6 +114,14 @@ export class Hud {
   private numNext = 0;
   private readonly bannerEl = h('div', { class: 'hwx-banner', 'data-hide': '' });
   private readonly veil = h('div', { class: 'hwx-veil' });
+  /** The cold of the murk closing in round the page: frost, because at the full it takes flame. */
+  private readonly chillEl = h('div', { class: 'hwx-chill', 'aria-hidden': 'true' });
+  private chillShown = -1;
+  /** One pip a lamp, under "Light the way": gold once it burns. */
+  private readonly lamps = h('span', { class: 'hwx-lamps', 'data-hide': '' });
+  private lampsShown = -1;
+  private stonesShown = -1;
+  private goalShown = -1;
   private readonly dim = h('div', { class: 'hwx-dim', 'aria-hidden': 'true' });
   private readonly arrow = h('div', { class: 'hwx-arrow', 'data-hide': '', 'aria-hidden': 'true' });
   private readonly goalName = h('span');
@@ -227,6 +235,7 @@ export class Hud {
       this.openBar,
       this.guardNote,
     );
+    this.objective.element.append(this.lamps);
     const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden);
 
     // Top right: where you are and what you carry home.
@@ -323,6 +332,7 @@ export class Hud {
     this.root.append(
       this.dim,
       this.veil,
+      this.chillEl,
       this.arrow,
       this.goalEl,
       this.downEl,
@@ -407,7 +417,8 @@ export class Hud {
       (t.burning > 0 ? 4 : 0) |
       (t.slowed > 0 ? 8 : 0) |
       (t.inBramble ? 16 : 0) |
-      (t.shieldHits > 0 ? 32 : 0);
+      (t.shieldHits > 0 ? 32 : 0) |
+      (s.chill > 0 ? 64 : 0);
     if (bits !== this.statusShown) {
       this.statusShown = bits;
       for (let i = 0; i < this.statusEls.length; i++) {
@@ -425,10 +436,13 @@ export class Hud {
       this.objectiveShown = o.id;
       this.leftShown = left;
       this.deviceShown = device;
-      let text = line(`objective.${o.id}`, {
-        warden: o.warden ? line(`warden.${o.warden}.name`) : '',
-        key: keyText(this.ctx, 'interact'),
-      });
+      let text =
+        o.id === 'lightWay'
+          ? line('expedition.objective.lightWay')
+          : line(`objective.${o.id}`, {
+              warden: o.warden ? line(`warden.${o.warden}.name`) : '',
+              key: keyText(this.ctx, 'interact'),
+            });
       if (o.id === 'breakHollows' && left > 0) {
         text = line('expedition.objective.left', { objective: text, left });
       }
@@ -438,6 +452,39 @@ export class Hud {
       else delete this.objective.element.dataset.tone;
       this.fact('objective', o.id);
       this.fact('left', left);
+    }
+
+    // "Light the way": a pip a lamp this gate waits for, gold once it burns.
+    const of = o.id === 'lightWay' ? (o.of ?? 0) : 0;
+    const pipKey = of * 16 + (o.id === 'lightWay' ? (o.lit ?? 0) : 0);
+    if (pipKey !== this.lampsShown) {
+      this.lampsShown = pipKey;
+      setAttr(this.lamps, 'data-hide', of === 0);
+      while (this.lamps.childElementCount < of) this.lamps.append(h('i', null));
+      for (let i = 0; i < this.lamps.childElementCount; i++) {
+        const el = this.lamps.children[i] as HTMLElement;
+        setAttr(el, 'data-hide', i >= of);
+        setAttr(el, 'data-lit', i < (o.lit ?? 0));
+      }
+    }
+    // The shape of the road, for tests and the cold rim: lamps lit, the chill, the way on.
+    let lit = 0;
+    for (const st of s.stones) if (st.lit) lit++;
+    if (lit !== this.stonesShown) {
+      this.stonesShown = lit;
+      this.fact('stones', `${lit}/${s.stones.length}`);
+    }
+    const chill = Math.round(s.chill * 20);
+    if (chill !== this.chillShown) {
+      this.chillShown = chill;
+      this.chillEl.style.opacity = String(chill / 20);
+      this.fact('chill', chill * 5);
+    }
+    const m = s.pathMarker;
+    const goal = m ? Math.round(m.x / 10) * 4096 + Math.round(m.y / 10) : -1;
+    if (goal !== this.goalShown) {
+      this.goalShown = goal;
+      this.fact('goal', m ? `${Math.round(m.x / 10) * 10},${Math.round(m.y / 10) * 10}` : '');
     }
 
     // The Warden's ring, while it holds. Once it breaks there is nothing left to empty.
@@ -837,7 +884,18 @@ export class Hud {
    * it is hidden or out in a side bar). Read from the touch layer twice a second: things the
    * scene places itself (the arrow, the Warden's name) keep out of these.
    */
-  readonly keep = { lw: 0, lh: 0, rw: 0, rh: 0, pl: 0, pt: 0, pr: 0, pb: 0 };
+  readonly keep = {
+    lw: 0,
+    lh: 0,
+    rw: 0,
+    rh: 0,
+    pl: 0,
+    pt: 0,
+    pr: 0,
+    pb: 0,
+    /** Buttons, Use, stick, pause: left, top, right, bottom each, frame px; zeros when empty. */
+    boxes: new Float64Array(16),
+  };
   private keepT = 0;
   private overlay: HTMLElement | null = null;
 
@@ -854,6 +912,26 @@ export class Hud {
     keep.lh = cssLength(ov, '--hw-touch-left-h') * k;
     keep.rw = cssLength(ov, '--hw-touch-right-w') * k;
     keep.rh = cssLength(ov, '--hw-touch-right-h') * k;
+    // Every box the touch layer publishes (the buttons, Use in its own place, the stick, pause),
+    // in frame px: the arrow to the way on stands clear of each.
+    const shown = ov ? touchKeepOut(ov) : null;
+    const boxes = keep.boxes;
+    for (let i = 0; i < 4; i++) {
+      const b = !shown?.shown
+        ? null
+        : i === 0
+          ? shown.buttons
+          : i === 1
+            ? shown.use
+            : i === 2
+              ? shown.stick
+              : shown.pause;
+      const on = !!b && b.right > b.left && b.left < box.right && b.right > box.left;
+      boxes[i * 4] = on ? (b.left - box.left) * k : 0;
+      boxes[i * 4 + 1] = on ? (b.top - box.top) * k : 0;
+      boxes[i * 4 + 2] = on ? (b.right - box.left) * k : 0;
+      boxes[i * 4 + 3] = on ? (b.bottom - box.top) * k : 0;
+    }
     const out = ov ? touchKeepOut(ov) : null;
     const pause = out?.shown ? out.pause : null;
     // Only where it lies on the picture: in a letterbox bar it covers nothing of the scene's.

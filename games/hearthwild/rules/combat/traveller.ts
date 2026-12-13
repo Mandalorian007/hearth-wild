@@ -31,6 +31,7 @@ import {
   wardenOpen,
 } from './core';
 import { angleDiff, type BandShape, pointInShape, type Shape } from './geom';
+import { lightStone, STONE_HOLD, stoneInReach } from './traversal';
 import type { CombatInput, CombatState, Effect, Hollow } from './types';
 
 function addEffect(
@@ -433,6 +434,26 @@ function tickDown(v: number, dt: number): number {
   return v > dt ? v - dt : 0;
 }
 
+/**
+ * A blessing or a sidestep pressed in the middle of a sidestep or a dash is kept this long (s)
+ * and taken on the first free step, so a button pressed a moment early is never a dead button.
+ * Longer than either move, so a press made anywhere inside one outlives it.
+ */
+export const PRESS_KEEP = 0.25;
+
+/** Mid-sidestep or mid-dash: remember what was pressed (the latest press wins). */
+function keepPress(s: CombatState, input: CombatInput): void {
+  const t = s.traveller;
+  if (input.blessing >= 0) {
+    t.keptBlessing = input.blessing;
+    t.keptT = PRESS_KEEP;
+  }
+  if (input.sidestep) {
+    t.keptSidestep = true;
+    t.keptT = PRESS_KEEP;
+  }
+}
+
 function stepDash(s: CombatState, dt: number): void {
   const t = s.traveller;
   const go = Math.min(dt, t.dashT);
@@ -530,6 +551,13 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
 
   // Timers.
   t.sidestepCooldown = tickDown(t.sidestepCooldown, dt);
+  if (t.keptT > 0) {
+    t.keptT = tickDown(t.keptT, dt);
+    if (t.keptT === 0) {
+      t.keptBlessing = -1;
+      t.keptSidestep = false;
+    }
+  }
   t.invulnerable = tickDown(t.invulnerable, dt);
   t.hurtT = tickDown(t.hurtT, dt);
   t.tonicT = tickDown(t.tonicT, dt);
@@ -607,10 +635,12 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   }
 
   if (t.dashT > 0) {
+    keepPress(s, input);
     stepDash(s, dt);
     return;
   }
   if (t.sidestepT > 0) {
+    keepPress(s, input);
     const go = Math.min(dt, t.sidestepT);
     const speed = TRAVELLER.sidestep.distance / TRAVELLER.sidestep.duration;
     t.x += t.sidestepX * speed * go;
@@ -631,10 +661,21 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   }
   const wantsMove = mlen > 0.1;
 
-  if (input.blessing >= 0) castBlessing(s, input, input.blessing);
+  // Free again: a press kept from the sidestep or dash just ended counts as pressed now (once;
+  // a fresh press comes first).
+  let blessing = input.blessing;
+  let sidestep = input.sidestep;
+  if (t.keptT > 0) {
+    if (blessing < 0) blessing = t.keptBlessing;
+    sidestep = sidestep || t.keptSidestep;
+    t.keptBlessing = -1;
+    t.keptSidestep = false;
+    t.keptT = 0;
+  }
+  if (blessing >= 0) castBlessing(s, input, blessing);
   if (t.dashT > 0) return;
 
-  if (input.sidestep && t.sidestepCooldown <= 0) {
+  if (sidestep && t.sidestepCooldown <= 0) {
     const sd = TRAVELLER.sidestep;
     // A sidestep tears free of thorns: being held costs the sidestep, never a sure hit.
     t.rooted = 0;
@@ -773,6 +814,18 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
     if (d <= nearD) {
       near = i;
       nearD = d;
+    }
+  }
+  // A waystone in reach is lit with the same hold (the nearer of the two wins the ring).
+  const stone = stoneInReach(s);
+  if (stone >= 0) {
+    const sd = s.stage.stones![stone]!;
+    if (Math.hypot(sd.x - t.x, sd.y - t.y) <= nearD) {
+      if (stepGatherHold(t, input.interact, STONE_HOLD + stone, dt)) {
+        dropGatherHold(t);
+        lightStone(s, stone);
+      }
+      return;
     }
   }
   // The ring fills while the key is held in reach; full, the goods pop and the next pick starts.

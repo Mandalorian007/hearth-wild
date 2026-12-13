@@ -9,6 +9,7 @@ export const LINES = {
   'expedition.stage.warden': 'The Warden’s ground',
   'expedition.stage.ringworks': 'Hall {stage} of {total}',
   'expedition.objective.left': '{objective} · {left} left',
+  'expedition.objective.lightWay': 'Light the way',
 
   // The Warden's bar: how far along, and why a swing did nothing.
   'expedition.warden.round': 'Round {n} of {m}',
@@ -54,6 +55,7 @@ export const LINES = {
   'expedition.status.slowed': 'Slowed',
   'expedition.status.bramble': 'In brambles',
   'expedition.status.shield': 'Stone skin',
+  'expedition.status.murk': 'Cold dark: reach a lit lamp',
   'expedition.hint.bramble.none':
     'Brambles slow you to a crawl. Go round them, or bring Gale Step.',
   // The first time a Warden's blow lands: what hit you, and how not to be there next time.
@@ -125,6 +127,12 @@ export const LINES = {
 
   // Things to take.
   'expedition.prompt.gather': 'Hold {key} to gather {what}',
+  'expedition.prompt.light': 'Hold {key} to light the lamp',
+  'expedition.exit.lamps': 'The hedge opens when its lamps are lit',
+  // The shape of the road, said once each, the first time it happens to you.
+  'expedition.lesson.wind': 'The wind only pushes. Wait for the lull, or sidestep through it.',
+  'expedition.lesson.murk': 'The dark is cold. A lit lamp keeps it off: light the next one.',
+  'expedition.lesson.wave': 'The water only pushes and soaks. Cross between waves, or ride it.',
   'expedition.ring.taken': 'You take the cracked ring. It goes home with you.',
 
   // The fall.
