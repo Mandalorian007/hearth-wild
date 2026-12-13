@@ -84,8 +84,19 @@ export const BINDINGS: Record<Action, Binding[]> = {
     { padButton: 13 },
     { padAxis: 1, dir: 1, threshold: STICK },
   ],
-  menuLeft: [{ key: 'ArrowLeft' }, { key: 'KeyA' }, { padButton: 14 }],
-  menuRight: [{ key: 'ArrowRight' }, { key: 'KeyD' }, { padButton: 15 }],
+  // The stick turns a page and picks a stop too, as it already walks a menu up and down.
+  menuLeft: [
+    { key: 'ArrowLeft' },
+    { key: 'KeyA' },
+    { padButton: 14 },
+    { padAxis: 0, dir: -1, threshold: STICK },
+  ],
+  menuRight: [
+    { key: 'ArrowRight' },
+    { key: 'KeyD' },
+    { padButton: 15 },
+    { padAxis: 0, dir: 1, threshold: STICK },
+  ],
   confirm: [{ key: 'Enter' }, { key: 'Space' }, { key: 'KeyE' }, { padButton: 0 }],
   cancel: [{ key: 'Escape' }, { key: 'Backspace' }, { padButton: 1 }],
 };
