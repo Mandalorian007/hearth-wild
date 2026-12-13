@@ -417,3 +417,9 @@ code as it is.
 - **Decision:** (1) A maker rests when there is plenty: the saw at 40 wood, the still at 6 tonics; resting counts as the day's work. (2) Lumber is 11 a day (was 16); no other rate moves. (3) The Hollow leaves a building cold: the next quarter-day of what it makes is lost, at least 1, never stacking; the building wears frost while cold. (4) Save version 2: goods waiting at buildings, in a keeper's arms or in the pack at home move to the store on load. (5) Eating at home takes from the store and never a keeper's supper; the practice bite is no longer free. (6) `shown(state, thing)` in rules answers what exists yet (D-054). (7) Two milestones move and are accepted: the first tonic comes 0.19 day sooner (it no longer waits to be carried) and the mending bench 1.95 days sooner (nothing gates on it); the other 35 stay within 0.02 day; road lengths and Warden numbers do not move.
 - **Why:** D-055's order to retune so pacing holds; measured over five seeds: peak store 126 against 113 before (431 with rates unchanged), no supper missed, nothing lost.
 - **Source:** `docs/workstreams/econ-r8.md`.
+
+## D-061 One link out is allowed in the bundle
+- **Date:** 2026-12-13
+- **Status:** Accepted (details D-057; amends non-negotiable 6's guard)
+- **Decision:** `check-dist` allows exactly the https origin of `DISCORD_INVITE_URL` (`content/ending.ts`) to appear in the bundle. It is an anchor the player presses on the closed book, opened in a new tab; the game never requests it, and the ending's e2e asserts that no request leaves. Every other address off the game's origin still fails the build. The user approved the guard change.
+- **Why:** The ending's Discord button needs its address in the bundle; the guard forbade all addresses.

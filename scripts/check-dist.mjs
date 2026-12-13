@@ -86,6 +86,22 @@ const versionText = new RegExp(
 );
 
 const problems = [];
+/**
+ * The one link out (D-057): the https origin of `DISCORD_INVITE_URL` in content/ending.ts. It is an
+ * anchor the player may press, never a request; blank hides the button and allows nothing.
+ */
+function readInviteOrigin() {
+  const src = readFileSync('games/hearthwild/content/ending.ts', 'utf8');
+  const m = /export const DISCORD_INVITE_URL(?::\s*string)?\s*=\s*['"`]([^'"`]*)['"`]/.exec(src);
+  if (!m || m[1] === '') return null;
+  try {
+    const u = new URL(m[1]);
+    return u.protocol === 'https:' && !u.username && !u.password ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+const invite = readInviteOrigin();
 const hub = readHubUrl();
 if (hub.problem) problems.push(`stormwatch/config.ts: ${hub.problem}`);
 const files = walk(dist);
@@ -105,7 +121,7 @@ for (const file of files) {
     for (const hit of found) problems.push(`${rel}: ${what} (${hit})`);
   }
   for (const hit of new Set(text.match(ADDRESS) ?? [])) {
-    if (NAMESPACES.has(hit) || (hub.origin && hit === hub.origin)) continue;
+    if (NAMESPACES.has(hit) || (hub.origin && hit === hub.origin) || hit === invite) continue;
     problems.push(`${rel}: an address off the game's origin (${hit})`);
   }
 }
@@ -123,5 +139,5 @@ console.log(
 console.log(
   hub.origin
     ? `check-dist: Stormwatch is ON: the build reports to ${hub.origin} (docs/stormwatch.md)`
-    : 'check-dist: Stormwatch is off: no hub URL and no address off the game origin in the bundle',
+    : 'check-dist: Stormwatch is off: no hub URL; the only address off the game origin is the Discord link the player may press',
 );
