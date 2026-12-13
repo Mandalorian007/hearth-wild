@@ -93,6 +93,13 @@ const CSS = /* css */ `
 .tc-overlay .hw-row[data-end] { justify-content: flex-end; margin-top: 16px; }
 .tc-overlay .hw-row[data-split] { justify-content: space-between; margin-top: 22px; }
 .tc-overlay .hw-menu { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
+/*
+ * One lit row in a menu. The first row is gold until the keys or the pad move the focus off it;
+ * then only the focused row is lit, so a menu never shows two "you are here" rows at once.
+ */
+.tc-overlay .hw-menu:has(.tc-button:focus-visible) .tc-button[data-variant="primary"]:not(:focus-visible) {
+  background: var(--hw-paper);
+}
 
 .tc-overlay .tc-card .tc-field { font-family: var(--tc-font-body); font-size: 28px; gap: 20px; min-height: 52px; }
 .tc-overlay .hw-settings .hw-col { gap: 6px; }
@@ -142,11 +149,18 @@ const CSS = /* css */ `
  * how to play and settings are taller than the screen and scroll. Close stays in view at the foot of the page.
  */
 @media (max-height: 560px), (max-width: 1000px) {
-  .tc-overlay .hw-how:not([data-big]) > .hw-row[data-end],
-  .tc-overlay .hw-settings > .hw-row[data-split] {
+  .tc-overlay .hw-how:not([data-big]) > .hw-row[data-end] {
     position: sticky; bottom: -37px; z-index: 3; margin: 0 -8px -37px; padding: 10px 8px 37px;
     background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
   }
+}
+/*
+ * Settings ends on Reset story and Close, and that row never leaves: with the touch rows the
+ * page is taller than a laptop's screen too, and at the largest text taller than any.
+ */
+.tc-overlay .hw-settings > .hw-row[data-split] {
+  position: sticky; bottom: -37px; z-index: 3; margin: 0 -8px -37px; padding: 10px 8px 37px;
+  background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
 }
 
 /* ── Toasts ────────────────────────────────────────────────────────────── */

@@ -14,7 +14,6 @@ import { blessingBlurb, keeperJoins } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { HomecomingResult, SceneParams } from '../../game/flow';
 import { ensureSceneCss } from '../../game/scene-css';
-import { hasNest } from '../../rules/hearth';
 import { isCleared, isFreed, stageCheckpoint, stageCount } from '../../rules/progress';
 import { KEEPER_OF_REGION } from '../../rules/types';
 import { button, chip, openPanel } from '../../ui/kit';
@@ -124,15 +123,10 @@ function resume(ctx: GameCtx, r: HomecomingResult): string {
 }
 
 /**
- * The one thing to do next. The hearth's own guide asks for a nest before it asks for the
- * blessing to be set, so a keeper with no nest is named first here too.
+ * The one thing to do next, as `game/run.ts` worked it out when the traveller came home (a nest
+ * before a blessing, as the hearth's own guide has it). One case is only known here: the road.
  */
 function nextStep(ctx: GameCtx, r: HomecomingResult): { id: string; text: string } {
-  if (r.keeper && !hasNest(ctx.flow.hearth(), r.keeper)) {
-    const slot = r.next.id === 'journey.next.slot';
-    const id = slot ? 'journey.next.nestThenSlot' : 'journey.next.nest';
-    return { id, text: journeyLine(id, { ...r.next.params, keeper: r.keeper }) };
-  }
   // A walk home (or a fall) from the meadow: the Warden stays broken and the keeper waits
   // there. "The road leads to…" would not say why; name the keeper and the way back to it.
   const dest = r.destination;
@@ -146,6 +140,9 @@ function nextStep(ctx: GameCtx, r: HomecomingResult): { id: string; text: string
       const id = 'journey.next.keeperWaits';
       return { id, text: journeyLine(id, { keeper: KEEPER_OF_REGION[dest], place: dest }) };
     }
+  }
+  if (r.next.id === 'fix.planShort') {
+    return { id: r.next.id, text: hearthLine('fix.planShort', r.next.params) };
   }
   return {
     id: r.next.id,

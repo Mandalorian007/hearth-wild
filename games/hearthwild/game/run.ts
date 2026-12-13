@@ -84,7 +84,10 @@ export interface HomecomingResult {
   /** A blessing slot opened when the keeper arrived (the report's own lines cover the rest). */
   slotOpened: boolean;
   rank: number;
-  /** The one thing worth doing next: a `journey.next.*` line id and its params. */
+  /**
+   * The one thing worth doing next: a `journey.next.*` line id and its params (or the hearth's
+   * `fix.planShort`, when the next thing is to gather for a plan).
+   */
   next: { id: string; params: LineParams };
 }
 
@@ -165,6 +168,9 @@ function fromCare(lines: readonly ReportLine[]): HomecomingResult['next'] | null
         return { id: 'journey.next.nest', params: l.params };
       case 'home.idle.noBuilding':
         return { id: 'journey.next.plan', params: l.params };
+      case 'home.idle.noBuilding.short':
+        // The store cannot pay for the plan yet: say what to gather, not "set it down".
+        return { id: 'fix.planShort', params: l.params };
       case 'home.idle.siteFull':
       case 'home.waiting':
         return { id: 'journey.next.haul', params: l.params };
@@ -192,18 +198,22 @@ function suggest(
 ): HomecomingResult['next'] {
   // An open slot with nothing in it, and a blessing on the bench to put there.
   const carried = state.loadout.slice(0, state.slots);
-  if (carried.includes(null)) {
-    const bench = state.keepers
-      .map((k) => BLESSING_OF_KEEPER[k.id])
-      .find((b) => !state.loadout.includes(b));
-    if (bench) {
-      return {
-        id: 'journey.next.slot',
-        params: { blessing: bench, keeper: KEEPER_OF_BLESSING[bench] },
-      };
-    }
+  const bench = carried.includes(null)
+    ? state.keepers.map((k) => BLESSING_OF_KEEPER[k.id]).find((b) => !state.loadout.includes(b))
+    : undefined;
+  // The nest comes first, as the hearth's own guide has it: a keeper that sleeps on the ground
+  // dims the blessing it lends. Then the blessing, in the same breath when there is one to set.
+  if (keeper && !hasNest(state, keeper)) {
+    return bench
+      ? { id: 'journey.next.nestThenSlot', params: { keeper, blessing: bench } }
+      : { id: 'journey.next.nest', params: { keeper } };
   }
-  if (keeper && !hasNest(state, keeper)) return { id: 'journey.next.nest', params: { keeper } };
+  if (bench) {
+    return {
+      id: 'journey.next.slot',
+      params: { blessing: bench, keeper: KEEPER_OF_BLESSING[bench] },
+    };
+  }
   const care = fromCare(lines);
   if (care) return care;
   if (

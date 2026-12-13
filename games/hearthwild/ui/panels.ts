@@ -12,13 +12,15 @@ import {
   slider,
   toggle,
 } from '@thunderclap-engine/engine/ui';
+import { AWAY_DAYS } from '../content/hearth';
+import { KEEPER_DEFS } from '../content/keepers';
 import { line } from '../content/lines';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
 import { TEXT_SCALES } from '../game/save';
 import { button, confirmPanel, keyboardLabel, keyGlyph, openPanel, padLabel, toast } from './kit';
-import { touchLabel } from './touch';
+import { inputMode, touchLabel, touchSettingsSection } from './touch';
 
 /** What a scene on the road adds to the pause panel's "walk home?" question. */
 export interface WalkHomeQuestion {
@@ -46,6 +48,28 @@ export interface Panels {
   howToPlay(): PanelHandle;
   /** Subscribe to the pause panel closing. Returns the unsubscriber. */
   onPauseClosed(fn: () => void): () => void;
+}
+
+/**
+ * What walking home now costs, in one short paragraph: the days the hearth runs on without the
+ * traveller, the stage that starts again (cleared ones stay cleared; from the meadow the Warden
+ * stays broken), and a warning when the store holds less supper than the keepers will eat in
+ * those days (a keeper with no supper lends a dimmer blessing).
+ */
+function walkHomeCost(ctx: GameCtx, meadow: boolean): HTMLElement {
+  const days = AWAY_DAYS.expedition;
+  const hearth = ctx.flow.hearth();
+  let supper = 0;
+  for (const k of hearth.keepers) supper += KEEPER_DEFS[k.id].appetite * days;
+  const short = supper > 0 && hearth.stock.berries < supper;
+  const cost = line(meadow ? 'shell.pause.retreat.costMeadow' : 'shell.pause.retreat.cost', {
+    days,
+  });
+  return h(
+    'p',
+    { 'data-role': 'cost' },
+    short ? `${cost} ${line('shell.pause.retreat.supper')}` : cost,
+  );
 }
 
 const pct = (v: number): string => `${Math.round(v * 100)}%`;
@@ -118,6 +142,11 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
   );
   reset.dataset.action = 'reset-story';
 
+  // The touch rows, only where there is a touch screen: a keyboard player has no use for them,
+  // and rows that are in the page but hidden would still be stops for the Tab key.
+  const root = ctx.ui.root;
+  const touch = 'touchable' in root.dataset || inputMode(ctx.input.lastDevice) === 'touch';
+
   return h(
     'div',
     { class: 'hw-settings' },
@@ -125,6 +154,7 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
     h('div', { class: 'hw-col' }, ...volumes),
     h('h3', null, line('shell.settings.comfort')),
     h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element),
+    ...(touch ? [touchSettingsSection(ctx)] : []),
     h(
       'div',
       { class: 'hw-row', 'data-split': '' },
@@ -363,6 +393,7 @@ export function createPanels(ctx: GameCtx): Panels {
                   : 'shell.pause.retreat.body',
               ),
           ),
+          walkHomeCost(ctx, state === 'befriend'),
           h('div', { class: 'hw-row', 'data-end': '' }, go, stay),
         ),
         initialFocus: stay,
@@ -387,6 +418,11 @@ export function createPanels(ctx: GameCtx): Panels {
               if (Object.hasOwn(ctx.flow, 'retreat')) {
                 finish();
                 ctx.flow.retreat();
+                // The scene's question says what is kept; what it costs goes under it.
+                const said = ctx.ui.root.querySelector('.tc-panel[data-confirm="retreat"] p');
+                if (said && !said.parentElement?.querySelector('[data-role="cost"]')) {
+                  said.after(walkHomeCost(ctx, state === 'befriend'));
+                }
               } else askWalkHome();
             }),
           ]

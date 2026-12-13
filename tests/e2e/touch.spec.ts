@@ -287,6 +287,7 @@ const ROAD = `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`;
 test.describe('touch', () => {
   test.beforeAll(() => {
     mkdirSync(join(SCREENS_DIR, 'touch-arpg'), { recursive: true });
+    mkdirSync(join(SCREENS_DIR, 'shell-polish'), { recursive: true });
   });
 
   test('the first visit by touch: start, walk, hold, tap, strike, pause', async ({ page }) => {
@@ -411,6 +412,32 @@ test.describe('touch', () => {
     await shot(page, 'touch-844-map');
   });
 
+  test('Pause opens under a slow thumb and a quick one, and stays open', async ({ page }) => {
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(hands(page)).toBeVisible();
+    const fingers = await Fingers.on(page);
+    const pause = panel(page, 'hw-pause-panel');
+    const box = await hand(page, 'pause').boundingBox();
+    if (!box) throw new Error('no Pause button');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    // A real thumb rests on the glass for many frames. The menu must not open under it and
+    // then take the same tap's click as a click outside the menu, which closes it.
+    for (const ms of [0, 60, 180, 320]) {
+      await fingers.press(3, x, y);
+      if (ms > 0) await page.waitForTimeout(ms);
+      await fingers.lift(3);
+      await expect(pause).toBeVisible();
+      await frames(page);
+      await frames(page);
+      await expect(pause).toBeVisible();
+      await expect(hands(page)).toBeHidden();
+      await pause.getByRole('button', { name: 'Resume' }).tap();
+      await expect(pause).toHaveCount(0);
+      await expect(hands(page)).toBeVisible();
+    }
+  });
+
   test('on the road: the thumb walks, Step and Strike answer, the HUD stays clear', async ({
     page,
   }) => {
@@ -445,6 +472,8 @@ test.describe('touch', () => {
     await expect.poll(() => fact('hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
     await expect(root).toHaveAttribute('data-prompt', 'lesson.strike');
     await expect(root.locator('.hwx-prompt')).toContainText('Strike');
+    // In touch words: a phone has nothing to click, and no key to name.
+    await expect(root.locator('.hwx-prompt')).not.toContainText(/click|mouse|key|press/i);
     await expect(hands(page)).toHaveAttribute('data-want', 'strike');
     await shot(page, 'touch-844-expedition');
     await fingers.lift(0);
@@ -816,6 +845,83 @@ test.describe('touch', () => {
     await shot(page, 'touch-arpg/844-road-tap-strike');
   });
 
+  test('tap to walk: round the hearthstone, and a place with no way to it says so', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    const root = hearth(page);
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    const no = page.locator('.hw-touch-no');
+    const mark = page.locator('.hw-touch-mark');
+    await expect(no).toBeHidden();
+    const fingers = await Fingers.on(page);
+    await page.waitForTimeout(600);
+    const hero = async (): Promise<[number, number]> => (await point(root, 'hero')) ?? [0, 0];
+    /** Tap a place in the world and wait for the walk there to end. */
+    const tapWorld = async (wx: number, wy: number): Promise<void> => {
+      const p = await onGlass(page, wx, wy);
+      await tapGlass(page, fingers, p.x, p.y);
+      let last = '';
+      await expect
+        .poll(
+          async () => {
+            const now = `${await data(root, 'hero')} ${await mark.isHidden()}`;
+            const still = now === last && now.endsWith('true');
+            last = now;
+            return still;
+          },
+          { timeout: 15_000, intervals: [400] },
+        )
+        .toBe(true);
+    };
+
+    // Stand to the left of the hearthstone, level with it, and tap the far side: the stone is
+    // in the way, and the traveller goes round it.
+    await tapWorld(-260, 300);
+    await tapWorld(-260, 0);
+    const left = await hero();
+    expect(Math.hypot(left[0] + 260, left[1])).toBeLessThanOrEqual(60);
+    await tapWorld(260, 0);
+    const far = await hero();
+    expect(Math.hypot(far[0] - 260, far[1])).toBeLessThanOrEqual(60);
+    await expect(no).toBeHidden();
+    // The store stands just there, so arriving opens it (a tap by a gold thing uses it).
+    const open = page.locator('.tc-panel');
+    if ((await open.count()) > 0) {
+      await open.getByRole('button', { name: 'Close' }).tap();
+      await expect(open).toHaveCount(0);
+    }
+
+    // Down the stub of road to the sign: grass on both sides that nobody walks on.
+    for (let i = 0; i < 8 && (await hero())[1] < 1340; i++) {
+      await tapWorld(-150, Math.min((await hero())[1] + 330, 1380));
+    }
+    const stub = await hero();
+    expect(Math.abs(stub[0] + 150)).toBeLessThanOrEqual(70);
+    expect(stub[1]).toBeGreaterThan(1300);
+    // Tap the grass well off the road: the walk stops at the road's edge and says why.
+    const off = await onGlass(page, stub[0] - 750, stub[1]);
+    await tapGlass(page, fingers, Math.max(70, off.x), Math.min(off.y, PHONE.height - 20));
+    await expect(no).toBeVisible();
+    await expect(no).toHaveText('No way there');
+    await expect(mark).toBeHidden();
+    await shot(page, 'shell-polish/844-tap-blocked');
+    // Gold, as everything of the player's is: never the frost of harm.
+    const colour = await no.evaluate((el) => getComputedStyle(el).color);
+    expect(colour).not.toBe('rgb(191, 238, 230)');
+    // The traveller has stopped short, well before a second of pushing, and stays put; the
+    // cue goes out by itself.
+    const at = await hero();
+    expect(at[0]).toBeGreaterThan(stub[0] - 200);
+    await expect(no).toBeHidden({ timeout: 5000 });
+    expect(await hero()).toEqual(at);
+    // The next tap walks as before.
+    await tapWorld(at[0] + 60, at[1] - 400);
+    expect((await hero())[1]).toBeLessThan(at[1] - 300);
+  });
+
   test('tap to walk at the hearth: tap the hearthstone, and the traveller lights it', async ({
     page,
   }) => {
@@ -891,6 +997,21 @@ test.describe('touch', () => {
     await expect(rows.getByLabel('Left-handed buttons')).not.toBeChecked();
     await expect(rows.getByLabel('Buzz on press')).toBeChecked();
     await shot(page, 'touch-arpg/844-settings-touch');
+    // The rows are part of the page: after Comfort, before the row that ends it.
+    const order = await settings.evaluate((el) => {
+      const all = [...el.querySelectorAll('h3, [data-action="reset-story"], button')];
+      const at = (pick: (e: Element) => boolean) => all.findIndex(pick);
+      return {
+        comfort: at((e) => e.tagName === 'H3' && e.textContent === 'Comfort'),
+        touch: at((e) => e.tagName === 'H3' && e.textContent === 'Touch'),
+        reset: at((e) => (e as HTMLElement).dataset.action === 'reset-story'),
+        close: at((e) => e.textContent === 'Close'),
+      };
+    });
+    expect(order.comfort).toBeGreaterThanOrEqual(0);
+    expect(order.touch).toBeGreaterThan(order.comfort);
+    expect(order.reset).toBeGreaterThan(order.touch);
+    expect(order.close).toBeGreaterThan(order.touch);
 
     await rows.locator('[data-move="fixed"]').tap();
     await expect(rows.locator('[data-move="fixed"]')).toHaveAttribute('aria-pressed', 'true');

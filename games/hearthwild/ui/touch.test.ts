@@ -15,8 +15,9 @@ import {
   Stick,
   stickVector,
   TAP_ARRIVE,
+  TAP_NEAR,
   TAP_SLOW,
-  TAP_STUCK,
+  TAP_STALL,
   TapWalk,
   TOUCH_BUTTONS,
   TouchState,
@@ -290,18 +291,91 @@ describe('tap to move', () => {
     expect(w.v).toEqual([0, 0]);
   });
 
-  it('gives up when the traveller makes no progress', () => {
+  /** Walk `w` over a field with one solid circle in it; returns how it ended and where. */
+  const walkField = (
+    w: TapWalk,
+    from: [number, number],
+    solid: (x: number, y: number) => boolean,
+    seconds = 12,
+  ): { res: string; x: number; y: number; t: number } => {
+    let [x, y] = from;
+    const dt = 1 / 60;
+    let t = 0;
+    let res: string = w.step(x, y, dt);
+    while (res === 'walking' && t < seconds) {
+      const nx = x + w.v[0] * 330 * dt;
+      const ny = y + w.v[1] * 330 * dt;
+      // As the scenes do: each axis moves by itself, so a body slides along what stops it.
+      if (!solid(nx, y)) x = nx;
+      if (!solid(x, ny)) y = ny;
+      t += dt;
+      res = w.step(x, y, dt);
+    }
+    return { res, x, y, t };
+  };
+
+  it('walks round a rock that stands in the way', () => {
+    const w = new TapWalk();
+    w.to(600, 0);
+    // A rock dead ahead, 70 across: head-on, the traveller stops against it.
+    const rock = (x: number, y: number) => Math.hypot(x - 300, y) < 70;
+    const end = walkField(w, [0, 0], rock);
+    expect(end.res).toBe('arrived');
+    expect(Math.hypot(600 - end.x, end.y)).toBeLessThanOrEqual(TAP_ARRIVE);
+  });
+
+  it('gives up at a wall with no way round, far sooner than it would take to push it', () => {
+    const w = new TapWalk();
+    w.to(600, 0);
+    const wall = (x: number) => x > 200;
+    const end = walkField(w, [0, 0], wall);
+    expect(end.res).toBe('blocked');
+    expect(w.near).toBe(false);
+    expect(w.active).toBe(false);
+    // One try along the wall and back, not a second of leaning on it per side.
+    expect(end.t).toBeLessThan(3);
+  });
+
+  it('stops at once against the tapped thing itself, and says it is there', () => {
+    const w = new TapWalk();
+    w.to(300, 0);
+    const bush = (x: number, y: number) => Math.hypot(x - 300, y) < 60;
+    const end = walkField(w, [0, 0], bush);
+    expect(end.res).toBe('blocked');
+    expect(w.near).toBe(true);
+    expect(Math.hypot(300 - end.x, end.y)).toBeLessThanOrEqual(TAP_NEAR);
+  });
+
+  it('never turns aside under a held finger: it gives up after the stall', () => {
     const w = new TapWalk();
     w.to(400, 0);
-    let res = w.step(0, 0, 0.1);
+    let res = w.step(0, 0, 0.1, TAP_ARRIVE, false);
     let t = 0.1;
     while (res === 'walking' && t < 5) {
-      res = w.step(0, 0, 0.1);
+      res = w.step(0, 0, 0.1, TAP_ARRIVE, false);
       t += 0.1;
+      expect(w.v[1]).toBe(0);
     }
     expect(res).toBe('blocked');
-    expect(t).toBeGreaterThanOrEqual(TAP_STUCK);
-    expect(t).toBeLessThan(TAP_STUCK + 0.3);
+    expect(t).toBeGreaterThanOrEqual(TAP_STALL);
+    expect(t).toBeLessThan(TAP_STALL + 0.3);
+  });
+
+  it('tries the other side when the first is shut, then gives up', () => {
+    const w = new TapWalk();
+    w.to(400, 0);
+    const sides: number[] = [];
+    let res = w.step(0, 0, 0.05);
+    let t = 0.05;
+    while (res === 'walking' && t < 5) {
+      res = w.step(0, 0, 0.05);
+      t += 0.05;
+      const s = Math.sign(Math.round(w.v[1] * 100));
+      if (s !== 0 && sides[sides.length - 1] !== s) sides.push(s);
+    }
+    expect(res).toBe('blocked');
+    expect(sides).toEqual([1, -1]);
+    expect(t).toBeLessThan(4 * TAP_STALL + 0.3);
   });
 
   it('keeps walking when the target moves under a held finger', () => {
