@@ -15,8 +15,8 @@ _Updated by the PM. Last brought up to date by `join-r7` on 2026-12-13, against 
 | What | Evidence |
 |---|---|
 | Unit tests: 1403 in 60 files | `pnpm check` on `ws/join-r7` (1403 passed) |
-| Browser suite: 220 tests in 18 spec files (219 quick, plus the whole story) | E2E_ROW |
-| Tests that failed under load | LOAD_ROW |
+| Browser suite: 220 tests in 18 spec files (219 quick, plus the whole story) | `E2E_SKIP_BUILD=1 pnpm test:e2e` on `ws/join-r7` after a fresh build: 220 passed, 0 failed, 32.2 min (the whole story 23.8 min). The same run on the base before the lane (`67ca6f2`): 214 tests, 210 passed, 4 failed, each a seam between two lanes ([workstreams/join-r7.md](workstreams/join-r7.md)) |
+| Tests that failed under load | None in the two whole-suite runs of join-r7 (five workers). Round 5's `raiseNest` and the two retried tests were hearth-r6 items; `befriend.spec.ts` "not yet" failed once for the PM on `main` and has not failed since (3 of 3 alone, and in both whole runs) |
 | Import boundaries, public-repo check, production-build check | Part of `pnpm check` and `pnpm build` ([testing.md](testing.md)) |
 | Warden numbers | Measured headless on 8 seeds by road-r5 and follow-ups, not changed (D-043) |
 | The live site | Opened once in a WebGPU browser after an early deploy: boots, no console errors, no outside requests, dev hook absent. Not repeated for rounds 4 or 5 |

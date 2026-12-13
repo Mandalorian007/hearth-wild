@@ -6,7 +6,7 @@ merged). Ten lanes merged, each built on an older base; this lane closes the sea
 ## 1. What the whole suite said before anything changed
 
 `pnpm build`, then `E2E_SKIP_BUILD=1 pnpm test:e2e`, on an untouched copy of the base:
-BASELINE_COUNTS
+214 tests, 210 passed, 4 failed, 33.9 min on five workers (the whole story 24.3 min, passed).
 
 | Test | Kind | Cause | Fix |
 |---|---|---|---|
@@ -17,7 +17,9 @@ BASELINE_COUNTS
 
 `befriend.spec.ts` "'not yet': a press while it turns back spends nothing" and `boot.spec.ts`
 "every build says which version it is", which the PM saw fail on `main` before the hearth merge:
-BEFRIEND_BOOT
+both passed on the base in the whole-suite run, and the befriend test passed 3 of 3 alone. Not
+reproduced here; nothing in either was changed. If one fails again, re-run it alone three times
+before reading it as more than load.
 
 ## 2. Seams closed
 
@@ -71,7 +73,15 @@ controls table is long (one screen shows three or four rows; "More below" says s
 
 ## 5. After
 
-FINAL_COUNTS
+On the lane's commit, after a fresh `pnpm build`: `pnpm check` passes (1403 unit tests in 60
+files; lint, boundaries and the public-repo guard ok), `pnpm build` passes, and the whole suite
+is 220 tests, 220 passed, 0 failed, 0 skipped, 32.2 min (the whole story 23.8 min: seven trips,
+no falls). Six tests are new: three in `gamepad.spec.ts` (a Nintendo pad's names, "Not in this place",
+the fighting kit at the hearth) and three in `panels.spec.ts` (the meadow's Offer glyph, and How
+to play on a small phone twice). No test was skipped or loosened. The lane specs twice over (`gamepad.spec.ts`, `panels.spec.ts`, `journey.spec.ts`, `--repeat-each=2`): 106 passed, 0 failed, 7.1 min.
+
+`boot.spec.ts` "every build says which version it is" compares the build with the commit: build
+after the last commit, or it fails for that reason alone.
 
 ## Requests
 
