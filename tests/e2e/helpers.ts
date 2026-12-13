@@ -2,6 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { frames, gameSeconds } from './kit';
 import { DEV_URL, PREVIEW_URL } from './ports';
 
 export { DEV_URL, PREVIEW_URL };
@@ -20,12 +21,10 @@ export async function boot(page: Page, url: string = PREVIEW_URL): Promise<void>
  * once a frame, so a zero-length press can fall between frames on a loaded machine.
  */
 export async function tap(page: Page, key: string): Promise<void> {
-  const frames = () =>
-    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.keyboard.down(key);
-  await frames();
+  await frames(page, 2);
   await page.keyboard.up(key);
-  await frames();
+  await frames(page, 2);
 }
 
 /** A full-frame scene root by name: title, story, hearth, map, expedition, kit, … */
@@ -86,11 +85,9 @@ export async function startStory(page: Page): Promise<void> {
 export async function shot(page: Page, name: string): Promise<string> {
   mkdirSync(SCREENS_DIR, { recursive: true });
   const path = join(SCREENS_DIR, `${name}.png`);
-  // Two frames so the canvas and any panel animation have painted.
-  await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
-  );
-  await page.waitForTimeout(350);
+  // Two frames so the canvas has painted, then 0.35 s of game time for a panel's way in.
+  await frames(page, 2);
+  await gameSeconds(page, 0.35);
   await page.screenshot({ path });
   return path;
 }

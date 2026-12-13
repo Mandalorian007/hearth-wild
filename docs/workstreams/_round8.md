@@ -77,3 +77,9 @@ PM's take:
 - **The fighting kit at home and the gear reveal were built and never shipped.** The live build is still round 5. The kit at home has been on the merge branch since round 6 (`hearth.spec.ts`, "the whole fighting kit at home"); the gear reveal and the worn look are on the home train. Holding the push for a perfectly clean suite was the PM's mistake: versions ship as soon as they are better than what is live and the story can be finished.
 - **Befriending moves into the Warden's glade** (`ws/befriend-r8`, D-064): the Warden falls, the ground mends and warms, a ring brings the keeper, and the same befriending game is played there. The separate meadow scene goes.
 - **Testing is batched.** Lanes run `pnpm check` and at most the one spec file nearest their change. The tester (`ws/tests-r8`) runs the whole suite in batches on the merged branch and fixes small failures itself (tests, and product fixes of a few lines); only larger faults go back to a lane. This replaces rule 4's "integration failures come back to you" for small things.
+
+### Browser runs queue (tests-r8, at the PM's word)
+
+- Every Playwright run waits its turn behind a machine-wide lock (`docs/testing.md`, "One browser run at a time"). Do not turn it off.
+- Never wait with `pgrep -f` loops (they match themselves and never end). Never leave a server running.
+- `--repeat-each` above 3 only for a test already seen to fail.
