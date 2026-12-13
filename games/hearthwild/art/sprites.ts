@@ -42,6 +42,11 @@ export interface SpriteDef {
   poses: Record<string, PoseDef>;
   /** Contact shadow radius in units (0 = none; props paint their own). */
   shadow: number;
+  /**
+   * Painted the first time it is drawn (or on `stage.prepare`), not at boot: the big figures met
+   * once in a story. See `Bank` in `atlas.ts`.
+   */
+  lazy?: boolean;
 }
 
 const still = (o: PaintOpts = {}, n = 3): PoseDef => ({
@@ -94,6 +99,20 @@ function enemyPoses(): Record<string, PoseDef> {
   };
 }
 
+/**
+ * Bake resolution of most sprites, in pixels per unit. The picture is 640 units wide, so 2.5 is
+ * one texel per pixel in a 1600-wide window and 1.2 pixels per texel at 1920; ink lines are two
+ * units wide, and the paper grain goes over everything.
+ */
+const RES = 2.5;
+/** The largest figures, whose lines are drawn thicker, bake coarser. */
+const RES_BIG = 2;
+/**
+ * The sleeping "z" is set in the book's display face (`FONT_DISPLAY` in `ui/theme.ts`, bundled);
+ * `bakeAtlas` waits for it to load.
+ */
+export const ZEE_FACE = 'italic 15px "IM Fell English"';
+const ZEE_FONT = `"IM Fell English","Iowan Old Style","Palatino Linotype",Georgia,serif`;
 const defs: SpriteDef[] = [];
 function def(
   id: string,
@@ -101,9 +120,10 @@ function def(
   poses: Record<string, PoseDef>,
   scale = 1,
   shadow = 0,
-  res = 3,
+  res = RES,
+  lazy = false,
 ): void {
-  defs.push({ id, paint, scale, res, poses, shadow });
+  defs.push({ id, paint, scale, res, poses, shadow, lazy });
 }
 
 def(
@@ -123,15 +143,27 @@ def(
   },
   1.12,
 );
-for (const k of KEEPERS) def(k, KEEPER_PAINT[k][0], keeperPoses(), KEEPER_PAINT[k][1]);
+for (const k of KEEPERS) {
+  def(
+    k,
+    KEEPER_PAINT[k][0],
+    keeperPoses(),
+    KEEPER_PAINT[k][1],
+    0,
+    k === 'kilnback' ? RES_BIG : RES,
+  );
+}
 def('stalker', hollow, enemyPoses());
 def('flit', flit, enemyPoses());
 def('spitter', spitter, enemyPoses());
-def('brute', brute, enemyPoses(), 1, 0, 2.5);
+def('brute', brute, enemyPoses(), 1, 0, RES_BIG);
 def('wick', wick, { idle: idle(), hurt: still({ hurt: 1 }, 2), broken: still({ broken: 1 }) });
-for (const k of KEEPERS) def(`hollow.${k}`, companion(k), enemyPoses(), 1, 0, 2);
-for (const e of ELEMENTS) def(`warden.${e}`, warden(e as ElementKey), enemyPoses(), 1.3, 0, 2);
-def('ringwright', wright, enemyPoses(), 1.5, 0, 2);
+// Met once each: painted when they come on stage, at the size they are drawn.
+for (const k of KEEPERS) def(`hollow.${k}`, companion(k), enemyPoses(), 1, 0, RES_BIG, true);
+for (const e of ELEMENTS) {
+  def(`warden.${e}`, warden(e as ElementKey), enemyPoses(), 1.3, 0, RES_BIG, true);
+}
+def('ringwright', wright, enemyPoses(), 1.5, 0, RES_BIG, true);
 
 /** Building id → the prop painter that draws it. */
 const BUILDING_PAINT: Record<BuildingId, string> = {
@@ -152,16 +184,17 @@ for (const b of BUILDINGS) {
   const paint = PROP_PAINTERS[BUILDING_PAINT[b]]!;
   if (!PLAN[b]) throw new Error(`sprites: building ${b} has no plan silhouette`);
   def(b, (t, o) => (o.pose === 'plan' ? planGhost(b, o.u || 0) : paint(t, o)), {
-    idle: ANIMATED.has(b) && b !== 'sawmill' && b !== 'dynamo' ? cycle(6, 9, {}) : still(),
-    work: ANIMATED.has(b) ? cycle(6, 9, { work: 1 }) : still({ work: 1 }),
+    // Big and mostly still: two frames of boil, four of fire or wheel.
+    idle: ANIMATED.has(b) && b !== 'sawmill' && b !== 'dynamo' ? cycle(4, 6, {}) : still({}, 2),
+    work: ANIMATED.has(b) ? cycle(4, 6, { work: 1 }) : still({ work: 1 }, 2),
     plan: {
-      n: 4,
-      fps: 6,
-      at: (i) => ({ pose: 'plan', u: i / 4, t: 1 }),
+      n: 3,
+      fps: 4.5,
+      at: (i) => ({ pose: 'plan', u: i / 3, t: 1 }),
     },
   });
 }
-for (const k of Object.keys(TREES)) def(`tree.${k}`, treePainter(k), { idle: still() });
+for (const k of Object.keys(TREES)) def(`tree.${k}`, treePainter(k), { idle: still({}, 2) });
 for (const k of [
   'deadTree',
   'hut',
@@ -198,7 +231,7 @@ def(
   'fx.zee',
   () => {
     c.fillStyle = '#f6ead0';
-    c.font = 'italic 15px "Iowan Old Style","Palatino Linotype",Georgia,serif';
+    c.font = `italic 15px ${ZEE_FONT}`;
     c.fillText('z', -3, -2);
   },
   { idle: still({}, 1) },

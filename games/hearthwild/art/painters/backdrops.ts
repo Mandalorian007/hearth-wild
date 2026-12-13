@@ -287,6 +287,27 @@ export function skyBand(o: GroundPalette): void {
   c.restore();
 }
 
+/**
+ * The horizon strip made to wrap: the strip, then its mirror image (without the moon or sun), so
+ * a canvas two tiles wide repeats without a seam and the far hills can slide with the camera.
+ */
+export function skyBandWrap(o: GroundPalette): void {
+  c.save();
+  c.beginPath();
+  c.rect(0, 0, TILE_W, BAND_H);
+  c.clip();
+  skyBand(o);
+  c.restore();
+  c.save();
+  c.beginPath();
+  c.rect(TILE_W, 0, TILE_W, BAND_H);
+  c.clip();
+  c.translate(2 * TILE_W, 0);
+  c.scale(-1, 1);
+  skyBand({ ...o, moon: undefined, sun: undefined });
+  c.restore();
+}
+
 /* ---------- the parchment map (pitch ch. 10) ---------- */
 
 /** Map stops in units: the hearth, six regions in order, the Ringworks. */
@@ -300,7 +321,8 @@ export const MAP_POINTS: readonly (readonly [number, number])[] = [
   [566, 112],
   [606, 62],
 ];
-export function parchmentMap(W: number, H: number): void {
+/** The parchment map. `numerals` false leaves out the handwritten 1–6 beside the stops. */
+export function parchmentMap(W: number, H: number, numerals = true): void {
   const MP = MAP_POINTS;
   const p: number[] = [];
   let x: number;
@@ -425,6 +447,7 @@ export function parchmentMap(W: number, H: number): void {
     0.5,
     '#737a98',
   );
+  if (!numerals) return;
   c.fillStyle = INK;
   c.font = 'italic 17px "IM Fell English","Iowan Old Style","Palatino Linotype",Georgia,serif';
   for (let i = 1; i < 7; i++) c.fillText(String(i), MP[i]![0] - 44, MP[i]![1] + (i % 2 ? -18 : 30));
@@ -702,11 +725,14 @@ const plateMap: PlateSpec = {
   paint: (W, H) => parchmentMap(W, H),
   draw() {},
 };
+/** The map without its numerals, for a scene that draws its own numbered stops over it. */
+const plateMapBare: PlateSpec = { ...plateMap, paint: (W, H) => parchmentMap(W, H, false) };
 export const PLATES = {
   cover: plateHearth,
   ringwright: plateRingwright,
   meadow: plateMeadow,
   map: plateMap,
+  mapBare: plateMapBare,
 } as const;
 export type PlateId = keyof typeof PLATES;
 

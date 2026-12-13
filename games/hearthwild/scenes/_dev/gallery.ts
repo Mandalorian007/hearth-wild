@@ -434,6 +434,8 @@ export function createGalleryScene(ctx: GalleryCtx): Scene<unknown, Frame> {
     name: 'gallery',
     async preload() {
       if (!art) art = await createArt(ctx);
+      // The gallery shows every big figure at once; play keeps the bank page small.
+      if (art.atlas.bank) art.atlas.bank.maxHeight = 4096;
     },
     enter() {
       ctx.post?.set(PICTURE_BOOK_POST);

@@ -4,7 +4,7 @@
 // preallocated typed arrays and are submitted in `end`.
 import type { Camera, Frame, Material, Renderer, Texture } from '@thunderclap-engine/engine/render';
 import type { ElementId } from '../rules/types';
-import type { Atlas, AtlasPose } from './atlas';
+import type { Atlas, AtlasPose, AtlasSprite } from './atlas';
 import { FRAME_STRIDE } from './atlas';
 import { BAND, COLD_RGB, ELR, rgb01, srgbToLinear, WARM_RGB } from './ink';
 import {
@@ -96,6 +96,8 @@ export interface BackdropSource {
 }
 
 const S_STRIDE = 14;
+/** How far the horizon strip slides per pixel of camera travel (the ground slides 1). */
+const HORIZON_SLIDE = 0.12;
 const D_STRIDE = 16;
 const MAX_SPRITES = 2048;
 const MAX_FX_SPRITES = 512;
@@ -482,6 +484,9 @@ export class Stage {
   private readonly grainMat: Material;
   private readonly backMats = new Map<Texture, Material>();
   private readonly world = new SpriteList(MAX_SPRITES);
+  /** Lazy sprites asked for and not yet painted; loaded at the next `begin`. */
+  private readonly wanted: AtlasSprite[] = [];
+  private bankTex: Texture | null = null;
   private readonly fxSprites = new SpriteList(MAX_FX_SPRITES);
   private readonly decals = new DecalList(MAX_DECALS);
   private readonly fxDecals = new DecalList(MAX_DECALS);
@@ -540,12 +545,13 @@ export class Stage {
     };
     this.spriteMat = renderer.createMaterial({
       label: 'hw-sprite',
-      wgsl: spriteWgsl(pages.length),
-      textures: pages.length,
+      wgsl: spriteWgsl(pages.length + (atlas.bank ? 1 : 0)),
+      textures: pages.length + (atlas.bank ? 1 : 0),
       blend: 'alpha',
       sampler: 'linear-clamp',
     });
     for (let i = 0; i < pages.length; i++) this.spriteMat.setTexture(i, pages[i]!);
+    if (atlas.bank) this.uploadBank();
     this.decalMat = renderer.createMaterial({
       label: 'hw-decal',
       wgsl: DECAL_WGSL,
@@ -594,6 +600,7 @@ export class Stage {
     this.viewH = H / z;
     this.viewX = camera.x + W / 2 - this.viewW / 2;
     this.viewY = camera.y + H / 2 - this.viewH / 2;
+    if (this.wanted.length > 0) this.loadWanted();
     this.world.n = 0;
     this.fxSprites.n = 0;
     this.decals.n = 0;
@@ -668,18 +675,19 @@ export class Stage {
     const bh = BAND_H * UNIT;
     const by = horizonY - BAND_HORIZON * UNIT;
     if (by + bh > this.viewY && by < this.viewY + this.viewH) {
-      // The strip is screen-fixed in x: it never shows a seam, and the far hills do not slide.
-      const bw = Math.max(this.viewW, tw);
+      // The strip wraps every two tiles (`skyBandWrap`), and slides a little with the camera:
+      // far hills move slower than the ground. With the camera at 0 it is the artifact's strip.
+      const u0 = (this.viewX * HORIZON_SLIDE) / (2 * tw);
       this.pushBack(
-        this.backMat(this.backdrops.band(palette), false),
-        this.viewX + this.viewW / 2 - bw / 2,
+        this.backMat(this.backdrops.band(palette), true),
+        this.viewX,
         by,
-        bw,
+        this.viewW,
         bh,
-        0,
-        0,
-        1,
-        1,
+        u0,
+        0.002,
+        u0 + this.viewW / (2 * tw),
+        0.998,
       );
     }
   }
@@ -728,6 +736,34 @@ export class Stage {
   }
 
   /**
+   * Paint these sprites now if they are painted on demand (a keeper's Hollow, a Warden, the
+   * Ringwright), so their first frame on stage does not hitch. Call it while a scene loads;
+   * drawing one without it works too, one frame late. Other ids are ignored.
+   */
+  prepare(ids: readonly string[]): void {
+    for (const id of ids) {
+      const sp = this.atlas.sprites.get(id);
+      if (sp?.lazy && !sp.ready && !this.wanted.includes(sp)) this.wanted.push(sp);
+    }
+    this.loadWanted();
+  }
+  private loadWanted(): void {
+    const bank = this.atlas.bank;
+    if (this.wanted.length === 0 || !bank) return;
+    const repainted = bank.load(this.wanted);
+    this.wanted.length = 0;
+    if (repainted) this.uploadBank();
+  }
+  private uploadBank(): void {
+    const bank = this.atlas.bank;
+    if (!bank) return;
+    const old = this.bankTex;
+    this.bankTex = this.renderer.textureFromSource(bank.canvas, 'hw-atlas-bank');
+    this.spriteMat.setTexture(bank.page, this.bankTex);
+    old?.destroy();
+  }
+
+  /**
    * Draw a sprite with its feet at (x, y) in world px. Sprites are y-sorted among themselves and
    * lit by the light map.
    */
@@ -739,6 +775,14 @@ export class Stage {
   pushSprite(list: SpriteList, id: string, x: number, y: number, opts: SpriteOpts): void {
     const sp = this.atlas.sprites.get(id);
     if (!sp || list.n >= list.cap) return;
+    if (sp.lazy) {
+      // Painted on demand: asked for now, on stage from the next frame.
+      if (!sp.ready) {
+        if (!this.wanted.includes(sp)) this.wanted.push(sp);
+        return;
+      }
+      sp.used = performance.now();
+    }
     let pose: AtlasPose = sp.idle;
     const name = opts.pose;
     if (name !== undefined && name !== 'idle') pose = sp.poses.get(name) ?? sp.idle;
@@ -748,7 +792,12 @@ export class Stage {
     else if (pose.once)
       f = Math.min(pose.n - 1, Math.max(0, Math.floor((opts.progress ?? 0) * pose.n)));
     else if (this.reducedMotion && pose.fps < 4) f = 0;
-    else f = Math.floor(t * pose.fps) % pose.n;
+    else if (pose.fps < 4 && pose.n > 2) {
+      // Slow boils play there and back, so a breath never jumps at the loop.
+      const span = 2 * pose.n - 2;
+      f = Math.floor(t * pose.fps) % span;
+      if (f >= pose.n) f = span - f;
+    } else f = Math.floor(t * pose.fps) % pose.n;
     if (pose === sp.idle && sp.blink && opts.frame === undefined) {
       // A blink every few seconds, out of step between sprites.
       if ((t * 1.07 + (opts.phase ?? 0) * 2.3) % 3.7 < 0.14) {
