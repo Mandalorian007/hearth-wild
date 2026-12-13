@@ -68,6 +68,19 @@ export {
   warmth,
 } from './core';
 export { chooseTask, fetchingLoose } from './keepers';
+export {
+  callNight,
+  createPractice,
+  dismissNight,
+  figureOf,
+  nightOf,
+  PRACTICE_OFFSET,
+  type Practice,
+  refitPractice,
+  STAND_SECONDS,
+  setFigure,
+  stepPractice,
+} from './practice';
 export { restUntilMorning, simulateAway } from './report';
 export {
   availablePlans,

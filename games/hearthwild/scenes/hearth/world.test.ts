@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { BUILDING_DEFS } from '../../content/buildings';
 import { HEARTH } from '../../content/hearth';
 import { addKeeper, canPlace, createHearth, placePlan, queueUpgrade } from '../../rules/hearth';
 import { build, home, nestAll, run } from '../../rules/hearth/testkit';
 import {
+  BODY,
+  bodyGap,
   boxDistance,
   CELL,
   clockPhase,
   collectSpots,
-  FOE_BODY,
-  FOE_REACH,
+  ghostAt,
   ghostCell,
   HERO_RADIUS,
+  inReach,
   isHearthState,
   keeperPose,
   MEADOW,
@@ -24,8 +27,6 @@ import {
   type Spot,
   signLean,
   skyAt,
-  stepInToward,
-  swingLands,
   WALK,
   warmthFill,
 } from './world';
@@ -100,6 +101,29 @@ describe('spots', () => {
     expect(nearestSpot(spots, n, SIGN.x + 90, SIGN.y + 30)?.kind).toBe('sign');
   });
 
+  it('offers a thing as soon as the traveller is drawn touching it, from every side', () => {
+    const state = createHearth(1);
+    const spots: Spot[] = [];
+    const n = collectSpots(state, [], spots);
+    for (let i = 0; i < n; i++) {
+      const s = spots[i]!;
+      if (s.kind === 'keeper') continue;
+      // From below, the hat reaches the thing a body's height before the feet do.
+      const below = s.y + s.hh + BODY.tall + BODY.touch - 1;
+      expect(inReach(s, s.x, below), `${s.kind} ${s.id} from below`).toBe(true);
+      expect(bodyGap(s, s.x, below)).toBeLessThanOrEqual(BODY.touch);
+      // Beside it, shoulder to its edge; above it, feet at its top.
+      expect(inReach(s, s.x - s.hw - BODY.hw - BODY.touch + 1, s.y)).toBe(true);
+      expect(inReach(s, s.x + s.hw + BODY.hw + BODY.touch - 1, s.y)).toBe(true);
+      expect(inReach(s, s.x, s.y - s.hh - BODY.touch + 1)).toBe(true);
+      // And not from across the meadow.
+      expect(inReach(s, s.x, s.y + s.hh + BODY.tall + 400)).toBe(false);
+      expect(inReach(s, s.x + s.hw + 600, s.y)).toBe(false);
+    }
+    // The hearthstone on a first walk up the road, from the south: offered with the hat on it.
+    expect(nearestSpot(spots, n, 0, 250)?.kind).toBe('hearthstone');
+  });
+
   it('never lets a picked-clean node mask a live thing in reach (hearth-truth)', () => {
     const state = createHearth(1);
     const spots: Spot[] = [];
@@ -133,8 +157,8 @@ describe('spots', () => {
     expect(nearestSpot(spots, n, x, y)?.kind).toBe('keeper');
     // Standing at the store with its prompt up, the store keeps it.
     expect(nearestSpot(spots, n, x, y, 'store', id)?.kind).toBe('store');
-    // Out of the store's reach, there is nothing to keep: the keeper is offered.
-    expect(nearestSpot(spots, n, x, y + 40, 'store', id)?.kind).toBe('keeper');
+    // Out of the store's reach (the hat no longer touches it), there is nothing to keep.
+    expect(nearestSpot(spots, n, x, y + 115, 'store', id)?.kind).toBe('keeper');
     // A keeper already offered holds no such claim over the store.
     n = collectSpots(state, [{ x: x + 80, y: y + 6 }], spots);
     expect(nearestSpot(spots, n, x, y, 'keeper', 0)?.kind).toBe('store');
@@ -171,29 +195,17 @@ describe('spots', () => {
   });
 });
 
-describe("striking the hearth's Hollow", () => {
-  it('lands on a Hollow standing against the traveller, whichever way the swing faces', () => {
-    // As close as walking allows, the Hollow behind: still a hit.
-    expect(swingLands(FOE_BODY, 0, -1, 0)).toBe(true);
-    expect(swingLands(0, FOE_BODY + 10, 0, -1)).toBe(true);
-  });
-
-  it('lands in reach and in the arc, and not past the staff', () => {
-    expect(swingLands(FOE_REACH - 1, 0, 1, 0)).toBe(true);
-    expect(swingLands(FOE_REACH + 1, 0, 1, 0)).toBe(false);
-    // In reach but well behind the swing: a miss.
-    expect(swingLands(-(FOE_REACH - 5), 0, 1, 0)).toBe(false);
-  });
-
-  it('steps in toward a Hollow a little out of reach, never into its body', () => {
-    expect(stepInToward(FOE_BODY)).toBe(0);
-    expect(stepInToward(FOE_REACH)).toBeGreaterThan(0);
-    const far = FOE_REACH + 100;
-    const after = far - stepInToward(far);
-    expect(after).toBeLessThanOrEqual(FOE_REACH);
-    expect(after).toBeGreaterThanOrEqual(FOE_BODY);
-    // Far off, a swing turns but does not leap.
-    expect(stepInToward(900)).toBe(0);
+describe('a plan held under the pointer', () => {
+  it('sits with its middle on the pointed place, whatever its size', () => {
+    const out = { x: 0, y: 0 };
+    // A nest is one cell: the cell the pointer is in.
+    expect(ghostAt(CELL * 3.5, CELL * -1.5, 'nest', out)).toEqual({ x: 3, y: -2 });
+    expect(ghostAt(CELL * 3.9, CELL * -1.1, 'nest', out)).toEqual({ x: 3, y: -2 });
+    // A wider plan is centred on it.
+    const def = BUILDING_DEFS.sawmill;
+    ghostAt(CELL * 4, CELL * 4, 'sawmill', out);
+    expect(out.x).toBe(Math.round(4 - def.w / 2));
+    expect(out.y).toBe(Math.round(4 - def.h / 2));
   });
 });
 

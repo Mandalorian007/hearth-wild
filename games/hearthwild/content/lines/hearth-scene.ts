@@ -36,6 +36,10 @@ export const HEARTH_SCENE = {
   'hearthScene.hint.supper': 'Supper stays in the store: {n} berries for the keepers',
   'hearthScene.hint.supperOne': 'Supper stays in the store: 1 berry for the keepers',
   'hearthScene.hint.hold': 'Keep {key} held down',
+  'hearthScene.hint.handsFull': 'Your hands are full. Set the plan down or put it away first',
+  'hearthScene.hint.practice': 'Nothing you try at home is spent. Strike, sidestep, cast, eat',
+  'hearthScene.prompt.practice': 'A straw Hollow, for practice. Strike with {key}',
+  'hearthScene.pack.practice': 'A practice bite. Your pack is not touched',
 
   // ── Leaving with a light pack ──────────────────────────────────────────────────────
   'hearthScene.few.title': 'A light pack',
@@ -68,6 +72,13 @@ export const HEARTH_SCENE = {
   'hearthScene.place.cold': 'Outside the warm light. A Hollow can snuff the goods that wait here',
   'hearthScene.place.coldConfirm': 'Press {key} to set it down in the cold anyway',
   'hearthScene.place.coldAsk': 'Press {key} once to choose this cold spot',
+  'hearthScene.place.blockedBy': 'The {thing} is in the way. Walk to move the plan',
+  'hearthScene.place.move': '{why} Walk to move the plan',
+  'hearthScene.place.wild.berries': 'berry bush',
+  'hearthScene.place.wild.wood': 'tree',
+  'hearthScene.place.wild.stone': 'rock',
+  'hearthScene.place.wild.fibre': 'reed patch',
+  'hearthScene.place.wild.ore': 'ore rock',
   'hearthScene.place.set': 'The {building} plan is set down.',
   'hearthScene.place.setFree': 'The {building} plan is set down. The first nest is free.',
 
@@ -147,7 +158,9 @@ export const HEARTH_SCENE = {
     'Light you bring home, keepers, buildings and gear all warm the hearth.',
   'hearthScene.hearthstone.slotFull': 'Set one down first',
   'hearthScene.hearthstone.none': 'No keeper lends you a blessing yet.',
-  'hearthScene.hearthstone.restNow': 'It is day {day}. Resting skips to the next dawn.',
+  'hearthScene.hearthstone.slotEmpty': 'Empty. Choose a blessing from those waiting below.',
+  'hearthScene.hearthstone.restHint':
+    'If you rest until morning: the keepers eat, sleep and wake, and your flame is full again.',
   'hearthScene.store.berries': 'A berry mends a little flame on the road.',
   'hearthScene.store.tonics': 'A tonic mends more, and your strikes land harder.',
   'hearthScene.store.room': 'Room for {cap} of each',
@@ -158,6 +171,8 @@ export const HEARTH_SCENE = {
   'hearthScene.gear.title': 'Gear from the hearth',
   'hearthScene.gear.maker': '{keeper} makes it at the {building}',
   'hearthScene.gear.wait': '{keeper} is not home yet',
+  'hearthScene.gear.fibre':
+    'Fibre is cut from reeds. Two reed patches grow at the edge of the meadow. Keepers cut it too.',
   'hearthScene.morning.title': 'Morning',
   'hearthScene.morning.day': 'Day {day} begins.',
 } as const;
@@ -177,10 +192,13 @@ export const HEARTH_SCENE_KEYS = {
   'hearthScene.prompt.keeperCard': 'interact',
   'hearthScene.prompt.bench': 'interact',
   'hearthScene.prompt.putAway': 'build',
+  'hearthScene.prompt.practice': 'strike',
   'hearthScene.prompt.signTurnBack': 'interact',
   'hearthScene.place.coldConfirm': 'confirm',
   'hearthScene.place.coldAsk': 'confirm',
-} as const satisfies Partial<Record<HearthSceneLineId, 'interact' | 'build' | 'confirm'>>;
+} as const satisfies Partial<
+  Record<HearthSceneLineId, 'interact' | 'build' | 'confirm' | 'strike'>
+>;
 
 /** Registry pickup (content/lines/index.ts globs for `LINES`). */
 export const LINES: Record<string, string> = HEARTH_SCENE;

@@ -108,7 +108,7 @@ export const TUTORIAL = {
   'tutorial.note.brute': 'A full three swings staggers a Brute.',
   'tutorial.note.hesitates': 'Its Hollow flinched. It did not want to strike you.',
   'tutorial.note.dusk':
-    'Dusk, then night. Most work stops. Rest at the hearthstone to skip to morning.',
+    'Dusk, then night. Most work stops. The road stays open. Rest here to skip to morning.',
   'tutorial.note.slotOpened': 'Your hearth has risen. Another blessing slot is open.',
   'tutorial.note.stone': 'Grubble cuts stone and ore. Stone buildings can go up now.',
 

@@ -8,6 +8,7 @@ import { line } from '../../content/lines';
 import { RESOURCE_LABELS } from '../../content/lines/hearth';
 import type { Action } from '../../game/actions';
 import type { GameCtx } from '../../game/ctx';
+import type { Traveller } from '../../rules/combat';
 import type { StockChip } from '../../rules/hearth';
 import type { KeeperId, ResourceId } from '../../rules/types';
 import {
@@ -20,8 +21,19 @@ import {
   type Screen,
 } from '../../ui/kit';
 import { dpx } from '../../ui/styles';
+import { ActionBar } from '../combat-kit';
 import { ensureHearthStyles } from './styles';
 import { type ClockPhase, warmthFill } from './world';
+
+/**
+ * The right stick's click is where the plans live on a pad (the top button eats, as on the
+ * road). The shared glyph table has no name for it yet, so it is named here.
+ */
+function padNamed(glyph: HTMLElement): HTMLElement {
+  const pad = glyph.querySelector<HTMLElement>('[data-for="pad"]');
+  if (pad && /^Button 11$/.test(pad.textContent ?? '')) pad.textContent = 'R3';
+  return glyph;
+}
 
 /** An art icon as an `<img>`, or null without the art module. */
 export function iconImg(ctx: GameCtx, id: string, size: number): HTMLElement | null {
@@ -51,7 +63,7 @@ export function withKey(ctx: GameCtx, text: string, action: KeyOf | null): Node[
 
 /** The walk keys are four: show them as one glyph. */
 function move(ctx: GameCtx, action: KeyOf): HTMLElement {
-  if (action !== 'move') return keyGlyph(ctx, action);
+  if (action !== 'move') return padNamed(keyGlyph(ctx, action));
   const el = h('span', { class: 'hw-keys' });
   el.append(
     h('kbd', { class: 'hw-key', 'data-for': 'keys' }, 'W A S D'),
@@ -103,6 +115,18 @@ export class HearthHud {
   private readonly pack = chip('', 'parchment');
   private readonly packText = h('span', null, '');
   private readonly packHeal = h('small', { class: 'hw-hearth-heal' });
+  /** A word beside the pack for a moment, as on the road (still eating, a bite for practice). */
+  private readonly packNoteEl = h('small', { class: 'hw-hearth-pack-note', role: 'status' });
+  private packNoteT = 0;
+  private readonly eatN = h('span', { class: 'hw-hearth-eat-n', hidden: '' });
+  private targetShown = -2;
+  private eatShown = -1;
+  private packNoteShown = '';
+  /** The road's own action slots, in the road's place. */
+  private readonly fightBar: ActionBar;
+  private fightOn = false;
+  private fightOff = false;
+  private eatingShown = false;
   private readonly stockLabel = h('span', { class: 'hw-hearth-stock-label' });
 
   private objectiveKey = '';
@@ -181,6 +205,12 @@ export class HearthHud {
     this.bar.append(this.plansBtn, this.ledgerBtn);
     root.append(this.bar);
 
+    this.fightBar = new ActionBar(ctx);
+    this.fightBar.el.hidden = true;
+    root.append(h('div', { class: 'hw-hearth-fight' }, this.fightBar.el));
+
+    // Eat is the road's key here too: the pack wears it.
+    this.pack.append(keyGlyph(ctx, 'eat'));
     const bag = iconImg(ctx, 'resource:berries', 34);
     if (bag) this.pack.append(bag);
     // Berries are what mends you out there: the pack says so, with a warm mark.
@@ -188,8 +218,12 @@ export class HearthHud {
       h('i', { 'aria-hidden': 'true' }, '+'),
       h('span', null, line('hearthScene.hud.heals')),
     );
-    this.pack.append(h('span', { class: 'hw-hearth-pack-words' }, this.packText, this.packHeal));
+    this.packNoteEl.hidden = true;
+    this.pack.append(
+      h('span', { class: 'hw-hearth-pack-words' }, this.packText, this.packHeal, this.packNoteEl),
+    );
     this.stockLabel.textContent = line('hearthScene.hud.store');
+    this.pack.append(this.eatN);
     root.append(h('div', { class: 'hw-hearth-pack' }, this.pack));
   }
 
@@ -197,7 +231,7 @@ export class HearthHud {
     const b = h(
       'button',
       { class: 'tc-button', type: 'button', tabindex: '-1', 'data-action': id },
-      keyGlyph(this.ctx, action),
+      padNamed(keyGlyph(this.ctx, action)),
       h('span', null, label),
     ) as HTMLButtonElement;
     b.addEventListener('pointerdown', () => this.actions.pressed());
@@ -211,6 +245,61 @@ export class HearthHud {
 
   get root(): HTMLElement {
     return this.screen.element;
+  }
+
+  /**
+   * The fighting slots, each frame: shown once the hearth is lit and the first visit is done,
+   * dulled while a plan is in both hands. Touches the DOM only when something changed.
+   */
+  fight(t: Traveller, on: boolean, off: boolean, dt: number): void {
+    const el = this.fightBar.el;
+    if (on !== this.fightOn) {
+      this.fightOn = on;
+      el.hidden = !on;
+      this.root.toggleAttribute('data-fight', on);
+    }
+    if (off !== this.fightOff) {
+      this.fightOff = off;
+      el.toggleAttribute('data-off', off);
+    }
+    if (on) {
+      this.fightBar.fit(t);
+      this.fightBar.update(t);
+      // For the touch layer, as the road says them: what a strike would reach, what Eat has.
+      if (t.target !== this.targetShown) {
+        this.targetShown = t.target;
+        this.root.dataset.target = String(t.target);
+      }
+      const eating = t.eating !== null;
+      if (eating !== this.eatingShown) {
+        this.eatingShown = eating;
+        if (eating) this.root.dataset.eating = '1';
+        else delete this.root.dataset.eating;
+      }
+      const n = t.berries + t.tonics;
+      if (n !== this.eatShown) {
+        this.eatShown = n;
+        this.eatN.textContent = String(n);
+      }
+    }
+    if (this.packNoteT > 0) {
+      this.packNoteT -= dt;
+      if (this.packNoteT <= 0) {
+        this.packNoteShown = '';
+        this.packNoteEl.hidden = true;
+        this.packHeal.hidden = false;
+      }
+    }
+  }
+
+  /** A word in the pack chip for a moment, in place of its standing line. */
+  packNote(text: string, seconds = 1.6): void {
+    this.packNoteT = seconds;
+    if (text === this.packNoteShown) return;
+    this.packNoteShown = text;
+    this.packNoteEl.textContent = text;
+    this.packNoteEl.hidden = false;
+    this.packHeal.hidden = true;
   }
 
   /** Show or hide the home controls (hidden until the hearthstone is lit). */

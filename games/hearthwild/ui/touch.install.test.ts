@@ -120,6 +120,8 @@ async function rig(move: 'float' | 'fixed' | 'tap'): Promise<Rig> {
   screen.className = 'hw-screen';
   screen.dataset.screen = 'hearth';
   screen.dataset.hero = '0,0';
+  // A lit hearth: the fighting kit is in the hands, as on the road.
+  screen.dataset.fight = '';
   hud.append(screen);
   const controls = installTouch(ctx);
   if (!source) throw new Error('no action source');
@@ -235,18 +237,75 @@ describe('the touch layer', () => {
     expect(r.root.querySelector('.hw-touch-no')?.hasAttribute('hidden')).toBe(false);
   });
 
-  it("never walks for a finger on Use's place, even while Use is hidden", async () => {
+  it("keeps Use's place for a moment after it fades, then gives the ground back", async () => {
     const r = await rig('tap');
+    await r.setPrompt('Open the store');
+    expect(useBtn(r).hasAttribute('data-live')).toBe(true);
+    const [ux, uy] = spotOf(useBtn(r));
     await r.setPrompt(null);
     expect(useBtn(r).hasAttribute('data-live')).toBe(false);
-    const [ux, uy] = spotOf(useBtn(r));
-    // Hidden, the button lets the finger through to the field under it.
+    // The thumb that was going for it lands there: no walk.
     const f = finger(pad(r), ux, uy);
     r.frame(10);
     expect(moving(r)).toBe(0);
     f.up();
-    r.frame(10);
+    r.frame(60);
     expect(moving(r)).toBe(0);
+    // Later it is ground like any other: Use stands out in the field, not in the corner.
+    const g = finger(pad(r), ux, uy);
+    r.frame(4);
+    expect(moving(r)).toBeGreaterThan(0);
+    g.up();
+  });
+
+  it('has the fighting buttons wherever the kit is, in the same places, and none where it is not', async () => {
+    const r = await rig('fixed');
+    const layer = r.root.querySelector<HTMLElement>('.hw-touch')!;
+    const at = (name: string): string => {
+      const b = r.root.querySelector<HTMLElement>(`.hw-tb[data-touch="${name}"]`)!;
+      return `${b.style.left},${b.style.top}`;
+    };
+    const names = ['interact', 'strike', 'sidestep', 'eat'];
+    expect(layer.hasAttribute('data-arms')).toBe(true);
+    const home = names.map(at);
+    const k = touchKeepOut(r.root)!;
+    const box = { ...k.buttons };
+    // An unlit hearth has no fighting: the buttons are absent and cover nothing.
+    delete r.screen.dataset.fight;
+    r.frame(2);
+    expect(layer.hasAttribute('data-arms')).toBe(false);
+    expect(k.buttons.right).toBe(0);
+    expect(names.map(at)).toEqual(home);
+    // The road: the same places, to the pixel.
+    await r.setScreen('expedition');
+    expect(layer.hasAttribute('data-arms')).toBe(true);
+    expect(names.map(at)).toEqual(home);
+    expect({ ...k.buttons }).toEqual(box);
+    // A meadow has no fighting, and its offer stands where Use always does.
+    await r.setScreen('befriend');
+    expect(layer.hasAttribute('data-arms')).toBe(false);
+    expect(names.map(at)).toEqual(home);
+    // There the button says what it does, lit or not; anywhere else it is Use again.
+    const use = r.root.querySelector<HTMLElement>('.hw-tb[data-touch="interact"]')!;
+    r.frame(2);
+    expect(use.textContent).toContain('Offer');
+    expect(use.hasAttribute('data-live')).toBe(false);
+    await r.setScreen('expedition');
+    r.frame(2);
+    expect(use.textContent).toContain('Use');
+    expect(use.textContent).not.toContain('Offer');
+  });
+
+  it('dims the fighting buttons while a plan is in both hands', async () => {
+    const r = await rig('fixed');
+    const layer = r.root.querySelector<HTMLElement>('.hw-touch')!;
+    expect(layer.hasAttribute('data-full')).toBe(false);
+    r.screen.dataset.placing = 'nest';
+    r.frame(2);
+    expect(layer.hasAttribute('data-full')).toBe(true);
+    r.screen.dataset.placing = '';
+    r.frame(2);
+    expect(layer.hasAttribute('data-full')).toBe(false);
   });
 
   it('holds Use for a finger on the thing at hand, and lets go without walking when it is used up', async () => {
@@ -315,6 +374,12 @@ describe('the touch layer', () => {
     expect(k.stick.left).toBeGreaterThanOrEqual(FRAME.left + 14);
     expect(k.buttons.right).toBeLessThanOrEqual(W);
     expect(k.buttons.left).toBeGreaterThan(W / 2);
+    // Use has a place of its own, outside the ring under the thumb, and it is kept clear too.
+    expect(k.use.right).toBeLessThanOrEqual(k.buttons.right);
+    expect(k.use.bottom).toBeLessThan(k.buttons.bottom);
+    expect(
+      touchCovers(r.root, (k.use.left + k.use.right) / 2, (k.use.top + k.use.bottom) / 2),
+    ).toBe(true);
     expect(touchCovers(r.root, (k.stick.left + k.stick.right) / 2, k.stick.bottom - 4)).toBe(true);
     expect(touchCovers(r.root, CX, CY)).toBe(false);
     const css = (name: string): number => Number.parseFloat(r.root.style.getPropertyValue(name));
