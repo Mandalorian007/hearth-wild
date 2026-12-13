@@ -129,46 +129,34 @@ describe('the store workbench', () => {
   });
 });
 
-describe('the hold at the bench', () => {
+describe('looking at the bench', () => {
   const at = () => {
     const state = home();
     state.stock.wood = 10;
-    const seen = { opened: 0, started: 0, kind: '' };
+    const seen = { opened: 0, kind: '', text: '' };
     const host: BenchHost = {
-      prompt: (_text, kind) => {
+      prompt: (text, kind) => {
+        seen.text = text;
         seen.kind = kind;
       },
       hint: () => {},
       openGear: () => {
         seen.opened++;
       },
-      started: () => {
-        seen.started++;
-      },
     };
     return { state, seen, host, bench: new Bench() };
   };
 
-  it('starts the piece on a one-second hold, and a tap opens the gear page', () => {
+  it('says Look, and a press opens the card: nothing is started by standing there', () => {
     const { state, seen, host, bench } = at();
-    bench.step(host, state, 'storeShelf', true, true, 0.1, false);
+    bench.step(host, state, 'storeShelf', false, 0.1, false);
     expect(seen.kind).toBe('bench-start');
-    bench.step(host, state, 'storeShelf', false, false, 0.1, false);
-    expect([seen.opened, seen.started]).toEqual([1, 0]);
-    for (let i = 0; i < 12 && seen.started === 0; i++) {
-      bench.step(host, state, 'storeShelf', i === 0, true, 0.1, false);
-    }
-    expect([seen.opened, seen.started]).toEqual([1, 1]);
-    expect(state.gearQueue.map((j) => j.gear)).toEqual(['staff']);
-  });
-
-  it('does not take a hold broken off by a page or a moment for a tap', () => {
-    const { state, seen, host, bench } = at();
-    bench.step(host, state, 'storeShelf', true, true, 0.1, false);
-    // The scene stops stepping the bench (a moment is up) and says the hold is over.
-    bench.rest();
-    bench.step(host, state, 'storeShelf', false, false, 0.1, false);
-    expect([seen.opened, seen.started]).toEqual([0, 0]);
+    expect(seen.text).toBe('Press {key} to look at the store');
+    for (let i = 0; i < 20; i++) bench.step(host, state, 'storeShelf', false, 0.1, false);
+    expect(seen.opened).toBe(0);
+    bench.step(host, state, 'storeShelf', true, 0.1, false);
+    expect(seen.opened).toBe(1);
+    expect(state.gearQueue).toEqual([]);
   });
 });
 

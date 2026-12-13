@@ -1,17 +1,18 @@
 /**
- * Standing at a bench (craft-r7, D-049.5): what the prompt says, the one-second hold that starts
- * a piece, and the store's own workbench (where it stands, and the spot the traveller uses).
+ * Standing at a bench (craft-r7, D-049.5; menus.md §5): the one prompt ("look at the store"),
+ * the quiet line above it about the piece made here, and the store's own workbench (where it
+ * stands, and the spot the traveller uses).
  *
- * Start and leave: the hold pays for the piece and the bench then works alone. There is no
- * labour hold. A tap opens the gear panel from any bench.
+ * Look spends nothing: a press opens the place's card, and the piece is started there with
+ * "Start it". The bench then works alone. There is no hold here.
  *
  * Hot path: `Bench.step` runs every frame the traveller stands at a bench. It allocates nothing
  * unless what it says has changed (texts are kept by a numeric signature).
  */
 import { BUILDING_DEFS } from '../../../content/buildings';
-import { BENCH, GEAR_DEFS } from '../../../content/gear';
+import { GEAR_DEFS } from '../../../content/gear';
 import { line } from '../../../content/lines';
-import { goodsList } from '../../../content/lines/hearth';
+import { BUILDING_NAMES, goodsList } from '../../../content/lines/hearth';
 import type { HearthState } from '../../../rules/hearth';
 import {
   benchGear,
@@ -21,14 +22,11 @@ import {
   gearSecondsLeft,
   gearStartable,
   gearWhen,
-  queueUpgrade,
 } from '../../../rules/hearth';
 import { type BuildingId, GEAR, type GearId, KEEPERS } from '../../../rules/types';
 import { CELL, type Spot } from '../world';
-import { gearName, gearWord, makingLine, stateLine } from './words';
+import { gearName, makingLine, stateLine } from './words';
 
-/** A press let go before this is a tap (it opens the panel); held longer, it is a start. */
-const TAP = 0.22;
 /** How often the "why not" line is worked out again while the traveller stands there. */
 const WHY_EVERY = 0.4;
 
@@ -101,42 +99,43 @@ export interface BenchHost {
   /** The quiet line above the prompt. */
   hint(text: string): void;
   openGear(): void;
-  /** A piece was started here: sound, a word, save. */
-  started(gear: GearId, level: number): void;
 }
 
+/** "Press {key} to look at the store": the one prompt at a bench. */
+const lookAt = (kind: BuildingId): string =>
+  line('hearthScene.prompt.look', {
+    place: line('hearthScene.card.name.the', { building: BUILDING_NAMES[kind] }),
+  });
+
 export class Bench {
-  private holdT = 0;
   private whyT = 0;
   private sig = -1;
   private promptText = '';
   private hintText = '';
 
-  /** The traveller is not at a bench: a hold begun there does not carry over. */
+  /** The traveller is not at a bench. */
   rest(): void {
-    this.holdT = 0;
     this.whyT = 0;
   }
 
   /**
-   * One frame at a bench of kind `kind`. `pressed`/`held`: the Use key this frame. `still`: the
-   * hearth's clock is not running (the opening). Returns how full the hold ring is, 0..1.
+   * One frame at a bench of kind `kind`. `pressed`: the Use key this frame. `still`: the
+   * hearth's clock is not running (the opening). Returns the hold ring: always 0, nothing is
+   * held at a bench.
    */
   step(
     host: BenchHost,
     state: HearthState,
     kind: BuildingId,
     pressed: boolean,
-    held: boolean,
     dt: number,
     still: boolean,
   ): number {
     const gear = benchGear(state, kind);
     if (gear === null) {
-      this.holdT = 0;
       if (this.sig !== 0) {
         this.sig = 0;
-        this.promptText = line('gear.prompt.look');
+        this.promptText = lookAt(kind);
         this.hintText = '';
       }
       host.prompt(this.promptText, 'bench');
@@ -148,13 +147,12 @@ export class Bench {
 
     // Being made here: say who is at it and when it is ready. Nothing to hold.
     if (gearProgress(state, gear) >= 0) {
-      this.holdT = 0;
       const maker = still ? null : gearMakerOn(state, gear);
       const when = still ? 9 : whenIndex(state, gear);
       const sig = 1000 + g * 100 + (maker ? KEEPERS.indexOf(maker) + 1 : 0) * 10 + when;
       if (this.sig !== sig) {
         this.sig = sig;
-        this.promptText = line('gear.prompt.look');
+        this.promptText = lookAt(kind);
         this.hintText = line('gear.named', {
           gear: gearName(gear, level + 1),
           text: makingLine(state, gear, still),
@@ -166,42 +164,30 @@ export class Bench {
       return 0;
     }
 
-    // Can be started: hold for a second. A tap opens the panel.
+    // Can be started: its cost is said here, and "Start it" is on the card.
     if (gearStartable(state, gear)) {
       const sig = 2000 + g * 100 + level;
       if (this.sig !== sig) {
         this.sig = sig;
-        this.promptText = line('gear.prompt.start', { piece: gearWord(gear, level + 1) });
-        this.hintText = line('gear.hint.cost', {
-          goods: goodsList(GEAR_DEFS[gear][level]!.cost),
+        this.promptText = lookAt(kind);
+        this.hintText = line('gear.named', {
+          gear: gearName(gear, level + 1),
+          text: line('gear.hint.cost', { goods: goodsList(GEAR_DEFS[gear][level]!.cost) }),
         });
       }
       host.prompt(this.promptText, 'bench-start');
       host.hint(this.hintText);
-      if (held) {
-        this.holdT += dt;
-        if (this.holdT >= BENCH.startHoldSeconds) {
-          this.holdT = 0;
-          const r = queueUpgrade(state, gear);
-          if (r.ok) host.started(gear, r.level);
-          return 0;
-        }
-      } else {
-        const tapped = this.holdT > 0 && this.holdT < TAP;
-        this.holdT = 0;
-        if (tapped) host.openGear();
-      }
-      return this.holdT / BENCH.startHoldSeconds;
+      if (pressed) host.openGear();
+      return 0;
     }
 
     // Waiting on something: say what, and offer the panel.
-    this.holdT = 0;
     const sig = 3000 + g * 100 + level;
     this.whyT -= dt;
     if (this.sig !== sig || this.whyT <= 0) {
       this.sig = sig;
       this.whyT = WHY_EVERY;
-      this.promptText = line('gear.prompt.look');
+      this.promptText = lookAt(kind);
       let why = '';
       const rows = gearRows(state);
       for (let i = 0; i < rows.length; i++) if (rows[i]!.gear === gear) why = stateLine(rows[i]!);

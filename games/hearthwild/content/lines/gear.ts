@@ -11,8 +11,6 @@ import type { GearId, ResourceId } from '../../rules/types';
 
 export const GEAR_LINES = {
   // ---- at a bench ----
-  'gear.prompt.start': 'Hold {key} to make your {piece}',
-  'gear.prompt.look': 'Press {key} to see your gear',
   'gear.hint.cost': 'It takes {goods}. The bench works on without you',
   /** A piece's name before what is said of it, where the line stands alone. */
   'gear.named': '{gear}: {text}',

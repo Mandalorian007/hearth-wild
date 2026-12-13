@@ -48,7 +48,7 @@ export interface HearthGearHost {
   state(): HearthState;
   prompt(text: string, kind: string): void;
   hint(text: string): void;
-  /** Open the gear panel; `here` is the piece of the bench stood at. */
+  /** Look at the bench stood at (its place's card); `here` is the piece made there. */
   openGear(here: GearId | null): void;
   /** A first-time note under the chip. */
   note(id: string): void;
@@ -86,11 +86,6 @@ export class HearthGear {
       prompt: (text, kind) => host.prompt(text, kind),
       hint: (text) => host.hint(text),
       openGear: () => host.openGear(this.here),
-      // The chip and the bench's own line say it is being made: no toast on top.
-      started: () => {
-        ctx.sfx('buildKnock');
-        host.changed();
-      },
     };
   }
 
@@ -124,12 +119,12 @@ export class HearthGear {
   }
 
   /** One frame at the bench of building `uid`. Returns the hold ring, 0..1. */
-  atBench(uid: number, pressed: boolean, held: boolean, dt: number, still: boolean): number {
+  atBench(uid: number, pressed: boolean, dt: number, still: boolean): number {
     const state = this.host.state();
     const b = buildingOf(state, uid);
     if (!b) return 0;
     this.here = benchGear(state, b.kind);
-    return this.bench.step(this.benchHost, state, b.kind, pressed, held, dt, still);
+    return this.bench.step(this.benchHost, state, b.kind, pressed, dt, still);
   }
 
   /** The traveller is not at a bench. */

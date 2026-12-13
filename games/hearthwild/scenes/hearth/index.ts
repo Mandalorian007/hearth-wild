@@ -100,6 +100,7 @@ import { clearMoments } from '../../ui/moment';
 import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
 import { FxPool } from '../expedition/fx';
 import { GATHER_RING, holdRing } from '../hold-ring';
+import { placeOfBuilding } from './card';
 import { WORKBENCH_SCALE } from './gear/bench';
 import { HearthGear } from './gear/hearth-gear';
 import {
@@ -193,12 +194,10 @@ const NOTE_SECONDS = 9;
  * closed it is not read again; the next press, however soon, is taken.
  */
 const MODAL_COOL = 0.001;
-/** A press shorter than this at a bench where gear is being made opens the gear. */
-const TAP_SECONDS = 0.22;
+/** What a Look prompt names: a building kind, a keeper, or one of the fixed things. */
+type LookAt = BuildingId | KeeperId | 'hearthstone' | 'sign' | 'site';
 /** How long tonight's Hollow keeps the chip after it seems to go (s). */
 const NIGHT_HOLD = 1.2;
-/** How long "keep it held down" shows after a tap on something held. */
-const NUDGE_SECONDS = 1.6;
 /** Keeper states that are a real problem (the rest are only news). */
 const TROUBLE: ReadonlySet<string> = new Set([
   'state.hungry',
@@ -214,8 +213,7 @@ const SAVE_IDLE = 60;
 const HUD_EVERY = 1;
 /** `data-hero` (tap-to-walk and the tests judge arrival from it) is refreshed this often. */
 const HERO_EVERY = 0.08;
-/** Hold this long beside a keeper to greet it; the hop and hearts last `GREET_SECONDS`. */
-const GREET_HOLD = 0.6;
+/** A keeper looked at hops and waves for this long. */
 const GREET_SECONDS = 1.2;
 /** The hearts start this far above a keeper's feet (clear of antlers and hats), this far apart. */
 const GREET_LIFT = 262;
@@ -399,14 +397,16 @@ class HearthScene implements GameScene {
   private holdT = 0;
   private holdArmed = true;
   private knockT = 0;
-  /** A hold was under way last frame (so letting go early is a tap). */
-  private holding = false;
+  /** The site the traveller is raising ("Help raise it"), or -1. */
+  private raiseUid = -1;
+  private readonly siteNow: { seconds: number; keeper: KeeperId | null } = {
+    seconds: 0,
+    keeper: null,
+  };
   private kickT = 0;
   /** The keeper being greeted (its place in the list) and how far through, or -1. */
   private greetI = -1;
   private greetT = -1;
-  /** Use has been let go since the last greeting: one hold greets once. */
-  private greetArmed = true;
   /** The keeper that stands still to be greeted (its index), or -1. */
   private stayI = -1;
   /** The keeper that has noticed the traveller beside it and waits a moment (index), or -1. */
@@ -565,7 +565,10 @@ class HearthScene implements GameScene {
       state: () => this.state,
       prompt: (text, kind) => this.prompt(text, 'interact', 'gold', kind),
       hint: (text) => this.hint(text, null, 'plain'),
-      openGear: (here) => this.panels.gear(undefined, here),
+      openGear: () => {
+        const b = this.near ? buildingOf(this.state, this.near.id) : null;
+        if (b) this.panels.place(placeOfBuilding(this.state, b));
+      },
       note: (id) => this.note(id),
       changed: () => this.changed(),
     });
@@ -626,6 +629,14 @@ class HearthScene implements GameScene {
         this.refreshHud();
       },
       doing: (keeper, said) => this.doingNow(keeper, said),
+      move: (uid) => this.moveThis(uid),
+      help: (uid) => this.startRaising(uid),
+      wave: (keeper) => this.wave(keeper),
+      site: (uid) => {
+        this.siteNow.seconds = siteSecondsLeft(this.state, uid, false);
+        this.siteNow.keeper = siteHelpers(this.state, uid) > 0 ? this.helperOn(uid) : null;
+        return this.siteNow;
+      },
     });
     if (this.step === 'carryFlame') {
       this.hero.x = -560;
@@ -816,7 +827,6 @@ class HearthScene implements GameScene {
       this.modalCool = MODAL_COOL;
       this.holdArmed = false;
       this.strikeArmed = false;
-      this.holding = false;
       // A hold begun at a bench ends here too: broken off by a page, it is not a tap.
       this.gear.away();
       this.kickT = 0;
@@ -1453,6 +1463,92 @@ class HearthScene implements GameScene {
     if (root.dataset.prompt !== kind) root.dataset.prompt = kind;
   }
 
+  /** The one prompt at a place at home: "Press E to look at the sawmill" (menus.md §5). */
+  private look(what: LookAt, kind: string): void {
+    let text = this.kept(0, 'hearthScene.prompt.look', what, 0);
+    if (text === null) {
+      const place =
+        what === 'hearthstone' || what === 'sign'
+          ? line(`hearthScene.look.${what}`)
+          : what === 'site'
+            ? line('hearthScene.card.name.site')
+            : what in KEEPER_NAMES
+              ? KEEPER_NAMES[what as KeeperId]
+              : line('hearthScene.card.name.the', {
+                  building: BUILDING_NAMES[what as BuildingId],
+                });
+      text = this.keep(0, line('hearthScene.prompt.look', { place }));
+    }
+    this.prompt(text, 'interact', 'gold', kind);
+  }
+
+  /**
+   * The traveller raising a site (from "Help raise it" on its card): one frame of work. It ends
+   * when the site is done or the traveller walks. Returns the site's progress for the bar, 0
+   * when nothing is being raised.
+   */
+  private raise(dt: number): number {
+    const uid = this.raiseUid;
+    if (uid < 0) return 0;
+    const state = this.state;
+    const b = buildingOf(state, uid);
+    if (!b || !underWork(b) || this.walking || this.placing || this.picking) {
+      this.raiseUid = -1;
+      delete this.hud.root.dataset.raising;
+      return 0;
+    }
+    this.knockT -= dt;
+    if (this.knockT <= 0) {
+      this.knockT = 0.42;
+      this.ctx.sfx('buildKnock');
+      // Each knock shows: a warm spark where the work is.
+      const def = BUILDING_DEFS[b.kind];
+      const x = (b.x + def.w / 2) * CELL;
+      this.sparkT = 0;
+      this.sparkAt.x = x + (this.hero.x < x ? -30 : 30);
+      this.sparkAt.y = (b.y + def.h / 2) * CELL - 50;
+      this.flip = x < this.hero.x;
+    }
+    helpBuild(state, uid, dt);
+    this.dirty = true;
+    this.timeLeft(siteSecondsLeft(state, uid, true), true, null);
+    return Math.max(0.02, b.progress / Math.max(1, effortOf(b)));
+  }
+
+  /** "Help raise it": the card is closed and the traveller starts on the site. */
+  private startRaising(uid: number): void {
+    this.raiseUid = uid;
+    this.knockT = 0;
+    this.hud.root.dataset.raising = String(uid);
+  }
+
+  /** "Move it": the card is closed and the building is in hand, as if lifted from the plans. */
+  private moveThis(uid: number): void {
+    const b = buildingOf(this.state, uid);
+    if (!b?.built) return;
+    this.picking = false;
+    this.pickUid = -1;
+    this.startPlacing(b.kind);
+    this.movingUid = uid;
+    this.carryT = CARRY_SECONDS;
+    this.modalCool = 0.2;
+    this.ctx.sfx('chip');
+    this.markPlacing();
+  }
+
+  /** A keeper was looked at: it turns to the traveller and waves. A picture, nothing more. */
+  private wave(id: KeeperId): void {
+    const keepers = this.state.keepers;
+    for (let i = 0; i < keepers.length; i++) {
+      if (keepers[i]!.id !== id || keepers[i]!.activity === 'sleep') continue;
+      this.greetI = i;
+      this.greetT = 0;
+      this.ctx.sfx('trustUp', { gain: 0.35 });
+      const root = this.hud.root;
+      root.dataset.greeted = String(Number(root.dataset.greeted ?? 0) + 1);
+    }
+  }
+
   private interact(dt: number): void {
     const input = this.ctx.input;
     const s = this.near;
@@ -1464,19 +1560,13 @@ class HearthScene implements GameScene {
     const ready = this.modalCool <= 0;
     // What Use would pick from here: a wild node in reach with something on it, or -1.
     let pick = -1;
-    // A greeting held on a keeper ends with the keeper: the same hold never works what is next.
-    if (this.holding && s?.kind !== 'keeper') {
-      this.holding = false;
-      this.holdT = 0;
-      if (input.held('interact')) this.holdArmed = false;
-    }
     const pressed = ready && input.pressed('interact');
     const held = ready && this.holdArmed && input.held('interact');
     let hold = 0;
     if (s?.kind !== 'bench' && s?.kind !== 'craft') this.gear.away();
-    // A press belongs to the thing it began on: one begun elsewhere never greets a keeper or
-    // opens its card, however the prompt changes while the key is down.
-    if (input.held('interact') && s?.kind !== 'keeper') this.greetArmed = false;
+    // "Help raise it" was pressed on a site's card: the traveller works until it is done or
+    // they walk away. The bar is the site's own progress.
+    const raising = this.raise(dt);
 
     const f = this.foe;
     const nearFoe = f.on && f.broken < 0 && Math.hypot(f.x - this.hero.x, f.y - this.hero.y) < 380;
@@ -1495,20 +1585,15 @@ class HearthScene implements GameScene {
         this.prompt('', null, 'plain', '');
       }
       this.holdT = 0;
-      this.holding = false;
-      this.ringU = 0;
+      this.ringU = raising;
       this.stepGather(false, -1, dt);
       if (missed) this.hint(line('hearthScene.hint.miss'), null, 'why');
       hud.setHint(this.hintText, this.hintKey, this.hintTone);
-      hud.setHold(0);
+      hud.setHold(raising);
       return;
     }
     // A press at a hold prompt shows at once: the ring starts, and falls back if let go.
-    const holdSpot =
-      (s.kind === 'hearthstone' && !this.lit) ||
-      s.kind === 'node' ||
-      s.kind === 'site' ||
-      s.kind === 'keeper';
+    const holdSpot = (s.kind === 'hearthstone' && !this.lit) || s.kind === 'node';
     if (pressed && holdSpot) this.kickT = KICK_SECONDS;
 
     const state = this.state;
@@ -1525,14 +1610,14 @@ class HearthScene implements GameScene {
           }
           hold = this.holdT / LIGHT_HOLD;
         } else {
-          this.prompt(line('tutorial.prompt.hearthstone'), 'interact', 'gold', s.kind);
+          this.look('hearthstone', s.kind);
           if (pressed) this.panels.hearthstone();
         }
         break;
       }
       case 'store': {
         // One verb: look. Nothing is carried to or from the shelf by hand (D-055).
-        this.prompt(line('tutorial.prompt.store'), 'interact', 'gold', s.kind);
+        this.look('storeShelf', s.kind);
         if (pressed) this.panels.store();
         // What the keepers eat at dusk is said where the food is, so it is never a surprise.
         const supper = this.step === null ? supperNeed(state) : 0;
@@ -1579,92 +1664,32 @@ class HearthScene implements GameScene {
         }
         break;
       }
-      case 'site': {
+      case 'site':
+      case 'place': {
         const b = buildingOf(state, s.id);
-        this.prompt(line('tutorial.prompt.helpBuild'), 'interact', 'gold', s.kind);
-        // A tap knocks once: the spark and the sound say the press was taken.
-        if (pressed) this.knockT = 0;
-        if (b && held) {
-          this.holdT += dt;
-          this.knockT -= dt;
-          if (this.knockT <= 0) {
-            this.knockT = 0.42;
-            this.ctx.sfx('buildKnock');
-            // Each knock shows: a warm spark where the work is.
-            this.sparkT = 0;
-            this.sparkAt.x = s.x + (this.hero.x < s.x ? -30 : 30);
-            this.sparkAt.y = s.y - 50;
-          }
-          this.flip = s.x < this.hero.x;
-          helpBuild(state, s.id, dt);
-          this.dirty = true;
-          if (this.holdT >= TAP_SECONDS) this.nudgeT = 0;
-        } else {
-          // Let go at once: the press was taken, but this one is held. Say so for a moment.
-          if (this.holdT > 0 && this.holdT < TAP_SECONDS) this.nudgeT = NUDGE_SECONDS;
-          this.holdT = 0;
-        }
-        if (b && underWork(b)) {
-          hold = b.progress / Math.max(1, effortOf(b));
-          if (this.nudgeT > 0) {
-            this.nudgeT -= dt;
-            this.hint(line('hearthScene.hint.hold'), 'interact', 'why');
-          } else {
-            this.timeLeft(
-              siteSecondsLeft(state, s.id, held),
-              held,
-              siteHelpers(state, s.id) > 0 ? this.helperOn(s.id) : null,
-            );
-          }
+        if (!b) break;
+        this.look(s.kind === 'site' ? 'site' : b.kind, s.kind);
+        if (pressed) this.panels.place(placeOfBuilding(state, b));
+        if (underWork(b) && raising <= 0) {
+          this.timeLeft(
+            siteSecondsLeft(state, s.id, false),
+            false,
+            siteHelpers(state, s.id) > 0 ? this.helperOn(s.id) : null,
+          );
         }
         break;
       }
       case 'craft':
-        // A bench at work needs no hands (D-049.5).
-        hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
-        break;
       case 'bench':
-        hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
+        // A bench is its building: Look opens the place's card, where a piece is started.
+        this.gear.atBench(s.id, pressed, dt, this.step !== null);
         break;
       case 'keeper': {
         const k = state.keepers[s.id];
         if (!k) break;
-        // Asleep, it is left to sleep: the card only.
-        if (k.activity === 'sleep') {
-          this.prompt(
-            this.kept(0, 'hearthScene.prompt.keeperCard', k.id, 0) ??
-              this.keep(0, line('hearthScene.prompt.keeperCard', { keeper: KEEPER_NAMES[k.id] })),
-            'interact',
-            'gold',
-            s.kind,
-          );
-          this.holdT = 0;
-          this.holding = false;
-          if (pressed) this.panels.keeper(k.id);
-          break;
-        }
-        this.prompt(
-          this.kept(0, 'hearthScene.prompt.keeper', k.id, 0) ??
-            this.keep(0, line('hearthScene.prompt.keeper', { keeper: KEEPER_NAMES[k.id] })),
-          'interact',
-          'gold',
-          s.kind,
-        );
-        // Hold to greet it (a hop and a heart, nothing more); a short press opens its card.
-        if (!input.held('interact')) this.greetArmed = true;
-        if (held && this.greetArmed) {
-          this.holding = true;
-          this.holdT += dt;
-          this.stayI = s.id;
-          this.flip = s.x < this.hero.x;
-          if (this.holdT >= GREET_HOLD) this.greet(s.id, k.id);
-        } else {
-          const tapped = this.holding && this.holdT < TAP_SECONDS;
-          this.holding = false;
-          this.holdT = tapped ? 0 : Math.max(0, this.holdT - dt * (GREET_HOLD / KICK_SECONDS));
-          if (tapped && this.modalCool <= 0) this.panels.keeper(k.id);
-        }
-        hold = this.holdT / GREET_HOLD;
+        // Look: the keeper's place card. The keeper turns and waves (the card asks for it).
+        this.look(k.id, s.kind);
+        if (pressed) this.panels.keeper(k.id);
         break;
       }
       case 'sign': {
@@ -1683,7 +1708,7 @@ class HearthScene implements GameScene {
         ) {
           this.prompt(line('hearthScene.prompt.signDone'), null, 'quiet', 'sign-done');
         } else {
-          this.prompt(line('tutorial.prompt.roadSign'), 'interact', 'gold', s.kind);
+          this.look('sign', s.kind);
           // What leaving means, said where you leave: what the sign will pack when that is
           // little, and work that carries on.
           const have = this.roadBerries + this.roadTonics;
@@ -1704,15 +1729,7 @@ class HearthScene implements GameScene {
         break;
       }
     }
-    if (
-      s.kind !== 'hearthstone' &&
-      s.kind !== 'site' &&
-      s.kind !== 'craft' &&
-      s.kind !== 'keeper'
-    ) {
-      this.holdT = 0;
-      this.holding = false;
-    }
+    if (s.kind !== 'hearthstone') this.holdT = 0;
     // Gathering: hold in reach and the ring fills; full, the goods pop and the next pick starts.
     this.stepGather(held, pick, dt);
     if (s.kind === 'node' && this.gather.holdNode === s.id) {
@@ -1730,6 +1747,7 @@ class HearthScene implements GameScene {
       const kick = KICK * (this.kickT / KICK_SECONDS);
       if (kick > hold) hold = kick;
     }
+    if (raising > hold) hold = raising;
     this.ringU = hold;
     hud.setHold(hold);
   }
@@ -1810,19 +1828,6 @@ class HearthScene implements GameScene {
   private keep(slot: 0 | 1, text: string): string {
     this.keptText[slot] = text;
     return text;
-  }
-
-  /** A greeting: the keeper hops, a heart rises, and that is all. Nothing is won or lost. */
-  private greet(index: number, id: KeeperId): void {
-    this.holdT = 0;
-    this.holding = false;
-    this.greetArmed = false;
-    this.greetI = index;
-    this.greetT = 0;
-    this.ctx.sfx('trustUp', { gain: 0.5 });
-    this.say(line('hearthScene.toast.greeted', { keeper: KEEPER_NAMES[id] }), 'info', 2.2);
-    const root = this.hud.root;
-    root.dataset.greeted = String(Number(root.dataset.greeted ?? 0) + 1);
   }
 
   /** What the road sign would pack now, in words. */
@@ -2750,7 +2755,6 @@ class HearthScene implements GameScene {
   private goalY = Number.NaN;
   private rows: readonly LedgerRow[] | undefined;
 
-  private nudgeT = 0;
   private nightHoldT = 0;
   private reachX = Number.NaN;
   private reachY = Number.NaN;

@@ -277,8 +277,20 @@ const CSS = /* css */ `
 .tc-overlay .hw-slot small { font-size: 20px; opacity: 0.8; }
 .tc-overlay .hw-slot p { margin: 0; font-size: 21px; line-height: 1.25; }
 .tc-overlay .hw-slot .tc-button { margin-top: auto; }
-.tc-overlay .hw-pack-row { display: grid; grid-template-columns: 56px 190px 1fr auto auto; gap: 14px; align-items: center; }
-.tc-overlay .hw-pack-row b { font-size: 30px; font-variant-numeric: tabular-nums; }
+/* The store's card is a list (D-055): a picture, a name, how many of how many, what it is for. */
+.tc-overlay .hw-store-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tc-overlay .hw-store-row { display: grid; grid-template-columns: 44px 170px auto auto 1fr; gap: 12px; align-items: center; font-size: 24px; }
+.tc-overlay .hw-store-row b { font-size: 30px; font-variant-numeric: tabular-nums; min-width: 2ch; text-align: right; }
+.tc-overlay .hw-store-row[data-full] b { color: #8a5a10; }
+.tc-overlay .hw-store-row .hw-store-what { font-size: 21px; opacity: 0.8; }
+.tc-overlay .hw-home-panel .hw-supper, .tc-overlay .hw-home-panel .hw-road { margin: 4px 0; font-size: 23px; }
+.tc-overlay .hw-home-panel .hw-road { font-weight: 600; }
+/* The place card (menus.md §5): its parts sit in one column, always in the same order. */
+.tc-overlay .hw-place-panel .hw-live, .tc-overlay .hw-store-panel .hw-live { display: flex; flex-direction: column; gap: 12px; max-width: 1180px; }
+.tc-overlay .hw-home-panel .hw-makes { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 25px; }
+.tc-overlay .hw-home-panel .hw-card-work { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 23px; }
+.tc-overlay .hw-home-panel [data-part="needs"] p { margin: 0; }
+.tc-overlay .hw-home-panel h3[data-part="level"] { margin: 4px 0 0; }
 .tc-overlay .hw-report { list-style: none; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tc-overlay .hw-report li { padding: 8px 16px; border-left: 8px solid var(--hw-ochre); background: rgba(255, 250, 232, 0.55); border-radius: 4px 14px 12px 4px; max-width: 1100px; }
 .tc-overlay .hw-report li { animation: hw-hearth-in 320ms ease-out backwards; animation-delay: calc(90ms * var(--i, 0)); }

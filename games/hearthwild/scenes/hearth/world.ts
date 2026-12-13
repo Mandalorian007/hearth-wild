@@ -189,7 +189,7 @@ export function resolveWalk(p: Vec, state: HearthState): Vec {
 // ── Things the traveller can use ─────────────────────────────────────────────────────────
 
 export type SpotKind =
-  'hearthstone' | 'store' | 'node' | 'site' | 'bench' | 'craft' | 'keeper' | 'sign';
+  'hearthstone' | 'store' | 'node' | 'site' | 'place' | 'bench' | 'craft' | 'keeper' | 'sign';
 
 /** Something within reach of E. `id` is a building uid, a node id or a keeper's index. */
 export interface Spot {
@@ -308,9 +308,9 @@ export function spotKindOf(b: BuildingState): SpotKind | null {
   if (underWork(b) && !b.built) return 'site';
   if (!b.built) return null;
   if (b.kind === 'storeShelf') return 'store';
-  if (underWork(b)) return 'site';
   if (BENCHES.includes(b.kind)) return 'bench';
-  return null;
+  // Every building that stands is a place to look at (menus.md §5).
+  return 'place';
 }
 
 export function spotDistance(s: Spot, x: number, y: number): number {

@@ -45,6 +45,7 @@ import {
   upgradeBuilding,
   warmthProgress,
 } from '../../rules/hearth';
+import type { UpgradeView } from '../../rules/hearth/upgrades';
 import {
   BLESSING_OF_KEEPER,
   type BlessingId,
@@ -57,14 +58,25 @@ import {
   RESOURCES,
   type Stock,
 } from '../../rules/types';
-import { button, openPanel } from '../../ui/kit';
+import { button, confirmPanel, openPanel } from '../../ui/kit';
+import { upgradeRow } from '../../ui/upgrade-row';
+import {
+  type Place,
+  placeMakes,
+  placeOfBuilding,
+  placeOfKeeper,
+  placeRows,
+  placeTitle,
+  topLevel,
+} from './card';
 import { renderGear } from './gear/panel';
+import { gearPicture } from './gear/picture';
 import { iconImg } from './hud';
 import { levelLines } from './space';
 import { comfortOf, warmthFill, workersOf } from './world';
 
 export type PanelName =
-  'plans' | 'keeper' | 'ledger' | 'hearthstone' | 'gear' | 'store' | 'morning';
+  'plans' | 'keeper' | 'place' | 'ledger' | 'hearthstone' | 'gear' | 'store' | 'morning';
 
 /** What the panels need from the scene. */
 export interface PanelHost {
@@ -83,6 +95,14 @@ export interface PanelHost {
   closed(name: PanelName): void;
   /** What a keeper is doing as the meadow shows it (it may still be on its way there). */
   doing(keeper: KeeperId, said: string): string;
+  /** Close the card and carry this standing building to a new spot, free (D-049). */
+  move(uid: number): void;
+  /** Close the card; the traveller works on this site until it is done or they walk away. */
+  help(uid: number): void;
+  /** A keeper was looked at: it turns and waves. */
+  wave(keeper: KeeperId): void;
+  /** Whole seconds left at a site at today's pace, and who is on it (null: nobody). */
+  site(uid: number): { seconds: number; keeper: KeeperId | null };
 }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -473,57 +493,290 @@ export class HomePanels {
     return null;
   }
 
+  /** A keeper's card is its place's card (menus.md §5). */
   keeper(id: KeeperId): void {
-    this.show('keeper', KEEPER_NAMES[id], (root) => {
-      const state = this.host.state();
-      const row = ledgerRows(state).find((r) => r.keeper === id);
-      if (!row) {
-        root.append(p(null, hearthLine('no.notHome', { keeper: id })), this.closeRow());
-        return;
-      }
-      const body = h('div', { class: 'hw-card-body' });
-      body.append(p(null, line(keeperBlurb(id))));
-      body.append(p(null, `${this.host.doing(id, ref(row.doing))} · ${ref(row.state)}`));
-      if (row.fix)
-        body.append(p(fixTone(row.state.id), `${line('ui.ledger.fix')}: ${ref(row.fix)}`));
-      body.append(
-        p(
-          'hw-dim',
-          hasNest(state, id) ? line('hearthScene.keeper.nest') : line('hearthScene.keeper.noNest'),
-        ),
-      );
-      root.append(h('div', { class: 'hw-card' }, this.icon(`keeper:${id}`, 132), body));
+    this.place(placeOfKeeper(this.host.state(), id));
+  }
 
-      const b = row.blessing;
-      const bless = h('div', { class: 'hw-card-body' });
-      bless.append(
-        h(
-          'h4',
-          null,
-          line('hearthScene.keeper.lends', { blessing: BLESSING_NAMES[b.blessing] }),
-          h('small', null, line(tierName(b.effectiveTier))),
-        ),
-        p(null, line(blessingBlurb(b.blessing))),
-      );
-      const note = this.blessingNote(row);
-      if (note) bless.append(note);
-      bless.append(
-        h(
-          'div',
-          { class: 'hw-costs' },
-          h('span', null, line('hearthScene.keeper.mastery')),
-          this.bar(row.skillProgress),
-        ),
-      );
-      root.append(h('div', { class: 'hw-card' }, this.icon(`blessing:${b.blessing}`, 84), bless));
+  // ── The place card ─────────────────────────────────────────────────────────────────────
 
-      root.append(
-        h('h3', null, line('hearthScene.keeper.work')),
-        this.pinSeg(row, 'pin-'),
-        ...this.jobNotes(row, true),
-        p('hw-dim', line('hearthScene.keeper.workHint')),
-        this.closeRow(),
-      );
+  /** The place the open card is about, found again in the hearth as it stands now. */
+  private placeNow(key: string): Place | null {
+    const state = this.host.state();
+    if (key.startsWith('k:')) {
+      const id = key.slice(2) as KeeperId;
+      return state.keepers.some((k) => k.id === id) ? placeOfKeeper(state, id) : null;
+    }
+    const uid = Number(key.slice(2));
+    const b = state.buildings.find((x) => x.uid === uid);
+    return b ? placeOfBuilding(state, b) : null;
+  }
+
+  private startRow(view: UpgradeView): void {
+    const state = this.host.state();
+    const r =
+      view.kind === 'gear' && view.gear
+        ? queueUpgrade(state, view.gear)
+        : view.kind === 'building' && view.placeUid !== undefined
+          ? upgradeBuilding(state, view.placeUid)
+          : null;
+    if (!r) return;
+    if (!r.ok) {
+      this.refuse({ id: r.reason, params: r.params });
+      return;
+    }
+    // The row itself turns to "being made": no second line under the card.
+    this.ctx.sfx('buildKnock');
+    this.did();
+  }
+
+  private upRow(view: UpgradeView): HTMLElement {
+    // With the clock waiting (the opening), the only true "when" is the homecoming.
+    const v =
+      this.host.tutorial() && view.when !== undefined
+        ? { ...view, when: 'home' as const, maker: view.state === 'making' ? null : view.maker }
+        : view;
+    return upgradeRow(v, (x) => this.startRow(x), {
+      picture: view.gear
+        ? gearPicture(view.gear, view.level, 84)
+        : view.keeper && view.kind === 'mastery'
+          ? this.icon(`blessing:${BLESSING_OF_KEEPER[view.keeper]}`, 84)
+          : null,
+      resIcon: (res) => iconImg(this.ctx, `resource:${res}`, 26),
+    });
+  }
+
+  /**
+   * One card per place (menus.md §5): a building and the keeper who works there are the same
+   * card, always in the same order: who works here, what it makes, what it needs, its level,
+   * what the keeper lends and learns. The foot holds the few things the player can do.
+   */
+  place(first: Place): void {
+    const key = first.key;
+    const name: PanelName =
+      first.building?.kind === 'storeShelf' && !first.site ? 'store' : 'place';
+    this.show(
+      name,
+      placeTitle(first),
+      (root) => {
+        const state = this.host.state();
+        const place = this.placeNow(key);
+        // A site that was finished or taken up while its card was open: the card has no place.
+        if (!place || place.site !== first.site) {
+          queueMicrotask(() => this.handle?.close());
+          return;
+        }
+        root.dataset.place = place.key;
+        const b = place.building;
+        const rows = placeRows(state, place);
+        const row = place.keeper ? ledgerRows(state).find((r) => r.keeper === place.keeper) : null;
+        const foot: HTMLElement[] = [];
+
+        // 1. Who works here.
+        if (row) {
+          const id = row.keeper;
+          const body = h('div', { class: 'hw-card-body', 'data-part': 'who' });
+          body.append(
+            h('h4', null, KEEPER_NAMES[id]),
+            p(null, `${this.host.doing(id, ref(row.doing))}. ${ref(row.state)}`),
+            p('hw-dim', line(keeperBlurb(id))),
+          );
+          root.append(h('div', { class: 'hw-card' }, this.icon(`keeper:${id}`, 108), body));
+          if (row.jobs.length >= 2) {
+            root.append(
+              h(
+                'div',
+                { class: 'hw-card-work', 'data-part': 'work' },
+                h('span', null, line('hearthScene.card.work')),
+                this.pinSeg(row, 'pin-'),
+              ),
+            );
+          }
+        }
+
+        if (place.site && b) {
+          // A site: who is on it and when it is done, and what it took.
+          const at = this.host.site(b.uid);
+          root.append(
+            h(
+              'div',
+              { class: 'hw-card' },
+              this.icon(`building:${b.kind}`, 108),
+              h(
+                'div',
+                { class: 'hw-card-body', 'data-part': 'site' },
+                p(
+                  null,
+                  at.keeper && at.seconds > 0
+                    ? line('hearthScene.card.site.keeper', {
+                        keeper: KEEPER_NAMES[at.keeper],
+                        when: whenWords(at.seconds),
+                      })
+                    : line('hearthScene.card.site.nobody'),
+                ),
+                this.bar(b.progress / Math.max(1, effortOf(b))),
+                goodsList(b.paid)
+                  ? p('hw-dim', line('hearthScene.card.site.took', { goods: goodsList(b.paid) }))
+                  : null,
+              ),
+            ),
+          );
+          foot.push(
+            this.act(
+              'help',
+              line('hearthScene.card.help'),
+              () => {
+                const uid = b.uid;
+                this.close();
+                this.host.help(uid);
+              },
+              { primary: true },
+            ),
+            this.act('take-up', line('hearthScene.card.takeUp'), () => this.takeUp(b.uid, b.kind)),
+          );
+        } else if (b) {
+          // 2. What it makes: the store is a list of what it holds.
+          if (b.kind === 'storeShelf') this.storeList(root, state);
+          const makes = placeMakes(b);
+          if (makes) {
+            root.append(
+              h(
+                'p',
+                { class: 'hw-makes', 'data-part': 'makes', 'data-res': makes.res },
+                this.icon(`resource:${makes.res}`, 34),
+                h(
+                  'span',
+                  null,
+                  line('hearthScene.card.makes', {
+                    goods: RESOURCE_LABELS[makes.res].toLowerCase(),
+                    n: makes.n,
+                  }),
+                ),
+              ),
+            );
+          }
+          for (const v of rows.gear) root.append(this.upRow(v));
+
+          // 3. What it needs: only when something is stopping it.
+          const needs = h('div', { 'data-part': 'needs' });
+          const cold = b.cold.findIndex((n) => n > 0);
+          if (cold >= 0 && makes) {
+            needs.append(
+              p(
+                'hw-why',
+                line('hearthScene.card.cold', { goods: RESOURCE_LABELS[makes.res].toLowerCase() }),
+              ),
+            );
+          }
+          if (row?.fix) needs.append(p(fixTone(row.state.id), ref(row.fix)));
+          if (needs.childElementCount > 0) root.append(needs);
+
+          // 4. Its level.
+          const top = topLevel(b);
+          if (top > 1 || rows.level) {
+            root.append(
+              h(
+                'h3',
+                { 'data-part': 'level', 'data-level': String(b.level) },
+                b.level >= top && !rows.level
+                  ? line('hearthScene.card.top', { n: b.level })
+                  : line('hearthScene.card.level', { n: b.level, of: top }),
+              ),
+            );
+            if (rows.level) root.append(this.upRow(rows.level));
+          }
+          if (!this.host.tutorial()) {
+            foot.push(
+              this.act('move', line('hearthScene.card.move'), () => {
+                const uid = b.uid;
+                this.close();
+                this.host.move(uid);
+              }),
+            );
+          }
+        }
+
+        if (row) {
+          // A keeper with nowhere of its own: say so, and where that is put right.
+          if (!hasNest(state, row.keeper)) {
+            if (!row.fix || !b) {
+              root.append(
+                p(
+                  'hw-advice',
+                  line('hearthScene.card.noNest', { keeper: KEEPER_NAMES[row.keeper] }),
+                ),
+              );
+            }
+            if (shown(state, 'plans') && !this.host.tutorial()) {
+              foot.push(
+                this.act('plans', line('hearthScene.card.plans'), () => {
+                  this.close();
+                  this.plans();
+                }),
+              );
+            }
+          }
+          root.append(...this.jobNotes(row, true));
+          // 5. What the keeper lends and learns.
+          const bl = row.blessing;
+          const bless = h('div', { class: 'hw-card-body', 'data-part': 'lends' });
+          bless.append(
+            h(
+              'h4',
+              null,
+              line('hearthScene.keeper.lends', { blessing: BLESSING_NAMES[bl.blessing] }),
+              h('small', null, line(tierName(bl.effectiveTier))),
+            ),
+            p(null, line(blessingBlurb(bl.blessing))),
+          );
+          const note = this.blessingNote(row);
+          if (note) bless.append(note);
+          if (rows.mastery)
+            root.append(h('div', { class: 'hw-card' }, bless), this.upRow(rows.mastery));
+          else {
+            bless.append(
+              h(
+                'div',
+                { class: 'hw-costs' },
+                h('span', null, line('hearthScene.keeper.mastery')),
+                this.bar(row.skillProgress),
+              ),
+            );
+            root.append(
+              h('div', { class: 'hw-card' }, this.icon(`blessing:${bl.blessing}`, 84), bless),
+            );
+          }
+        }
+        root.append(this.closeRow(...foot));
+      },
+      first.site ? 'help' : 'close',
+    );
+    if (first.keeper) this.host.wave(first.keeper);
+  }
+
+  /** Take a site back up: asked first, and the goods come back. */
+  private takeUp(uid: number, kind: BuildingId): void {
+    const b = this.host.state().buildings.find((x) => x.uid === uid);
+    if (!b) return;
+    const goods = goodsList(b.paid);
+    const building = BUILDING_NAMES[kind];
+    confirmPanel(this.ctx, {
+      title: line('hearthScene.card.takeUp.title', { building }),
+      body: goods
+        ? line('hearthScene.card.takeUp.body', { goods })
+        : line('hearthScene.card.takeUp.bodyFree'),
+      yes: line('hearthScene.card.takeUp.yes'),
+      no: line('hearthScene.card.takeUp.no'),
+      onYes: () => {
+        const r = cancelPlan(this.host.state(), uid);
+        if (!r.ok) {
+          this.refuse({ id: r.reason, params: r.params });
+          return;
+        }
+        this.ctx.sfx('chip');
+        this.host.changed();
+        this.close();
+      },
     });
   }
 
@@ -839,65 +1092,62 @@ export class HomePanels {
 
   /**
    * The store is a list (D-055): what it holds, what supper keeps, and what the road sign will
-   * pack. Nothing is taken or put back by hand, so the card has one button: Close.
+   * pack. Nothing is taken or put back by hand. It is the store's place card.
    */
   store(): void {
-    this.show(
-      'store',
-      line('ui.store.title'),
-      (root) => {
-        const state = this.host.state();
-        root.append(p('hw-lead', line('ui.store.lead')));
-        const chips = stockChips(state);
-        if (chips.length === 0) {
-          root.append(p(null, line('hearthScene.store.empty')), this.closeRow());
-          return;
-        }
-        const list = h('ul', { class: 'hw-store-list' });
-        for (const c of chips) {
-          const what =
-            c.res === 'berries' || c.res === 'tonics' ? line(`hearthScene.store.${c.res}`) : '';
-          list.append(
-            h(
-              'li',
-              { class: 'hw-store-row', 'data-res': c.res, 'data-full': c.n >= c.cap ? '' : null },
-              this.icon(`resource:${c.res}`, 40),
-              h('span', { class: 'hw-store-name' }, RESOURCE_LABELS[c.res]),
-              h('b', null, String(c.n)),
-              h('span', { class: 'hw-dim' }, line('hearthScene.store.of', { cap: c.cap })),
-              h('span', { class: 'hw-store-what' }, what),
-            ),
-          );
-        }
-        root.append(list);
-        // What the keepers eat at dusk, said where the food is: the road never takes it.
-        const supper = supperNeed(state);
-        if (supper > 0) {
-          root.append(
-            p(
-              'hw-supper',
-              supper === 1
-                ? line('hearthScene.store.supperOne')
-                : line('hearthScene.store.supper', { n: supper }),
-            ),
-          );
-        }
-        // What the road sign will pack: shown once the store has held food (D-054).
-        if (shown(state, 'pack')) {
-          const road = roadPack(state);
-          const n = road.berries + road.tonics;
-          root.append(
-            h(
-              'p',
-              { class: 'hw-road', 'data-road': String(n), 'data-max': packCapacity(state) },
-              n > 0 ? line('ui.store.road', { goods: goodsList(road) }) : line('ui.store.roadNone'),
-            ),
-          );
-        }
-        root.append(this.closeRow());
-      },
-      'close',
-    );
+    const state = this.host.state();
+    const b = state.buildings.find((x) => x.kind === 'storeShelf' && x.built);
+    if (b) this.place(placeOfBuilding(state, b));
+  }
+
+  private storeList(root: HTMLElement, state: HearthState): void {
+    root.append(p('hw-lead', line('ui.store.lead')));
+    const chips = stockChips(state);
+    if (chips.length === 0) {
+      root.append(p(null, line('hearthScene.store.empty')));
+      return;
+    }
+    const list = h('ul', { class: 'hw-store-list' });
+    for (const c of chips) {
+      const what =
+        c.res === 'berries' || c.res === 'tonics' ? line(`hearthScene.store.${c.res}`) : '';
+      list.append(
+        h(
+          'li',
+          { class: 'hw-store-row', 'data-res': c.res, 'data-full': c.n >= c.cap ? '' : null },
+          this.icon(`resource:${c.res}`, 40),
+          h('span', { class: 'hw-store-name' }, RESOURCE_LABELS[c.res]),
+          h('b', null, String(c.n)),
+          h('span', { class: 'hw-dim' }, line('hearthScene.store.of', { cap: c.cap })),
+          h('span', { class: 'hw-store-what' }, what),
+        ),
+      );
+    }
+    root.append(list);
+    // What the keepers eat at dusk, said where the food is: the road never takes it.
+    const supper = supperNeed(state);
+    if (supper > 0) {
+      root.append(
+        p(
+          'hw-supper',
+          supper === 1
+            ? line('hearthScene.store.supperOne')
+            : line('hearthScene.store.supper', { n: supper }),
+        ),
+      );
+    }
+    // What the road sign will pack: shown once the store has held food (D-054).
+    if (shown(state, 'pack')) {
+      const road = roadPack(state);
+      const n = road.berries + road.tonics;
+      root.append(
+        h(
+          'p',
+          { class: 'hw-road', 'data-road': String(n), 'data-max': packCapacity(state) },
+          n > 0 ? line('ui.store.road', { goods: goodsList(road) }) : line('ui.store.roadNone'),
+        ),
+      );
+    }
   }
 
   // ── Morning ────────────────────────────────────────────────────────────────────────────
@@ -931,6 +1181,13 @@ export class HomePanels {
 }
 
 /** Advice to an idle keeper is a suggestion, not a fault: warning colour is for real trouble. */
+/** "in about 1 minute", "by nightfall"… for whole seconds of work left. */
+function whenWords(seconds: number): string {
+  if (seconds <= 75) return line('menu.when.minute1');
+  if (seconds <= 150) return line('menu.when.minute2');
+  return line('hearthScene.card.site.soon', { n: Math.ceil(seconds / 60) });
+}
+
 function fixTone(state: string): string {
   return state === 'state.idle' || state === 'state.waiting' || state === 'state.content'
     ? 'hw-advice'
