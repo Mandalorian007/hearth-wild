@@ -817,6 +817,8 @@ class HearthScene implements GameScene {
       this.holdArmed = false;
       this.strikeArmed = false;
       this.holding = false;
+      // A hold begun at a bench ends here too: broken off by a page, it is not a tap.
+      this.gear.away();
       this.kickT = 0;
       this.stayI = -1;
       this.hud.setPrompt('', null, 'plain');

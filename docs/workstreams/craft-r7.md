@@ -251,4 +251,28 @@ Known gaps (patches for the PM, not applied: other lanes' files):
 
 ### Checks on the final tree
 
-See the hand-back for counts.
+- `pnpm check`: 65 files, 1517 tests passed (run last, on the committed tree).
+- `pnpm build`: passed (before the last walker-only edit and the log).
+- `gear.spec.ts` + `hearth.spec.ts --repeat-each=2`: 44 passed. Every other spec but the whole
+  story: 239 passed (the four failures seen on the old base are gone after the merge). Both were
+  run before the bench-hold fix below; not run again after it (PM's close-out).
+- The whole story (`full-run.spec.ts`), five runs after the merge: failed, failed, failed, passed
+  once (24.8 min; `moments taken: building (small) 10, gear 7, hearth 6, keeper 6`), and a last
+  one stopped part-way at the PM's word. The old stall on the hearth-level moment is gone in all.
+  Each failure was the walker's own guard, "the chores left a page open (the gear page)" after a
+  `makeGear` step, at 19.1, 6.6, 14.5 and 18.7 minutes.
+
+### The page left open: what was changed, and what is not proven
+
+- Game: a hold at the bench that a page or a moment breaks off is no longer read as a tap (a tap
+  opens the gear page). `scenes/hearth/index.ts` calls `this.gear.away()` where a page or the
+  hearth-level moment stops the scene, and `HearthGear.tick` rests the bench before its own
+  moments. Unit tests in `scenes/hearth/gear/gear.test.ts` ("the hold at the bench").
+- Walker (`play-steps.ts`): before the bench hold it settles what is owed and reads the prompt
+  again; in the `makeGear` step's `haul` branch, if the tap opened the gear page (a keeper carried
+  the goods off first, so the spot had become a bench) it closes it; a page-open log
+  (`watchPages`, `pageLog`) is added to the guard's message.
+- Not proven: the run that passed came before the `haul` branch change, and no run has been made
+  with it. The haul race is the likeliest cause by reading the code, not by a failing log. If the
+  guard fires again its message now says which page opened, on what prompt and after which keys.
+  ws/hearth-r8 owns the walker from here.
