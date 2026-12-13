@@ -163,6 +163,19 @@ function pickTarget(bot: Bot, s: CombatState): Hollow | null {
 
 /** The input for this step. The returned object is reused. */
 export function botInput(bot: Bot, s: CombatState): CombatInput {
+  const input = decide(bot, s);
+  // The bot asks on every step it wants something, where a thumb presses once. In the middle
+  // of a sidestep or a dash it waits: a press kept by the rule (`PRESS_KEEP`) would turn a
+  // wish already out of date into a move as the sidestep ends.
+  const t = s.traveller;
+  if (t.sidestepT > 0 || t.dashT > 0) {
+    input.blessing = -1;
+    input.sidestep = false;
+  }
+  return input;
+}
+
+function decide(bot: Bot, s: CombatState): CombatInput {
   const input = bot.input;
   input.moveX = 0;
   input.moveY = 0;
