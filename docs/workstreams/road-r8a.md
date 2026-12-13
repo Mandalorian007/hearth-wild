@@ -178,6 +178,21 @@ and its relief, the wave. In "expedition on a small phone" (667×375, touch): th
 holding the Use button, and the windy ledge of High Draught 2 crossed by the free stick with a
 full flame and the arrow clear of every control.
 
+## Gates (at `ca8fee5`)
+
+- `pnpm check`: typecheck, lint, boundaries, public check, 64 test files, 1512 tests passed.
+- `pnpm build`: passed (`check-dist: ok`).
+- `E2E_SKIP_BUILD=1 pnpm exec playwright test tests/e2e/expedition.spec.ts --repeat-each=2`:
+  92 passed, 0 failed (10.5 min; the machine was shared with other lanes' runs).
+- `tests/e2e/full-run.spec.ts`, once: **failed at 2.6 min, at the hearth, not on the road.**
+  After the first road (High Draught, all three stages, played by the rules bot and won) the
+  homecoming chores walk to the hearthstone and stall: "walked to 0,100 in 25s (hero -97,287,
+  prompt "site")". The same test on a clean copy of the base commit `544da97` fails at the
+  same step ("hero -86,276, prompt "practice""), so it is not from this lane; it is the hearth
+  lane's walk or the hearth steps of `play-steps.ts`. Because of it, **roads 2 to 7 were not
+  played through the real scenes by the full run**; they are covered by the bot unit tests, the
+  campaign sim and the six bot e2e above.
+
 ## Not done, or done another way
 
 - **Murk's quarter floor by hand in e2e.** A traveller who stands 45 s in the dark is hunted by
@@ -190,8 +205,8 @@ full flame and the arrow clear of every control.
   the arrow still points round, but it does not path round. See Requests.
 - **`objective.lightWay`** is written in `hud.ts` from `expedition.objective.lightWay`, because
   the other objective lines live in `content/lines/combat.ts`, which is not this lane's.
-- **Read cold at 667×375**: by screenshot on two glades (lamp, ledge) through e2e, not all six
-  by hand.
+- **Read cold at 667×375**: by screenshot of the first seconds of all six glades and of the lamp
+  and the ledge through e2e. Not played through by a hand on glass.
 
 ## Requests
 
