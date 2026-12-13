@@ -292,7 +292,11 @@ async function toWorld(page: Page, cx: number, cy: number): Promise<{ x: number;
  * Where a Hollow stands on the glass right now, by the road's own answer (`hwHollowAt`), or
  * null. Looks only in the open field: right of `left`, clear of the chips and the buttons.
  */
-async function hollowOnGlass(page: Page, left: number): Promise<{ x: number; y: number } | null> {
+async function hollowOnGlass(
+  page: Page,
+  left: number,
+  right = PHONE.width - 280,
+): Promise<{ x: number; y: number } | null> {
   return page.evaluate(
     ([x0, x1, y1]) => {
       type P = { x: number; y: number };
@@ -311,7 +315,7 @@ async function hollowOnGlass(page: Page, left: number): Promise<{ x: number; y: 
       }
       return null;
     },
-    [left, PHONE.width - 280, PHONE.height - 150] as const,
+    [left, right, PHONE.height - 150] as const,
   );
 }
 
@@ -731,6 +735,16 @@ test.describe('touch', () => {
     await shot(page, 'touch-arpg/844-road-free-stick-rest');
 
     const fingers = await Fingers.on(page);
+    // The right side of the field does not start a stick. (Asked at the start of the road,
+    // where nothing but a stick moves the traveller: further on a wind lane carries it.)
+    const x0 = await fact('tx');
+    await fingers.press(0, 500, 150);
+    await fingers.move(0, 560, 150);
+    await page.waitForTimeout(400);
+    expect(await fact('tx')).toBe(x0);
+    await expect(stick).toHaveAttribute('data-rest', '');
+    await fingers.lift(0);
+
     // The stick appears where the thumb lands, anywhere on the left.
     await fingers.press(0, 250, 150);
     await expect(stick).not.toHaveAttribute('data-rest', '');
@@ -782,14 +796,6 @@ test.describe('touch', () => {
     await expect(stick).toHaveAttribute('data-rest', '');
     // The resting ring has done its job: it is gone after the first use.
     await expect(stick).toHaveCSS('opacity', '0');
-
-    // The right side of the field does not start a stick.
-    const x0 = await fact('tx');
-    await fingers.press(0, 500, 150);
-    await fingers.move(0, 560, 150);
-    await page.waitForTimeout(400);
-    expect(await fact('tx')).toBe(x0);
-    await fingers.lift(0);
   });
 
   test("the fixed stick: pinned in the picture's corner, and only there", async ({ page }) => {
@@ -1898,5 +1904,125 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     await expect(root).toHaveAttribute('data-step', 'takeRoad', { timeout: 20_000 });
     await fingers.lift(2);
     await expect(root.locator('.hw-hearth-prompt')).not.toContainText('Too far');
+  });
+});
+
+test.describe("touch, round 8: the road's seams", () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+
+  test('tap to walk on the road: no way through a shut hedge, and round a corner to a place', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    // Greenwake 1: the lane in (y 250 to 550) is shut by a hedge at x 620 to 700 until its
+    // lamp burns; the first bed beyond is wider than the lane, so a place low in the bed is
+    // round the lane's corner from anywhere in the lane.
+    await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    const no = page.locator('.hw-touch-no');
+    const mark = page.locator('.hw-touch-mark');
+    const fingers = await Fingers.on(page);
+    await page.waitForTimeout(600);
+    /** The road's own answer for a walk to a world point: 0 straight, > 0 round, -1 none. */
+    const way = (wx: number, wy: number): Promise<number> =>
+      root.evaluate(
+        (el, [x, y]) =>
+          (
+            el as HTMLElement & {
+              hwWayTo: (x: number, y: number, out: { x: number; y: number }) => number;
+            }
+          ).hwWayTo(x, y, { x: 0, y: 0 }),
+        [wx, wy] as const,
+      );
+    const tapWorld = async (wx: number, wy: number): Promise<void> => {
+      const p = await onGlass(page, wx, wy);
+      await tapGlass(page, fingers, p.x, p.y);
+    };
+
+    // Beyond the shut hedge: there is no way, the traveller stops at the hedge and is told.
+    await expect(root).toHaveAttribute('data-stones', '0/2');
+    expect(await way(760, 400)).toBe(-1);
+    await tapWorld(760, 400);
+    await expect(no).toBeVisible({ timeout: 10_000 });
+    await expect(no).toHaveText('No way there');
+    await shot(page, 'road-seams-r8/844-tap-no-way');
+    expect(await fact('tx')).toBeLessThan(620);
+    await expect(no).toBeHidden({ timeout: 5000 });
+
+    // Light the lamp: a tap on it walks there, Use comes, a hold lights it.
+    const use = hand(page, 'interact');
+    for (let i = 0; i < 8 && (await use.getAttribute('data-live')) === null; i++) {
+      await tapWorld(470, 300);
+      await page.waitForTimeout(900);
+    }
+    await expect(use).toHaveAttribute('data-live', '');
+    await fingers.pressOn(9, use);
+    await expect(root).toHaveAttribute('data-stones', '1/2', { timeout: 8000 });
+    await fingers.lift(9);
+    await expect(mark).toBeHidden();
+
+    // A place low in the first bed: the straight line to it leaves the lane through its hedge
+    // wall, and the road knows a way round. The traveller takes it and arrives.
+    const place = { x: 760, y: 700 };
+    // (The hedge takes a moment to open once the lamp burns: until then there is no way.)
+    await expect.poll(() => way(place.x, place.y), { timeout: 5000 }).toBeGreaterThan(0);
+    await tapWorld(place.x, place.y);
+    await expect(mark).toBeVisible();
+    await shot(page, 'road-seams-r8/844-tap-round-the-corner');
+    await expect
+      .poll(async () => Math.hypot((await fact('tx')) - place.x, (await fact('ty')) - place.y), {
+        timeout: 15_000,
+      })
+      .toBeLessThanOrEqual(60);
+    await expect(mark).toBeHidden();
+    await expect(no).toBeHidden();
+  });
+
+  test("a stick: a finger on a Hollow in the thumb's half of the glass strikes it", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    await expect(page.locator('.hw-touch-pad')).toHaveAttribute('data-move', 'float');
+    const fingers = await Fingers.on(page);
+    // Down the road until the first Hollows stand up. The camera has not left the road's
+    // start, so the traveller, and whatever closes on them, stands on the thumb's side.
+    await fingers.press(0, 140, 280);
+    await fingers.move(0, 196, 280);
+    await expect.poll(() => fact('hollows'), { timeout: 30_000 }).toBeGreaterThan(0);
+    await fingers.lift(0);
+    // The thumb's half: where a finger on the open ground starts a stick.
+    const half = Math.floor(PHONE.width * 0.45) - 12;
+    const hits = (await fact('hits')) || 0;
+    let tapped = 0;
+    const until = Date.now() + 60_000;
+    while (Date.now() < until && ((await fact('hits')) || 0) === hits) {
+      const at = await hollowOnGlass(page, 60, half);
+      if (at) {
+        tapped++;
+        await tapGlass(page, fingers, at.x, at.y);
+      } else if ((await fact('tx')) > 760) {
+        // Back toward the start, so they follow onto the thumb's side.
+        const x0 = await fact('tx');
+        await fingers.press(0, 140, 280);
+        await fingers.move(0, 84, 280);
+        await expect
+          .poll(async () => x0 - (await fact('tx')), { timeout: 8000 })
+          .toBeGreaterThanOrEqual(80);
+        await fingers.lift(0);
+      } else {
+        await page.waitForTimeout(200);
+      }
+    }
+    expect(tapped).toBeGreaterThan(0);
+    expect((await fact('hits')) || 0).toBeGreaterThan(hits);
+    // The taps were swings, not a walk: no stick is held.
+    await expect(page.locator('.hw-touch-stick')).toHaveAttribute('data-rest', '');
   });
 });
