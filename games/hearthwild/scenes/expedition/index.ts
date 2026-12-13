@@ -463,11 +463,8 @@ class ExpeditionScene implements GameScene {
       this.eatOwed = false;
       this.hint('hint.eat', this.hintLine('hint.eat'), HINT_SECONDS);
     }
-    // The ring given back fills as the rules say, and drains (not snaps) when let go.
-    const v = this.view;
-    if (s.status !== 'ringReturn') v.ringHold = 0;
-    else if (t.holdProgress >= v.ringHold) v.ringHold = t.holdProgress;
-    else v.ringHold = Math.max(t.holdProgress, v.ringHold - dt / GATHER.drain);
+    // The ring given back fills and drains as the rules say.
+    this.view.ringHold = s.status === 'ringReturn' ? t.holdProgress : 0;
     this.lowFlame(dt);
     this.ringBeat(dt);
   }

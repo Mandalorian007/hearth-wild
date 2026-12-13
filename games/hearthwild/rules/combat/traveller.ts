@@ -695,6 +695,9 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   }
 }
 
+/** `holdNode` while the ring being filled is the one given back (not a node's index). */
+export const RING_HOLD = -2;
+
 /**
  * Hold to gather at a node (the one gesture of content/gather.ts, the hearth's too); hold to
  * give the cracked ring back (Cinder Steps). A swing, a sidestep or a blow empties the ring.
@@ -705,23 +708,34 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
     dropGatherHold(t);
     return;
   }
-  if (input.interact && s.status === 'ringReturn') {
-    for (const h of s.hollows) {
-      if (!h.companion || h.state !== 'still') continue;
-      if (Math.hypot(h.x - t.x, h.y - t.y) - h.radius > TRAVELLER.returnRing.reach) continue;
-      t.holdNode = -1;
-      t.holdProgress += dt / TRAVELLER.returnRing.hold;
-      if (t.holdProgress >= 1) {
-        t.holdProgress = 0;
-        h.state = 'warmed';
-        h.stateT = 0;
-        emit(s, { type: 'ringReturned', id: h.id });
-        if (s.wardenId >= 0) {
-          emit(s, { type: 'say', id: 'warden.ashmother.returned', warden: 'ashmother' });
+  if (s.status === 'ringReturn') {
+    if (input.interact) {
+      for (const h of s.hollows) {
+        if (!h.companion || h.state !== 'still') continue;
+        if (Math.hypot(h.x - t.x, h.y - t.y) - h.radius > TRAVELLER.returnRing.reach) continue;
+        if (t.holdNode !== RING_HOLD) {
+          t.holdNode = RING_HOLD;
+          t.holdProgress = 0;
         }
-        s.status = 'cleared';
-        emit(s, { type: 'stageCleared' });
+        t.holdProgress += dt / TRAVELLER.returnRing.hold;
+        if (t.holdProgress >= 1) {
+          dropGatherHold(t);
+          h.state = 'warmed';
+          h.stateT = 0;
+          emit(s, { type: 'ringReturned', id: h.id });
+          if (s.wardenId >= 0) {
+            emit(s, { type: 'say', id: 'warden.ashmother.returned', warden: 'ashmother' });
+          }
+          s.status = 'cleared';
+          emit(s, { type: 'stageCleared' });
+        }
+        return;
       }
+    }
+    // Let go (or stepped out of reach): the ring drains as a gather ring does, never snaps.
+    if (t.holdNode === RING_HOLD) {
+      t.holdProgress -= dt / GATHER.drain;
+      if (t.holdProgress <= 0) dropGatherHold(t);
       return;
     }
   }
