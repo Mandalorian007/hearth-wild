@@ -349,3 +349,10 @@ code as it is.
 - **Decision:** `showMoment` is the one way the game says "you got something". Size goes by kind: a building finished is small (a chip that never takes input); gear is medium; a blessing, a keeper come home, a hearth level and a Warden freed are large. Medium and large ignore all input for the first 700 ms, then one press lets go. Moments queue and never stack. Gold only. With less motion it is one short fade. The caller hands its own toast and fanfare over to the moment so two never overlap.
 - **Why:** The player: "There is no animation or hell yeah effect when you get something."
 - **Source:** `docs/workstreams/moment-r7.md`.
+
+## D-051 A mistimed offer keeps the berry and costs time
+- **Date:** 2026-12-13
+- **Status:** Stands until played (amends D-036, D-039, D-040)
+- **Decision:** In the meadow a berry leaves the pack only when it is taken gladly or set down. An offer while the creature looks away keeps the berry, earns nothing, stops trust growing for that look, and a second one in the same look startles it. Only berries light the "In a row" pips. With no berries the meadow says an open hand works and takes longer, and no berry is drawn. The line, the number and the pose always agree in the same step.
+- **Why:** Two cold reviews: a "+1" after a bad press, a stale line against the picture, a traveller holding a berry the pack lacked, and all berries spent at once by a thumb's habit on touch.
+- **Source:** `docs/workstreams/meadow-r6.md`.
