@@ -334,8 +334,9 @@ export function stepHollows(s: CombatState, dt: number): void {
     h.shielded = false;
     if (h.broken || h.kind === 'wick' || !isLive(h)) continue;
     for (const w of s.hollows) {
+      // A Hollow that carries its Warden's wick shields the Warden, and nothing else.
       // (A wick the lock's wave rolled over is out until it dries.)
-      if (w.kind !== 'wick' || !isLive(w) || w.soaked > 0) continue;
+      if ((w.kind !== 'wick' && !(w.carries && h.boss)) || !isLive(w) || w.soaked > 0) continue;
       const r = HOLLOW_RULES.wickRadius + h.radius;
       const dx = w.x - h.x;
       const dy = w.y - h.y;

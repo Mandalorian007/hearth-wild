@@ -16,6 +16,7 @@ import { dropGatherHold, stepGatherHold } from '../gather-hold';
 import type { Tier } from '../types';
 import {
   addHazard,
+  answerRing,
   applyPush,
   burnHollow,
   burnTraveller,
@@ -385,6 +386,7 @@ function castBlessing(s: CombatState, input: CombatInput, index: number): void {
     tier,
     keeper: meta.keeper,
   });
+  answerRing(s, meta.element);
 }
 
 /** Blessing effects that play out over time (the rolling wave), and their lifetimes. */
