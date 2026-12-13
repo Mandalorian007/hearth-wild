@@ -212,8 +212,8 @@ export const CINDER_STEPS: readonly StageDef[] = [
       plate('plate3', 'kiln3', Y3.x, Y3.y),
     ],
     gates: [
-      { id: 'lane1', wall: { x: 1090, y: 600, w: 80, h: 300 }, stones: ['plate1'] },
-      { id: 'lane2', wall: { x: 2230, y: 600, w: 80, h: 300 }, stones: ['plate2'] },
+      { id: 'lane1', wall: { x: 1070, y: 600, w: 120, h: 300 }, stones: ['plate1'] },
+      { id: 'lane2', wall: { x: 2210, y: 600, w: 120, h: 300 }, stones: ['plate2'] },
     ],
     props: [
       { kind: 'peel', x: 330, y: 170 },

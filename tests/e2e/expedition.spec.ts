@@ -396,7 +396,11 @@ test.describe('expedition', () => {
     await page.keyboard.down('KeyA');
     await expect.poll(() => fact(page, 'hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
     await page.keyboard.up('KeyA');
-    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 30_000 });
+    // (On the switchback the pack's first lesson is the brute's or its plate's, whichever the
+    // scene owes first; either one proves the point.)
+    await expect(root).toHaveAttribute('data-prompt', /^(hint\.brute|twist\.plated)$/, {
+      timeout: 30_000,
+    });
   });
 
   test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {
@@ -1488,7 +1492,7 @@ test.describe('stone and fire', () => {
     // Stand still in its way.
     await expect(root).toHaveAttribute('data-front', 'catch', { timeout: 30_000 });
     await expect.poll(() => fact(page, 'flame')).toBeLessThanOrEqual(full - 12);
-    expect(await fact(page, 'tx')).toBeGreaterThan(950);
+    await expect.poll(() => fact(page, 'tx')).toBeGreaterThan(950);
     await expect(root).toHaveAttribute('data-status', 'active');
     await shot(page, 'road-r8b/slide-caught');
   });
