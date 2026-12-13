@@ -19,6 +19,7 @@ import {
   repairProgress,
   resumePoint,
   stageCheckpoint,
+  stageCount,
   stagesCleared,
   turnBackPage,
 } from './progress';
@@ -72,6 +73,27 @@ describe('progress', () => {
     const again = completeStage(r.progress, 'highDraught');
     expect(again.progress).toBe(r.progress);
     expect(stagesCleared(again.progress, 'highDraught')).toBe(3);
+  });
+
+  it('takes stage counts from the combat content: three per region, two for the Ringworks', () => {
+    for (const r of REGIONS) expect(stageCount(r)).toBe(3);
+    expect(stageCount('ringworks')).toBe(2);
+    let p = freeAll(afterTutorial());
+    let r = completeStage(p, 'ringworks');
+    expect(r).toMatchObject({ stage: 1, destinationCleared: false });
+    r = completeStage(r.progress, 'ringworks');
+    expect(r).toMatchObject({ stage: 2, destinationCleared: true });
+    p = r.progress;
+    expect(isCleared(p, 'ringworks')).toBe(true);
+    expect(stageCheckpoint(p, 'ringworks')).toBe(2);
+    expect(completeStage(p, 'ringworks').progress).toBe(p);
+  });
+
+  it('keeps an old save valid: three Ringworks stages read as cleared', () => {
+    const p = repairProgress({ tutorialDone: true, stages: { ringworks: 3, highDraught: 3 } });
+    expect(p.stages).toEqual({ ringworks: 2, highDraught: 3 });
+    expect(isCleared(p, 'ringworks')).toBe(true);
+    expect(isCleared(p, 'highDraught')).toBe(true);
   });
 
   it('does not mutate its input', () => {

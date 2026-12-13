@@ -1,0 +1,155 @@
+/**
+ * Copy for the journey: the map, the homecoming page, the last page and the cover's "where you
+ * are" (journey workstream). Only what `ui.ts`, `story.ts` and `hearth.ts` do not already say.
+ *
+ * `journeyLine(id, params)` fills `{keeper}`, `{blessing}`, `{building}`, `{place}` and
+ * `{goods}` from ids, the way `hearthLine` does for the hearth's own report.
+ */
+import { BLESSINGS, BUILDINGS, type DestinationId, KEEPERS } from '../../rules/types';
+import { BLESSING_NAMES, BUILDING_NAMES, goodsList, KEEPER_NAMES, type LineParams } from './hearth';
+import { UI } from './ui';
+
+export const JOURNEY = {
+  // ── map ────────────────────────────────────────────────────────────────────────────────
+  'journey.map.back': 'Back to the hearth',
+  'journey.map.road': 'Stops on the road',
+  'journey.map.state.freed': 'Freed. {keeper} is home.',
+  'journey.map.state.next': 'The road leads here.',
+  'journey.map.state.keeperWaits': 'The Warden is broken. {keeper} is still waiting.',
+  'journey.map.state.locked': 'The road does not reach here yet. First free {place}.',
+  'journey.map.state.lockedRingworks':
+    'The road does not reach here yet. First bring all six keepers home.',
+  'journey.map.state.lastPage': 'The rings are broken. The last page is waiting.',
+  'journey.map.state.ended': 'The book has been read to its end.',
+  'journey.map.badge.freed': 'Freed',
+  'journey.map.badge.next': 'Next',
+  'journey.map.badge.locked': 'Not yet',
+  'journey.map.badge.here': 'You are here',
+  'journey.map.sub': '{element} · Held by Warden {warden}',
+  'journey.map.sub.freed': '{element} · Warden {warden} is broken',
+  'journey.map.sub.ringworks': 'The end of the road',
+  'journey.map.keeper.waiting': '{keeper} is held here. Bring it home and it lends you {blessing}.',
+  'journey.map.keeper.home': '{keeper} lends you {blessing}.',
+  'journey.map.ringworks.who': 'The Ringwright, and six stolen rings.',
+  'journey.map.stage': 'Next: stage {stage} of {total}, {ground}.',
+  'journey.map.stage.again': 'Walk it again to gather goods and Light.',
+  'journey.map.ground.glade': 'a glade',
+  'journey.map.ground.warden': 'the Warden’s ground',
+  'journey.map.ground.finale': 'the Ringwright',
+  'journey.map.teach.highDraught':
+    'You learn the sidestep, eating on the road, and your first Warden.',
+  'journey.map.teach.greenwake': 'Brambles slow you. Gale Step crosses them. Flits come in swarms.',
+  'journey.map.teach.lowFens': 'Standing water, and the Wick. Snuff its cold light first.',
+  'journey.map.teach.shalefall': 'Brutes and plated Hollows. A shell has to be cracked.',
+  'journey.map.teach.cinderSteps': 'Mixed packs. The ground burns where attacks land.',
+  'journey.map.teach.stormfield': 'Mixed packs. Broken Hollows discharge.',
+  'journey.map.teach.ringworks': 'Everything the road has taught you, then the Ringwright.',
+  'journey.map.carry': 'You carry',
+  'journey.map.carry.flame': 'Flame {flame}',
+  'journey.map.carry.staff': 'Staff Lv {level}',
+  'journey.map.carry.pack': 'Pack: {goods}',
+  'journey.map.carry.packEmpty': 'Pack empty. Fill it at the store first.',
+  'journey.map.carry.noBlessing': 'No blessing yet. The first keeper lends one.',
+  'journey.map.carry.emptySlot': 'An empty slot. Set a blessing at the hearthstone.',
+  'journey.map.carry.dimmed': '{blessing} {tier}, dimmed',
+  'journey.map.carry.blessing': '{blessing} {tier}',
+  'journey.map.away': 'You will be away two days. The hearth does not wait.',
+  'journey.map.lastPage': 'Turn to the last page',
+  'journey.map.pick': 'Pick a stop on the road',
+  'journey.map.keys': 'Move along the road',
+
+  // ── homecoming ─────────────────────────────────────────────────────────────────────────
+  'journey.home.keeper': '{keeper} came home with you from {place}.',
+  'journey.home.home': 'You are home from {place}.',
+  'journey.home.fell': 'Your lantern guttered in {place}. You woke by the hearthstone.',
+  'journey.home.retreat': 'You walked home early from {place}.',
+  'journey.home.brought.both': 'You carried in {goods} and {light} Light.',
+  'journey.home.brought.goods': 'You carried in {goods}.',
+  'journey.home.brought.light': 'You carried in {light} Light.',
+  'journey.home.brought.nothing': 'You carried nothing in.',
+  'journey.home.kept': 'Everything you gathered came home with you.',
+  'journey.home.left': 'The store is full: {goods} did not fit.',
+  'journey.home.while': 'While you were away',
+  'journey.home.newKeeper': 'New at the hearth',
+  'journey.home.blessing': '{blessing}: {blurb}.',
+  'journey.home.slot': 'A blessing slot opened at the hearthstone.',
+  'journey.home.rank': 'Hearth Lv {rank}',
+  'journey.home.nextTitle': 'What to do next',
+
+  'journey.next.slot': 'Set {blessing} in the empty slot at the hearthstone.',
+  'journey.next.nest': 'Build {keeper} a nest, so it can rest.',
+  'journey.next.build': 'Put a keeper to building, so the {building} gets raised.',
+  'journey.next.food': 'Bring in more berries. Supper comes first.',
+  'journey.next.plan': 'Set down the {building} plan, so {keeper} has work.',
+  'journey.next.haul': 'Carry the goods from the {building} to the store.',
+  'journey.next.store': 'Build up the store, so more fits.',
+  'journey.next.ore': 'Bring ore home for the forge.',
+  'journey.next.light': 'Keep the {building} inside the warm light.',
+  'journey.next.pack': 'Fill your pack at the store before you set out.',
+  'journey.next.road': 'The road leads to {place}. Open the map when you are ready.',
+  'journey.next.tend': 'Tend the hearth. It is yours.',
+
+  // ── the last page ──────────────────────────────────────────────────────────────────────
+  'journey.ending.mend.then': 'The Hollow wakes. The valley’s hearths light again.',
+  'journey.ending.keep.then': 'Your lantern turns cold. You stand alone with seven rings.',
+  'journey.ending.note': 'Your hearth is kept either way. You can turn back this page later.',
+  'journey.ending.back': 'Not yet. Back to the hearth',
+
+  // ── the cover ──────────────────────────────────────────────────────────────────────────
+  'journey.title.where': 'Chapter {chapter} · {place}',
+  'journey.title.keepers.none': 'No keeper home yet',
+  'journey.title.keepers.one': 'One keeper home',
+  'journey.title.keepers.many': '{count} keepers home',
+  'journey.title.keepers.all': 'All six keepers home',
+  'journey.title.ended.mend': 'The ring is mended',
+  'journey.title.ended.keep': 'A seventh ring',
+  'journey.title.lastPage': 'The last page',
+  'journey.title.onRoad': 'On the road in {place}',
+} as const;
+
+export type JourneyLineId = keyof typeof JOURNEY;
+
+const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'];
+const ROMAN = ['', 'I', 'II', 'III'];
+
+const has = <T extends string>(list: readonly T[], v: unknown): v is T =>
+  typeof v === 'string' && (list as readonly string[]).includes(v);
+
+const isPlace = (v: unknown): v is DestinationId =>
+  typeof v === 'string' && `ui.region.${v}.inline` in UI;
+
+function resolve(token: string, params: LineParams): string {
+  const v = params[token];
+  switch (token) {
+    case 'goods':
+      return goodsList(params);
+    case 'keeper':
+      return has(KEEPERS, v) ? KEEPER_NAMES[v] : String(v);
+    case 'blessing':
+      return has(BLESSINGS, v) ? BLESSING_NAMES[v] : String(v);
+    case 'building':
+      return has(BUILDINGS, v) ? BUILDING_NAMES[v] : String(v);
+    case 'place': {
+      const p = v ?? params.destination;
+      return isPlace(p) ? UI[`ui.region.${p}.inline`] : String(p);
+    }
+    case 'count':
+      return typeof v === 'number' ? (COUNT_WORDS[v] ?? String(v)) : String(v);
+    case 'tier':
+      return typeof v === 'number' ? (ROMAN[v] ?? String(v)) : String(v);
+    default:
+      return v === undefined ? `{${token}}` : String(v);
+  }
+}
+
+/** Render a journey line. Unknown placeholders stay in braces so tests can catch them. */
+export function journeyLine(id: JourneyLineId, params: LineParams = {}): string {
+  const text = JOURNEY[id].replace(/\{(\w+)\}/g, (_, token: string) => resolve(token, params));
+  // A sentence that starts with a place reads "The Low Fens", not "the Low Fens".
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export const isJourneyLine = (id: string): id is JourneyLineId => id in JOURNEY;
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = JOURNEY;

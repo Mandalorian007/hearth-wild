@@ -1,14 +1,21 @@
 /**
  * The title: the book's cover. Display-face name, tagline, and the menu (New story, Continue,
- * How to play, Settings). With the art module present the cover picture is drawn on the canvas
- * (`ctx.art.titleCover`, if it offers one); without it the cover is CSS on a dusk page with a
- * warm glow.
+ * How to play, Settings). With the art module present the cover is its picture: drawn on the
+ * canvas if it offers `titleCover()`, else its painted cover plate behind the page. Without the
+ * art module the cover is CSS on a dusk page with a warm glow.
+ *
+ * Under Continue, one line says where the story stands (chapter and place, keepers home).
  */
 
 import type { Frame } from '@thunderclap-engine/engine/render';
 import { h, menuNav } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
+import { journeyLine } from '../../content/lines/journey';
 import type { GameCtx, GameScene } from '../../game/ctx';
+import type { SaveData } from '../../game/save';
+import { ensureSceneCss } from '../../game/scene-css';
+import { BEAT, DESTINATIONS, hasBeat, isCleared, nextDestination } from '../../rules/progress';
+import { KEEPERS } from '../../rules/types';
 import { button, confirmPanel, flame, mountScreen, type Screen } from '../../ui/kit';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
@@ -31,6 +38,72 @@ function coverArt(ctx: GameCtx): CoverArt | null {
   return typeof (cover as CoverArt | null)?.render === 'function' ? (cover as CoverArt) : null;
 }
 
+/**
+ * The painted cover as a picture behind the page, when the art module has one. It is shown as
+ * a background (painted once, from the plate canvas) so the game view stays the page's only
+ * canvas.
+ */
+function coverPlate(ctx: GameCtx): HTMLElement | null {
+  try {
+    const plate = ctx.art?.plate('cover', 1600);
+    if (!plate) return null;
+    const el = h('div', { class: 'hw-cover-plate', 'aria-hidden': 'true' });
+    el.style.backgroundImage = `url(${plate.toDataURL('image/jpeg', 0.92)})`;
+    return el;
+  } catch {
+    return null;
+  }
+}
+
+const CSS = /* css */ `
+.tc-overlay .hw-title .hw-cover-plate { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.tc-overlay .hw-title[data-cover]::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background:
+    radial-gradient(ellipse 62% 46% at 50% 30%, rgba(30, 25, 38, 0.74) 0%, rgba(30, 25, 38, 0) 100%),
+    linear-gradient(180deg, rgba(30, 25, 38, 0.5) 0%, rgba(30, 25, 38, 0.1) 46%, rgba(30, 25, 38, 0.5) 100%);
+}
+.tc-overlay .hw-title[data-cover]::before { z-index: 1; }
+.tc-overlay .hw-where {
+  margin: -6px 0 6px; text-align: center; font-size: 24px; line-height: 1.3; color: #f6e6bd;
+  text-shadow: 0 2px 0 var(--hw-ink), 0 0 12px rgba(30, 25, 38, 0.9);
+}
+.tc-overlay .hw-title[data-cover] .hw-where {
+  background: rgba(30, 25, 38, 0.72); border-radius: 12px 16px 12px 18px; padding: 6px 14px; text-shadow: none;
+}
+`;
+
+/** Where the saved story stands, for the line under Continue: "Chapter 3 · The Low Fens · Two keepers home". */
+export function whereLine(save: SaveData): string {
+  const p = save.progress;
+  if (!hasBeat(p, BEAT.prologue)) return '';
+  const home = p.befriended.length;
+  const keepers =
+    home === 0
+      ? journeyLine('journey.title.keepers.none')
+      : home === 1
+        ? journeyLine('journey.title.keepers.one')
+        : home >= KEEPERS.length
+          ? journeyLine('journey.title.keepers.all')
+          : journeyLine('journey.title.keepers.many', { count: home });
+  let place: string;
+  if (save.run) {
+    place = journeyLine('journey.title.onRoad', { place: save.run.destination });
+  } else if (p.ending) {
+    place = journeyLine(`journey.title.ended.${p.ending}`);
+  } else {
+    const next = nextDestination(p) ?? 'ringworks';
+    place =
+      next === 'ringworks' && isCleared(p, next)
+        ? journeyLine('journey.title.lastPage')
+        : journeyLine('journey.title.where', {
+            chapter: DESTINATIONS.indexOf(next) + 1,
+            place: line(`ui.region.${next}.name`),
+          });
+  }
+  return `${place} · ${keepers}`;
+}
+
 export class TitleScene implements GameScene {
   readonly name = 'title';
   private ctx!: GameCtx;
@@ -42,9 +115,15 @@ export class TitleScene implements GameScene {
   enter(ctx: GameCtx): void {
     this.ctx = ctx;
     ctx.music('title');
+    ensureSceneCss('title', CSS);
     this.cover = coverArt(ctx);
-    const screen = mountScreen(ctx, 'title', { backdrop: !this.cover });
+    const plate = this.cover ? null : coverPlate(ctx);
+    const screen = mountScreen(ctx, 'title', { backdrop: !this.cover && !plate });
     this.screen = screen;
+    if (plate) {
+      screen.element.dataset.cover = '';
+      screen.element.append(plate);
+    }
 
     const canContinue = ctx.flow.canContinue;
     const fresh = button(ctx, line('shell.newStory'), () => this.newStory(), {
@@ -60,11 +139,14 @@ export class TitleScene implements GameScene {
     const settings = button(ctx, line('shell.settings'), () => ctx.panels.settings());
     settings.dataset.action = 'settings';
 
+    const where = canContinue ? whereLine(ctx.save.get()) : '';
+    const whereEl = h('p', { class: 'hw-where', 'data-role': 'where' }, where);
+
     this.primary = canContinue ? resume : fresh;
     this.menu = h(
       'nav',
       { class: 'hw-menu', 'aria-label': line('shell.title') },
-      ...(canContinue ? [resume, fresh] : [fresh]),
+      ...(canContinue ? [resume, ...(where ? [whereEl] : []), fresh] : [fresh]),
       how,
       settings,
     );

@@ -11,16 +11,9 @@ import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
 import { button, keyGlyph, mountScreen, type Screen } from '../../ui/kit';
 import { chapterPages, type StoryPage } from './pages';
+import { storyPlate } from './plates';
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
-
-/** The art seam for plates: `ctx.art.storyPlate(id)` may return an element to mount. */
-function plateArt(ctx: GameCtx, id: string | undefined): Node | null {
-  const make = ctx.art?.storyPlate;
-  if (!id || typeof make !== 'function') return null;
-  const el: unknown = make.call(ctx.art, id);
-  return el instanceof Node ? el : null;
-}
 
 export class StoryScene implements GameScene {
   readonly name = 'story';
@@ -120,7 +113,7 @@ export class StoryScene implements GameScene {
     this.screen?.element.setAttribute('data-page', page.id);
     this.plate.dataset.plate = page.plate ?? '';
     this.plate.replaceChildren();
-    const art = plateArt(this.ctx, page.plate);
+    const art = storyPlate(this.ctx, page.plate);
     if (art) this.plate.append(art);
     this.heading.textContent = page.title ? line(page.title) : '';
     this.heading.hidden = !page.title;

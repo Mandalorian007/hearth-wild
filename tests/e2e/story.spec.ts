@@ -1,5 +1,13 @@
 import { expect, test } from './fixtures';
-import { action, boot, readStory, screen, stub } from './helpers';
+import { action, boot, screen, stub } from './helpers';
+import {
+  closeHomecoming,
+  freeRegion,
+  REGIONS,
+  readChapter,
+  setOut,
+  toFirstHearth,
+} from './journey-steps';
 
 test.describe('new story', () => {
   test('new story → prologue → hearth', async ({ page }) => {
@@ -47,38 +55,22 @@ test.describe('new story', () => {
     await expect(stub(page, 'hearth')).toBeVisible();
   });
 
-  test('the whole story clicks through the stubs to an ending', async ({ page }) => {
+  test('the whole story clicks through to an ending', async ({ page }) => {
+    test.setTimeout(120_000);
     await boot(page);
-    await action(page, 'new-story').click();
-    await action(page, 'skip-story').click();
-    await action(page, 'finish-tutorial').click();
-    const regions = [
-      'highDraught',
-      'greenwake',
-      'lowFens',
-      'shalefall',
-      'cinderSteps',
-      'stormfield',
-    ];
-    for (const region of regions) {
-      await action(page, 'open-map').click();
-      await action(page, `embark-${region}`).click();
-      for (let stage = 1; stage <= 3; stage++) {
-        await expect(stub(page, 'expedition').locator('h3')).toContainText(`stage ${stage} of 3`);
-        await action(page, 'clear-stage').click();
-      }
-      await action(page, 'finish-befriend').click();
-      await expect(page.locator('.tc-panel.hw-homecoming-panel')).toBeVisible();
-      await action(page, 'close-homecoming').click();
-      await expect(page.locator('.tc-panel')).toHaveCount(0);
-    }
-    await action(page, 'open-map').click();
-    await action(page, 'embark-ringworks').click();
-    for (let stage = 1; stage <= 3; stage++) await action(page, 'clear-stage').click();
-    await expect(stub(page, 'ending')).toBeVisible();
+    await toFirstHearth(page);
+    // Each region: its chapter page, three stages, the keeper, the report, the turned page.
+    for (const region of REGIONS) await freeRegion(page, region);
+    // The Ringworks has two stages, then the last page (the real ending scene).
+    await setOut(page, 'ringworks');
+    await action(page, 'clear-stage').click();
+    await action(page, 'clear-stage').click();
+    await expect(screen(page, 'ending')).toBeVisible();
     await action(page, 'ending-mend').click();
-    await expect(screen(page, 'story')).toHaveAttribute('data-chapter', 'mend');
-    await readStory(page);
+    await readChapter(page, 'mend');
+    await readChapter(page, 'credits');
+    // Home from the Ringworks: the report, then the hearth with the page to turn back.
+    await closeHomecoming(page, null);
     await expect(stub(page, 'hearth')).toBeVisible();
     await expect(action(page, 'turn-back')).toBeVisible();
   });

@@ -4,6 +4,7 @@
  * No engine or DOM imports (rules/ runs in Node).
  */
 
+import { STAGES } from '../content/regions';
 import {
   type DestinationId,
   KEEPER_OF_REGION,
@@ -12,8 +13,13 @@ import {
   type RegionId,
 } from './types';
 
-/** Stages in every destination; a checkpoint sits at the start of each. */
-export const STAGES_PER_DESTINATION = 3;
+/**
+ * Stages in `dest`, from the combat content (the Ringworks has two, each region three). A
+ * checkpoint sits at the start of each.
+ */
+export function stageCount(dest: DestinationId): number {
+  return STAGES[dest].length;
+}
 
 /** Every destination in story order: the six regions, then the Ringworks. */
 export const DESTINATIONS: readonly DestinationId[] = [...REGIONS, 'ringworks'];
@@ -35,7 +41,7 @@ export interface ProgressState {
   beats: string[];
   /** Regions whose keeper is home, in the order they were freed. */
   freed: RegionId[];
-  /** Stages cleared per destination, 0..3. Missing = 0. Cleared stages stay cleared. */
+  /** Stages cleared per destination, 0..`stageCount`. Missing = 0. Cleared stages stay cleared. */
   stages: Partial<Record<DestinationId, number>>;
   /** Keepers befriended, in order. */
   befriended: KeeperId[];
@@ -67,8 +73,8 @@ const isDestination = (v: unknown): v is DestinationId =>
 const KEEPER_IDS: readonly KeeperId[] = REGIONS.map((r) => KEEPER_OF_REGION[r]);
 const isKeeper = (v: unknown): v is KeeperId => (KEEPER_IDS as readonly unknown[]).includes(v);
 
-const clampStage = (n: number): number =>
-  Math.max(0, Math.min(STAGES_PER_DESTINATION, Math.floor(n)));
+const clampStage = (dest: DestinationId, n: number): number =>
+  Math.max(0, Math.min(stageCount(dest), Math.floor(n)));
 
 const uniq = <T>(list: readonly T[]): T[] => [...new Set(list)];
 
@@ -89,18 +95,18 @@ export function completeTutorial(p: ProgressState): ProgressState {
   return p.tutorialDone ? p : { ...p, tutorialDone: true };
 }
 
-/** Stages already cleared in `dest`, 0..3. */
+/** Stages already cleared in `dest`, 0..`stageCount(dest)`. */
 export function stagesCleared(p: ProgressState, dest: DestinationId): number {
-  return clampStage(p.stages[dest] ?? 0);
+  return clampStage(dest, p.stages[dest] ?? 0);
 }
 
-/** The stage (1..3) an expedition to `dest` starts at: the first one not cleared yet. */
+/** The stage (from 1) an expedition to `dest` starts at: the first one not cleared yet. */
 export function stageCheckpoint(p: ProgressState, dest: DestinationId): number {
-  return Math.min(STAGES_PER_DESTINATION, stagesCleared(p, dest) + 1);
+  return Math.min(stageCount(dest), stagesCleared(p, dest) + 1);
 }
 
 export function isCleared(p: ProgressState, dest: DestinationId): boolean {
-  return stagesCleared(p, dest) >= STAGES_PER_DESTINATION;
+  return stagesCleared(p, dest) >= stageCount(dest);
 }
 
 export function isFreed(p: ProgressState, region: RegionId): boolean {
@@ -128,20 +134,20 @@ export function nextDestination(p: ProgressState): DestinationId | null {
   return p.ending === null ? 'ringworks' : null;
 }
 
-export interface StageResult {
+export interface StageCompletion {
   progress: ProgressState;
-  /** The stage just cleared, 1..3. */
+  /** The stage just cleared, from 1. */
   stage: number;
   /** That was the last stage of the destination. */
   destinationCleared: boolean;
 }
 
 /** Clear the current stage of `dest` (the one `stageCheckpoint` names). */
-export function completeStage(p: ProgressState, dest: DestinationId): StageResult {
+export function completeStage(p: ProgressState, dest: DestinationId): StageCompletion {
   const before = stagesCleared(p, dest);
-  const after = clampStage(before + 1);
+  const after = clampStage(dest, before + 1);
   const progress = after === before ? p : { ...p, stages: { ...p.stages, [dest]: after } };
-  return { progress, stage: after, destinationCleared: after >= STAGES_PER_DESTINATION };
+  return { progress, stage: after, destinationCleared: after >= stageCount(dest) };
 }
 
 /** The keeper of `region` has been befriended and comes home: the region is free. */
@@ -149,7 +155,7 @@ export function freeRegion(p: ProgressState, region: RegionId): ProgressState {
   const keeper = KEEPER_OF_REGION[region];
   return {
     ...p,
-    stages: { ...p.stages, [region]: STAGES_PER_DESTINATION },
+    stages: { ...p.stages, [region]: stageCount(region) },
     freed: isFreed(p, region) ? p.freed : [...p.freed, region],
     befriended: p.befriended.includes(keeper) ? p.befriended : [...p.befriended, keeper],
   };
@@ -195,12 +201,12 @@ export function repairProgress(raw: unknown): ProgressState {
   if (typeof r.stages === 'object' && r.stages !== null) {
     for (const [k, v] of Object.entries(r.stages)) {
       if (isDestination(k) && typeof v === 'number' && Number.isFinite(v)) {
-        const n = clampStage(v);
+        const n = clampStage(k, v);
         if (n > 0) stages[k] = n;
       }
     }
   }
-  for (const region of freed) stages[region] = STAGES_PER_DESTINATION;
+  for (const region of freed) stages[region] = stageCount(region);
   const befriended = uniq([
     ...list(r.befriended).filter(isKeeper),
     ...freed.map((region) => KEEPER_OF_REGION[region]),
