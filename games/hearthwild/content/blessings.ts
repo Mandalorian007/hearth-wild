@@ -26,8 +26,8 @@ export const TRAVELLER = {
   /** Soft aim: the swing turns toward the nearest Hollow within this angle of facing. */
   softAimHalfAngle: Math.PI / 3,
   softAimRange: 230,
-  /** Strike damage factor by `ExpeditionKit.staffLevel` (0 untempered … 4 forge-lit III). */
-  staffDamage: [1, 1.15, 1.35, 1.55, 1.8],
+  /** Strike damage factor by `ExpeditionKit.staffLevel` (0 untempered … 3 forge-lit II). */
+  staffDamage: [1, 1.15, 1.35, 1.55],
   sidestep: { distance: 220, duration: 0.18, invulnerable: 0.25, cooldown: 0.7 },
   /** Mercy after a hit lands: no second hit for this long. */
   hurtMercy: 0.45,

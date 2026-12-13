@@ -172,15 +172,16 @@ function buildReport(
     const blessing = BLESSING_OF_KEEPER[k.id];
     const nights = hungry[k.id] ?? 0;
     if (nights > 0) {
-      // Both care lines say the blessing is dimmer. Where the mending bench made it whole
-      // that would be untrue, so they are left unsaid (the keeper's own row still shows it
-      // hungry or tired). Lines for the mended case are requested in the economy log.
       if (!k.fed) {
-        if (!k.mended) say('home.hungry', 'care', { keeper: k.id, blessing, nights });
+        say(k.mended ? 'home.hungryMended' : 'home.hungry', 'care', {
+          keeper: k.id,
+          blessing,
+          nights,
+        });
       } else say('home.hungryFed', 'neutral', { keeper: k.id, nights });
     }
-    if ((rough[k.id] ?? 0) > 0 && !k.rested && !k.mended) {
-      say('home.tired', 'care', { keeper: k.id, blessing });
+    if ((rough[k.id] ?? 0) > 0 && !k.rested) {
+      say(k.mended ? 'home.tiredMended' : 'home.tired', 'care', { keeper: k.id, blessing });
     }
   }
 

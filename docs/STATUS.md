@@ -9,7 +9,7 @@ _Updated by the PM._
 | scaffold + docs | 0 | main | ✅ |
 | art | 1 | ws/art | ✅ merged: 876 frames, Stage + light pass; fps unverified on a real display, atlas ~200 MB |
 | rules-hearth | 1 | ws/rules-hearth | ✅ merged: 172 tests; balance against assumed loot only |
-| economy | 1.5 | ws/economy | 🏃 reconcile combat yields ↔ hearth costs, campaign test, kit derivation |
+| economy | 1.5 | ws/economy | ✅ merged: one yield table, `kitFromHearth`, campaign test (lantern loss 42–66% per expedition, no falls, 24 seeds; bot-measured) |
 | rules-combat | 1 | ws/rules-combat | ✅ merged: bot wins all 20 stages on seeds 1–8; balance is bot-only (flame left high, light 7–29 per stage), loot/kit tables to align with hearth costs |
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
@@ -19,6 +19,7 @@ _Updated by the PM._
 | plates | 2 | ws/plates | 🏃 |
 
 ## Notes
+- Balance to revisit in wave 3 with a person at the keys: Warden Gale's dash is ~27 of High Draught's 59% lantern loss; Shalefall glade 2 is soft; late berry glut (~160); pack level 2 is never worth making; a careless hearth makes the finale tight.
 - This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.
 - Open from shell: gamepad paths untested on a real pad; Linux e2e flags unverified; volume sliders lack a readout (wave 3 polish).
 - Ringworks has 2 stages in combat content; `rules/progress.ts` assumes 3 everywhere (`STAGES_PER_DESTINATION`). Journey (wave 2) makes it per destination.

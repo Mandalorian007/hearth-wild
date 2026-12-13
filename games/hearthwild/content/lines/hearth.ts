@@ -68,7 +68,7 @@ export const PLAN_BLURBS: Record<BuildingId, string> = {
   quarry: 'Grubble cuts stone and ore here.',
   forge: 'Kilnback smelts ore into ingots here overnight, and tempers your staff.',
   dynamo: 'Glimmoth charges it by day. At dusk it lights the lamps around everything you built.',
-  mendingBench: 'Where a Hollow and its ember can be made whole again.',
+  mendingBench: 'Each dawn it makes a dimmed blessing whole again.',
   trough: 'Keepers eat better here and learn their work faster.',
 };
 
@@ -121,13 +121,7 @@ export const KEEPER_CRAFT: Record<KeeperId, string> = {
 
 /** Gear names by level, index 0 is what you set out with. Keys match `GearId` in content/gear.ts. */
 export const GEAR_NAMES = {
-  staff: [
-    'Untempered staff',
-    'Bound staff',
-    'Forge-lit staff I',
-    'Forge-lit staff II',
-    'Forge-lit staff III',
-  ],
+  staff: ['Untempered staff', 'Bound staff', 'Forge-lit staff I', 'Forge-lit staff II'],
   cloak: ['No cloak', 'Travelling cloak', 'Mosswoven cloak I', 'Mosswoven cloak II'],
   pack: ['Small pack', 'Roomy pack', 'Deep pack'],
 } as const;
@@ -145,7 +139,6 @@ export const HEARTH_LINES = {
   'home.gear.staff1': '{keeper} finished binding your staff.',
   'home.gear.staff2': '{keeper} finished tempering your staff.',
   'home.gear.staff3': '{keeper} finished tempering your staff again.',
-  'home.gear.staff4': '{keeper} finished the last tempering of your staff.',
   'home.gear.cloak1': '{keeper} finished your travelling cloak.',
   'home.gear.cloak2': '{keeper} finished weaving moss into your cloak.',
   'home.gear.cloak3': '{keeper} finished a second weave of moss in your cloak.',
@@ -157,6 +150,9 @@ export const HEARTH_LINES = {
   'home.slot': 'A blessing slot opened at the hearthstone.',
   'home.hungry':
     '{keeper} went hungry for {nights}. {blessing} is a little dimmer until it has eaten.',
+  'home.hungryMended':
+    '{keeper} went hungry for {nights}. The mending bench kept {blessing} whole.',
+  'home.tiredMended': '{keeper} slept on the ground. The mending bench kept {blessing} whole.',
   'home.hungryFed': '{keeper} went hungry for {nights}, and has eaten since.',
   'home.tired':
     '{keeper} has no nest and slept on the ground. {blessing} is a little dimmer until it has one.',

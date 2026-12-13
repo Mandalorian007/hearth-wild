@@ -158,7 +158,7 @@ An expedition takes **two days** of hearth time (one if you fell). On return the
 Rank rises with **warmth**: light returned from the blight, keepers at home, buildings raised and keeper mastery. Shown as "Hearth Lv N" (pitch ch. 4 chip). Rank opens blessing slots (2, 4, 6) and plan upgrades. "Running the hearth well is how you level up."
 
 ### Gear from the hearth
-- **Lantern staff** (strike damage): Untempered → Forge-lit I/II/III. Before the forge exists the first step is "Bound staff" (wood + fibre) at the workbench; tempering needs ingots.
+- **Lantern staff** (strike damage): Untempered → Bound → Forge-lit I/II (D-012). Before the forge exists the first step is "Bound staff" (wood + fibre) at the workbench; tempering needs ingots.
 - **Cloak** (max flame): Travelling cloak → Mosswoven I/II (fibre) → adds +20/+40/+60 flame.
 - **Pack** (carried food): 4 → 6 → 8, from Store shelf levels.
 
