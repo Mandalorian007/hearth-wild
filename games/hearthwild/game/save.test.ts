@@ -65,7 +65,7 @@ describe('save', () => {
     expect(data.progress.stages).toEqual({});
     expect(data.hearth).toBeNull();
     expect(data.run).toBeNull();
-    expect(data.settings).toEqual({ textScale: 150, reducedMotion: null, screenShake: true });
+    expect(data.settings).toMatchObject({ textScale: 150, reducedMotion: null, screenShake: true });
   });
 
   it('keeps only a real hearth state and a real run', () => {

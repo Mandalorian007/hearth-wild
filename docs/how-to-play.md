@@ -15,8 +15,8 @@ Anything the pale frost colour will hurt you.
 
 | To do this | Keys and mouse | Gamepad | Touch |
 |---|---|---|---|
-| Move | W A S D or arrows | Left stick or d-pad | Drag anywhere on the left |
-| Use (hold to work) | E | A | **Use** (hold it to work) |
+| Move | W A S D or arrows | Left stick or d-pad | Drag a thumb on the left, or tap the ground (Settings) |
+| Use (hold to work) | E | A | The gold button that names the job: **Gather**, **Talk**, **Open** (hold it to work) |
 | Lantern strike | J or left mouse | X | **Strike** |
 | Sidestep | Space | B | **Step** |
 | Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
@@ -34,11 +34,25 @@ at any time.
 
 ### On a phone or tablet
 
-Hold the device sideways. Put your left thumb down anywhere on the left half of the screen and
-drag: the hero walks that way, and the stick follows your thumb. The buttons are under your right
-thumb. **Use** says what it will do ("open", "light", "gather") when you stand by something, and
-says "hold" when the work needs holding. Only the blessings you carry have a button. Touch the
-keyboard or a gamepad and the buttons step aside; touch the screen and they come back.
+Hold the device sideways. There are three ways to walk; pick one in Settings, under Touch.
+
+- **Free stick** (to begin with). Put your left thumb down anywhere on the left of the screen
+  and drag. A stick appears under your thumb and comes along if you drag far. A small lean
+  walks, a full lean runs.
+- **Fixed stick.** The same stick, always in the bottom corner.
+- **Tap to walk.** Tap the ground and the hero walks there; a gold ring marks the place. Hold
+  and drag to steer. Tap something gold and the hero walks to it and uses it. On the road, tap
+  by a Hollow and the hero steps into reach and strikes.
+
+The buttons are under your other thumb. **Strike** is the big one: hold it to keep swinging.
+A gold button appears beside it when you stand by something you can use, and names the job
+("Gather", "Light", "Open"). When it says "hold", keep your thumb on it until the gold ring
+fills; a thumb that slides a little off the button still counts. **Eat** shows how many
+berries you carry. Only the blessings you carry have a button.
+
+Both thumbs work at once: walk and strike, or walk and hold. Settings also has left-handed
+buttons, how solid the buttons look, and a small buzz on each press (on phones that can).
+Touch the keyboard or a gamepad and the buttons step aside; touch the screen and they come back.
 
 ## At the hearth
 

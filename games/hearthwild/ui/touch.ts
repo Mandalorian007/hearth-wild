@@ -1,7 +1,8 @@
 /**
- * Touch play (ws/touch): a floating move stick on the left, the hands on the right, and a pause
- * button, as DOM over the canvas. They press the game's ordinary actions through the engine's
- * `input.addActionSource`, so no scene knows touch exists.
+ * Touch play (ws/touch, rebuilt in ws/touch-arpg): the walking thumb on one side, the action
+ * buttons in an arc under the other, and a pause button, as DOM over the canvas. They press the
+ * game's ordinary actions through the engine's `input.addActionSource`, so no scene knows touch
+ * exists.
  *
  *   installTouch(ctx);        // once, in main.ts, after the game ctx is built
  *
@@ -9,10 +10,15 @@
  * - `data-input` on the overlay root: `touch`, `pad` or `keys`, the device last used. The kit's
  *   glyphs and this sheet key on it. Touch is on from the start on a touch-only device, switches
  *   on at the first finger, and off at the first key, mouse press or pad button.
- * - The controls, shown only in touch mode, in a play scene (hearth, expedition, meadow), with no
- *   panel open. Menus, panels, the map and the story are DOM buttons already: they take taps.
- * - Prompts on touch: "Press" reads "Tap", and the Use button says what it will do.
- * - The "turn your device" page in portrait.
+ * - Moving, three ways (Settings, kept in the save): a free stick that starts under the thumb
+ *   and follows it, a fixed stick in the corner, or taps on the ground (`TapWalk`). All three
+ *   feed the same move actions, analog.
+ * - The buttons (`clusterLayout`): Strike in the corner, Use (only when something is in reach,
+ *   named for what it will do, with a ring for holds), Step, Eat and the blessings round it.
+ *   Shown only in touch mode, in a play scene (hearth, expedition, meadow), with no panel open.
+ *   Menus, panels, the map and the story are DOM buttons already: they take taps.
+ * - Prompts on touch: "Press" reads "Tap", and they name the Use button as it reads.
+ * - The touch rows on the Settings page, and the "turn your device" page in portrait.
  *
  * Why DOM buttons and not canvas zones (`createTouchZones`): the canvas is letterboxed, so on a
  * phone a third of the thumb's reach is outside it; and a first finger on the canvas is also
@@ -21,9 +27,9 @@
 
 import type { ActionSource } from '@thunderclap-engine/engine/input';
 import { isTouchOnly } from '@thunderclap-engine/engine/platform';
-import { h } from '@thunderclap-engine/engine/ui';
+import { h, button as tcButton, toggle } from '@thunderclap-engine/engine/ui';
 import { line, registerLines } from '../content/lines';
-import type { Action } from '../game/actions';
+import { type Action, TOUCH_MOVES, TOUCH_OPACITIES, type TouchMove } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
 
 /** This module's copy. Registered here so the touch layer needs no other workstream's file. */
@@ -37,14 +43,25 @@ export const TOUCH_LINES = {
   'touch.pause': 'Pause',
   'touch.back': 'Back',
   'touch.move': 'your left thumb',
+  'touch.move.right': 'your right thumb',
+  'touch.move.tap': 'a tap on the ground',
+  'touch.hint.tap': 'Tap the ground to walk',
   'touch.hold': 'hold',
+  'touch.set.title': 'Touch',
+  'touch.set.move': 'Move with',
+  'touch.set.move.float': 'Free stick',
+  'touch.set.move.fixed': 'Fixed stick',
+  'touch.set.move.tap': 'Tap to walk',
+  'touch.set.opacity': 'Button opacity',
+  'touch.set.left': 'Left-handed buttons',
+  'touch.set.haptics': 'Buzz on press',
   'touch.blessing': 'Blessing {n}',
   'touch.word.press': 'Press',
   'touch.word.tap': 'Tap',
   'touch.turn.title': 'Turn your device',
   'touch.turn.body': 'Hearthwild is a wide book. Turn it on its side and your story goes on.',
   'touch.how.col': 'Touch',
-  'touch.how.move': 'Drag anywhere on the left',
+  'touch.how.move': 'Drag a thumb on the left, or tap the ground (Settings)',
   'touch.how.blessings': 'Tap its picture',
   'touch.how.menus': 'Tap what you want. Tap outside a page to close it.',
 } as const;
@@ -105,12 +122,13 @@ export function touchLabel(action: Action): string | null {
 
 /** The stick's reach in CSS px, and the fractions of it that read as nothing and as full tilt. */
 export const STICK_RADIUS = 56;
-const DEAD = 0.18;
-const FULL = 0.85;
+const DEAD = 0.14;
+const FULL = 0.9;
 
 /**
- * A thumb offset from where it came down → a stick vector, length 0..1, into `out`. Inside the
- * dead zone it is zero; from there the length ramps to 1 at `FULL` of the radius and stays.
+ * A thumb offset from the stick's centre → a stick vector, length 0..1, into `out`. Inside the
+ * dead zone it is zero; from there the length ramps to 1 at `FULL` of the radius and stays: a
+ * thumb near the centre walks, a thumb at the rim runs.
  */
 export function stickVector(
   dx: number,
@@ -128,6 +146,255 @@ export function stickVector(
   const m = Math.min(1, (u - DEAD) / (FULL - DEAD));
   out[0] = (dx / len) * m;
   out[1] = (dy / len) * m;
+  return out;
+}
+
+/** The share of the screen's width, on the walking thumb's side, where a stick may start. */
+export const MOVE_ZONE = 0.45;
+
+/** True when a touch at `x` (0 at the left edge) is on the walking thumb's side. */
+export function inMoveZone(x: number, width: number, leftHanded: boolean): boolean {
+  return leftHanded ? x >= width * (1 - MOVE_ZONE) : x <= width * MOVE_ZONE;
+}
+
+/** How far from a pinned stick's centre a thumb may land and still take it (in radii). */
+export const FIXED_REACH = 2.2;
+
+/**
+ * One stick, as numbers: where its centre is, where the knob is, and the vector it gives.
+ * Pure (no DOM). A floating stick starts under the thumb and follows a thumb that drags past
+ * its rim, so turning back is always one radius away; a pinned stick stays where it is put.
+ */
+export class Stick {
+  /** Centre, in the pad's CSS px. */
+  ox = 0;
+  oy = 0;
+  /** Knob offset from the centre, never past the rim. */
+  kx = 0;
+  ky = 0;
+  /** The vector, each axis -1..1. */
+  readonly v: [number, number] = [0, 0];
+  active = false;
+
+  constructor(readonly radius = STICK_RADIUS) {}
+
+  /** A thumb came down at (px, py) with the stick's centre at (ox, oy). */
+  begin(px: number, py: number, ox = px, oy = py): void {
+    this.active = true;
+    this.ox = ox;
+    this.oy = oy;
+    this.move(px, py, false);
+  }
+
+  /** The thumb is now at (px, py). With `follow`, the centre is dragged after it. */
+  move(px: number, py: number, follow: boolean): void {
+    if (!this.active) return;
+    let dx = px - this.ox;
+    let dy = py - this.oy;
+    const len = Math.hypot(dx, dy);
+    if (len > this.radius) {
+      const k = this.radius / len;
+      if (follow) {
+        this.ox += dx * (1 - k);
+        this.oy += dy * (1 - k);
+      }
+      dx *= k;
+      dy *= k;
+    }
+    this.kx = dx;
+    this.ky = dy;
+    stickVector(dx, dy, this.v, this.radius);
+  }
+
+  end(): void {
+    this.active = false;
+    this.kx = 0;
+    this.ky = 0;
+    this.v[0] = 0;
+    this.v[1] = 0;
+  }
+}
+
+// ── Tap to move ──
+
+/** World px: close enough to the tapped place to stop. */
+export const TAP_ARRIVE = 34;
+/** World px: inside this the traveller slows, so they stop on the place and not past it. */
+export const TAP_SLOW = 170;
+/** The slowest a tap walks (the hearth reads less than 0.15 as standing). */
+const TAP_MIN = 0.42;
+/** World px: with a Hollow in a strike's reach, a tap stops this far off and strikes (the strike steps in). */
+export const TAP_STRIKE_REACH = 190;
+/** A touch shorter than this (ms) that moved less than `TAP_SLOP` px is a tap; else a hold. */
+export const TAP_MS = 320;
+export const TAP_SLOP = 14;
+
+/**
+ * Steer from the hero to a tapped world point: the move vector into `out`, and true once the
+ * hero is within `arrive` of it (the vector is then zero).
+ */
+export function tapSteer(
+  hx: number,
+  hy: number,
+  tx: number,
+  ty: number,
+  out: [number, number],
+  arrive = TAP_ARRIVE,
+): boolean {
+  const dx = tx - hx;
+  const dy = ty - hy;
+  const d = Math.hypot(dx, dy);
+  if (d <= arrive) {
+    out[0] = 0;
+    out[1] = 0;
+    return true;
+  }
+  const m =
+    d >= TAP_SLOW ? 1 : TAP_MIN + (1 - TAP_MIN) * Math.max(0, (d - arrive) / (TAP_SLOW - arrive));
+  out[0] = (dx / d) * m;
+  out[1] = (dy / d) * m;
+  return false;
+}
+
+/** Seconds of no progress after which a tap walk gives up (a wall, a fence, the map's edge). */
+export const TAP_STUCK = 0.7;
+
+/**
+ * A walk to a tapped place. Pure: `step` takes where the hero is and gives the move vector and
+ * what happened: still `walking`, `arrived`, or `blocked` (no progress for `TAP_STUCK` s).
+ */
+export class TapWalk {
+  x = 0;
+  y = 0;
+  active = false;
+  readonly v: [number, number] = [0, 0];
+  private ax = 0;
+  private ay = 0;
+  private still = 0;
+
+  /** Walk to (x, y), in world px. Calling it again while walking only moves the target. */
+  to(x: number, y: number): void {
+    if (!this.active) this.still = 0;
+    this.active = true;
+    this.x = x;
+    this.y = y;
+  }
+
+  stop(): void {
+    this.active = false;
+    this.still = 0;
+    this.v[0] = 0;
+    this.v[1] = 0;
+  }
+
+  step(
+    hx: number,
+    hy: number,
+    dt: number,
+    arrive = TAP_ARRIVE,
+  ): 'idle' | 'walking' | 'arrived' | 'blocked' {
+    if (!this.active) return 'idle';
+    if (tapSteer(hx, hy, this.x, this.y, this.v, arrive)) {
+      this.stop();
+      return 'arrived';
+    }
+    if (Math.abs(hx - this.ax) > 6 || Math.abs(hy - this.ay) > 6) {
+      this.ax = hx;
+      this.ay = hy;
+      this.still = 0;
+    } else {
+      this.still += dt;
+      if (this.still >= TAP_STUCK) {
+        this.stop();
+        return 'blocked';
+      }
+    }
+    return 'walking';
+  }
+}
+
+/**
+ * What a finished tap walk does: swing if a Hollow is in a strike's reach (`hollows` counts
+ * those), else use what is in reach, else nothing.
+ */
+export function tapIntent(
+  scene: string,
+  hollows: number,
+  useLive: boolean,
+  placing: boolean,
+): 'strike' | 'use' | 'none' {
+  if (scene === 'expedition' && hollows > 0) return 'strike';
+  // A plan in the hand is set down on purpose, with the button; a tap only walks.
+  return useLive && !placing ? 'use' : 'none';
+}
+
+// ── Buttons ──
+
+/** CSS px a held finger may slide past a button's rim before the hold lets go. */
+export const SLIDE_SLOP = 44;
+
+/** True while a finger at (dx, dy) from a button's centre still holds it. */
+export function holdsButton(dx: number, dy: number, radius: number, slop = SLIDE_SLOP): boolean {
+  return dx * dx + dy * dy <= (radius + slop) * (radius + slop);
+}
+
+export interface Spot {
+  /** Centre, in CSS px from the view's top left. */
+  x: number;
+  y: number;
+  /** Diameter. */
+  size: number;
+}
+
+/** The base button size for a view: 14% of its short side, 52 to 76 CSS px. */
+export function touchUnit(view: { width: number; height: number }): number {
+  return Math.max(52, Math.min(76, Math.min(view.width, view.height) * 0.14));
+}
+
+const EDGE = 14;
+const RAD = Math.PI / 180;
+/** Degrees round the big button, 180 = level with it towards the screen's middle, 90 = above. */
+const INNER = [132, 180, 84] as const; // Use, Step, Eat
+const OUTER = [174, 144, 114, 84] as const; // blessings 1..4
+
+/**
+ * Where the action buttons go: the big one in the bottom corner under the thumb, Use, Step and
+ * Eat on an arc round it, the blessings on a second arc. `out[i]` is the spot of
+ * `TOUCH_BUTTONS[i]` (pause is placed by `pausePlace`). `big` is the corner button: Strike, or
+ * Use in a place with no fighting. `leftHanded` mirrors it all to the bottom left.
+ */
+export function clusterLayout(
+  view: { width: number; height: number },
+  leftHanded: boolean,
+  out: Spot[],
+  big: 'strike' | 'interact' = 'strike',
+): Spot[] {
+  const t = touchUnit(view);
+  const s = t * 1.5;
+  const cx = view.width - EDGE - s / 2;
+  const cy = view.height - EDGE - s / 2;
+  const useR = (t * 1.15) / 2;
+  const r1 = s / 2 + 10 + useR;
+  const r2 = r1 + useR + 8 + t / 2;
+  const put = (i: number, x: number, y: number, size: number): void => {
+    const spot = out[i] ?? { x: 0, y: 0, size: 0 };
+    out[i] = spot;
+    spot.x = leftHanded ? view.width - x : x;
+    spot.y = y;
+    spot.size = size;
+  };
+  const arc = (i: number, r: number, deg: number, size: number): void =>
+    put(i, cx + r * Math.cos(deg * RAD), cy - r * Math.sin(deg * RAD), size);
+  if (big === 'interact') {
+    put(0, cx, cy, s);
+    arc(1, r1, INNER[0], t * 1.15);
+  } else {
+    put(1, cx, cy, s);
+    arc(0, r1, INNER[0], t * 1.15);
+  }
+  arc(2, r1, INNER[1], t);
+  arc(3, r1, INNER[2], t);
+  for (let i = 0; i < 4; i++) arc(4 + i, r2, OUTER[i]!, t);
   return out;
 }
 
@@ -238,61 +505,79 @@ const CSS = /* css */ `
   position: absolute; inset: 0; touch-action: none; -webkit-touch-callout: none;
   -webkit-user-select: none; user-select: none;
 }
-.tc-overlay .hw-touch-pad { pointer-events: auto; }
-.tc-overlay .hw-touch { pointer-events: none; --t: clamp(48px, 13vmin, 72px); }
+.tc-overlay .hw-touch-pad { pointer-events: auto; --ta: 0.9; }
+.tc-overlay .hw-touch { pointer-events: none; --ta: 0.9; }
 .tc-overlay .hw-touch-pad[hidden], .tc-overlay .hw-touch[hidden] { display: none; }
 
-/* The stick: a quiet ring where the thumb rests, a gold one where it came down. */
+/* The stick: a gold ring where the thumb came down, and a knob under the thumb. */
 .tc-overlay .hw-touch-stick {
   position: absolute; left: 0; top: 0; width: 112px; height: 112px; margin: -56px 0 0 -56px;
   box-sizing: border-box; border-radius: 50%; pointer-events: none;
-  border: 3px solid rgba(255, 217, 131, 0.5); background: rgba(42, 33, 48, 0.22);
-  transition: opacity 160ms ease-out;
+  border: 3px solid rgba(255, 217, 131, 0.6); background: rgba(42, 33, 48, 0.24);
+  opacity: var(--ta); transition: opacity 160ms ease-out;
 }
-.tc-overlay .hw-touch-stick[data-rest] { opacity: 0.6; border-style: dashed; }
 .tc-overlay .hw-touch-knob {
   position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px;
   box-sizing: border-box; border-radius: 50%; border: 3px solid var(--hw-ink);
   background: radial-gradient(circle at 40% 35%, var(--hw-glow), var(--hw-lantern) 75%);
   box-shadow: 0 0 14px rgba(255, 217, 131, 0.55);
 }
+/* Free stick at rest: a faint place for a thumb until the first drag, then nothing. */
+.tc-overlay .hw-touch-pad[data-move="float"] .hw-touch-stick[data-rest] { opacity: calc(var(--ta) * 0.5); border-style: dashed; }
+.tc-overlay .hw-touch-pad[data-move="float"][data-used] .hw-touch-stick[data-rest] { opacity: 0; }
+/* Fixed stick at rest: always there, a little quieter. */
+.tc-overlay .hw-touch-pad[data-move="fixed"] .hw-touch-stick[data-rest] { opacity: calc(var(--ta) * 0.75); }
+.tc-overlay .hw-touch-pad[data-move="tap"] .hw-touch-stick { display: none; }
 .tc-overlay .hw-touch-pad[data-want] .hw-touch-knob { animation: hw-touch-want 1400ms ease-in-out infinite; }
 
-/* The hands. Gold: they are yours. */
+/* Tap to walk: a gold mark on the ground where the traveller is going. */
+.tc-overlay .hw-touch-mark {
+  position: absolute; left: 0; top: 0; width: 44px; height: 22px; margin: -11px 0 0 -22px;
+  box-sizing: border-box; border-radius: 50%; pointer-events: none;
+  border: 3px solid var(--hw-glow); background: rgba(255, 217, 131, 0.22);
+  box-shadow: 0 0 14px rgba(255, 217, 131, 0.8); animation: hw-touch-mark 900ms ease-in-out infinite;
+}
+.tc-overlay .hw-touch-mark[hidden] { display: none; }
+@keyframes hw-touch-mark { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.tc-overlay .hw-touch-hint {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); pointer-events: none; white-space: nowrap;
+  padding: 6px 12px; border-radius: 999px; border: 2px dashed rgba(255, 217, 131, 0.6);
+  background: rgba(42, 33, 48, 0.5); color: var(--hw-glow);
+  font-family: var(--tc-font-body); font-weight: 700; font-size: 13px; line-height: 1.2;
+}
+.tc-overlay .hw-touch-pad:not([data-move="tap"]) .hw-touch-hint,
+.tc-overlay .hw-touch-pad[data-used] .hw-touch-hint { display: none; }
+
+/* The buttons. Gold: they are yours. Each is placed by clusterLayout (left, top, --s). */
 .tc-overlay .hw-tb {
-  position: absolute; box-sizing: border-box; width: var(--t); height: var(--t); margin: 0; padding: 0;
+  position: absolute; box-sizing: border-box; width: var(--s, 56px); height: var(--s, 56px);
+  margin: calc(var(--s, 56px) / -2) 0 0 calc(var(--s, 56px) / -2); padding: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   appearance: none; -webkit-appearance: none; pointer-events: auto; touch-action: none; cursor: pointer;
   border: 3px solid var(--hw-ink); border-radius: 50%; color: var(--hw-ink);
   background: radial-gradient(circle at 40% 30%, var(--hw-glow), var(--hw-lantern) 78%);
   box-shadow: 0 4px 0 var(--hw-ink), 0 0 0 2px rgba(255, 217, 131, 0.28);
-  font-family: var(--tc-font-body); font-weight: 800; font-size: calc(var(--t) * 0.27); line-height: 1; letter-spacing: 0.01em;
-  opacity: 0.94; -webkit-tap-highlight-color: transparent; overflow: hidden;
+  font-family: var(--tc-font-body); font-weight: 800; font-size: max(12px, calc(var(--s, 56px) * 0.23)); line-height: 1; letter-spacing: 0.01em;
+  opacity: var(--ta); -webkit-tap-highlight-color: transparent; overflow: hidden;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   transition: transform 60ms ease-out, opacity 160ms ease-out;
 }
-.tc-overlay .hw-tb[data-down] { transform: translateY(3px) scale(0.95); box-shadow: 0 1px 0 var(--hw-ink), 0 0 18px rgba(255, 217, 131, 0.9); }
-.tc-overlay .hw-tb small { font-size: max(11px, 0.7em); font-weight: 700; opacity: 0.85; }
+.tc-overlay .hw-tb[data-down] { opacity: 1; transform: translateY(3px) scale(0.94); box-shadow: 0 1px 0 var(--hw-ink), 0 0 18px rgba(255, 217, 131, 0.9); }
+.tc-overlay .hw-tb small { font-size: 11px; font-weight: 700; opacity: 0.85; }
 .tc-overlay .hw-tb small:empty { display: none; }
 .tc-overlay .hw-tb[hidden] { display: none; }
+.tc-overlay .hw-tb svg { width: calc(var(--s, 56px) * 0.36); height: calc(var(--s, 56px) * 0.36); flex: none; display: block; pointer-events: none; }
+.tc-overlay .hw-tb svg path { fill: none; stroke: var(--hw-ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.tc-overlay .hw-tb[data-touch="strike"] { font-size: calc(var(--s, 56px) * 0.2); }
 
-.tc-overlay .hw-touch-hands { position: absolute; right: 14px; bottom: 14px; width: 0; height: 0; }
-.tc-overlay .hw-tb[data-touch="strike"] { right: 0; bottom: 0; width: calc(var(--t) * 1.5); height: calc(var(--t) * 1.5); font-size: calc(var(--t) * 0.34); }
-.tc-overlay .hw-tb[data-touch="sidestep"] { right: calc(var(--t) * 1.5 + 10px); bottom: 0; }
-.tc-overlay .hw-tb[data-touch="interact"] {
-  right: calc(var(--t) * 1.5 + 10px); bottom: calc(var(--t) + 10px);
-  width: calc(var(--t) * 1.25); height: calc(var(--t) * 1.25); font-size: calc(var(--t) * 0.3);
-}
-.tc-overlay .hw-tb[data-touch="eat"] { right: calc(var(--t) * 0.25); bottom: calc(var(--t) * 1.5 + 10px); }
-.tc-overlay .hw-touch-blessings {
-  position: absolute; right: 0; bottom: calc(var(--t) * 2.5 + 20px);
-  display: flex; gap: 8px; justify-content: flex-end; width: max-content;
-}
-.tc-overlay .hw-touch-blessings .hw-tb { position: relative; border-radius: 16px 18px 15px 19px; background: var(--hw-paper); --cd: 0; }
+.tc-overlay .hw-touch-blessings .hw-tb { border-radius: 16px 18px 15px 19px; background: var(--hw-paper); --cd: 0; }
 .tc-overlay .hw-touch-blessings .hw-tb img { width: 78%; height: 78%; display: block; pointer-events: none; }
-.tc-overlay .hw-touch-blessings .hw-tb b {
-  position: absolute; right: 2px; bottom: 1px; font-size: 11px; padding: 0 4px; border-radius: 8px;
+.tc-overlay .hw-tb b {
+  position: absolute; right: 2px; bottom: 1px; font-size: 11px; line-height: 1.3; padding: 0 4px; border-radius: 8px;
   background: var(--hw-ink); color: var(--hw-glow);
 }
+.tc-overlay .hw-tb[data-touch="eat"] b { right: auto; left: 50%; top: 2px; bottom: auto; transform: translateX(20%); }
+.tc-overlay .hw-tb b:empty { display: none; }
 .tc-overlay .hw-tb i.hw-tb-sweep {
   position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
   background: conic-gradient(rgba(42, 33, 48, 0.72) calc(360deg * var(--cd, 0)), rgba(42, 33, 48, 0) 0);
@@ -300,11 +585,20 @@ const CSS = /* css */ `
 .tc-overlay .hw-tb[data-state="ready"] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 16px rgba(255, 217, 131, 0.75); }
 .tc-overlay .hw-tb[data-state="active"] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 0 4px var(--hw-glow); }
 .tc-overlay .hw-tb[data-state="dimmed"] img { opacity: 0.4; filter: grayscale(1); }
-.tc-overlay .hw-tb[data-off] { opacity: 0.45; }
+.tc-overlay .hw-tb[data-off] { opacity: calc(var(--ta) * 0.45); }
 
-/* Use: quiet until something is in reach, then it says what it will do. */
-.tc-overlay .hw-tb[data-touch="interact"]:not([data-live]) { opacity: 0.5; box-shadow: 0 4px 0 var(--hw-ink); }
-.tc-overlay .hw-tb[data-touch="interact"][data-live] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 20px rgba(255, 217, 131, 0.9); }
+/* Use: only there when something is in reach, and it says what it will do. A hold fills the ring. */
+.tc-overlay .hw-tb[data-touch="interact"] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 20px rgba(255, 217, 131, 0.9); transition: transform 60ms ease-out, opacity 160ms ease-out, visibility 0s; }
+.tc-overlay .hw-touch:not([data-scene="befriend"]) .hw-tb[data-touch="interact"]:not([data-live]):not([data-down]) {
+  opacity: 0; visibility: hidden; transition: opacity 160ms ease-out 200ms, visibility 0s 360ms;
+}
+.tc-overlay .hw-tb i.hw-tb-ring {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none; display: none;
+  background: conic-gradient(#fff6d6 calc(360deg * var(--hold, 0)), rgba(42, 33, 48, 0.5) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+}
+.tc-overlay .hw-tb[data-hold] i.hw-tb-ring { display: block; }
 .tc-overlay .hw-touch[data-want="strike"] .hw-tb[data-touch="strike"],
 .tc-overlay .hw-touch[data-want="sidestep"] .hw-tb[data-touch="sidestep"],
 .tc-overlay .hw-touch[data-want="eat"] .hw-tb[data-touch="eat"],
@@ -314,17 +608,14 @@ const CSS = /* css */ `
   50% { box-shadow: 0 4px 0 var(--hw-ink), 0 0 26px 6px rgba(255, 217, 131, 0.95); }
 }
 
-/* Which hands each place has. */
+/* Which buttons each place has. */
 .tc-overlay .hw-touch:not([data-scene="expedition"]) .hw-tb[data-touch="sidestep"],
 .tc-overlay .hw-touch:not([data-scene="expedition"]) .hw-tb[data-touch="eat"],
 .tc-overlay .hw-touch:not([data-scene="expedition"]) .hw-touch-blessings,
 .tc-overlay .hw-touch[data-scene="befriend"] .hw-tb[data-touch="strike"] { display: none; }
-.tc-overlay .hw-touch[data-scene="befriend"] .hw-tb[data-touch="interact"] {
-  right: 0; bottom: 0; width: calc(var(--t) * 1.5); height: calc(var(--t) * 1.5); font-size: calc(var(--t) * 0.34);
-}
 
 /* Pause: two bars, where the page leaves room. */
-.tc-overlay .hw-tb[data-touch="pause"] { width: 48px; height: 48px; flex-direction: row; gap: 6px; background: var(--hw-paper); opacity: 0.9; }
+.tc-overlay .hw-tb[data-touch="pause"] { width: 48px; height: 48px; margin: 0; flex-direction: row; gap: 6px; background: var(--hw-paper); }
 .tc-overlay .hw-tb[data-touch="pause"] i { width: 6px; height: 18px; border-radius: 2px; background: var(--hw-ink); }
 
 /* The scenes' HUD under a thumb (their sheets are theirs; these rules only apply on touch). */
@@ -334,8 +625,13 @@ const CSS = /* css */ `
 /* Map stops are drawn small on a phone: give each a finger-sized place to land. */
 .tc-overlay[data-input="touch"] .hw-stop::before { content: ''; position: absolute; inset: -10px; border-radius: 50%; }
 .tc-overlay[data-input="touch"] .hw-hearth-pack { right: auto; bottom: auto; left: calc(28 * var(--tc-unit, 1px)); top: 46%; }
+.tc-overlay[data-input="touch"][data-hand="left"] .hw-hearth-pack { left: auto; right: calc(28 * var(--tc-unit, 1px)); }
 .tc-overlay[data-input="touch"] .hw-screen .tc-button { min-height: min(var(--tc-tap-min, 44px), 44px); }
 .tc-overlay[data-input="touch"] .tc-button .hw-keys { display: none; }
+
+/* The touch rows in Settings: there on a device with a touch screen. */
+.tc-overlay:not([data-input="touch"]):not([data-touchable]) .hw-touch-settings { display: none; }
+.tc-overlay .hw-touch-settings .hw-seg { flex-wrap: wrap; }
 
 /* A phone lays panels out in CSS px, but the pages are drawn in design px (1920 wide): at one
    CSS px each a page is twice the height of the phone. Scale the page to the phone instead. */
@@ -370,7 +666,8 @@ const CSS = /* css */ `
   .tc-overlay .hw-rotate { display: flex; }
 }
 .tc-overlay[data-reduced-motion] .hw-rotate-book { animation: none; transform: rotate(90deg); }
-.tc-overlay[data-reduced-motion] .hw-tb, .tc-overlay[data-reduced-motion] .hw-touch-knob { animation: none !important; }
+.tc-overlay[data-reduced-motion] .hw-tb, .tc-overlay[data-reduced-motion] .hw-touch-knob,
+.tc-overlay[data-reduced-motion] .hw-touch-mark { animation: none !important; }
 `;
 
 let styled: WeakSet<Document> | undefined;
@@ -385,8 +682,140 @@ function ensureTouchStyles(doc: Document): void {
   doc.head.append(el);
 }
 
+// ── Pictures on the buttons (drawn here, as paths: no image files) ──
+
+const ICONS = {
+  strike: 'M19 5 L8 16 M19 5 l-5 1 M19 5 l-1 5 M5 13 l6 6 M4 20 l3 -3',
+  sidestep: 'M5 6 l6 6 l-6 6 M13 6 l6 6 l-6 6',
+  eat: 'M10 10 a5.5 5.5 0 1 0 0.01 0 M10 10 c0 -3 1 -5 4 -6 M19 3 v6 M16 6 h6',
+  use: 'M12 8.5 a3.5 3.5 0 1 0 0.01 0 M12 2 v3 M12 19 v3 M2 12 h3 M19 12 h3',
+  gather: 'M5 19 C5 9 11 5 19 5 C19 13 15 19 5 19 Z M5 19 L13 11',
+  talk: 'M4 5 h16 v11 h-9 l-4 4 v-4 h-3 Z',
+  light: 'M12 3 C16 8 18 11 18 15 a6 6 0 0 1 -12 0 C6 12 8 10 9 7 C10 9 11 9 12 3 Z',
+  open: 'M7 21 V4 h10 v17 M4 21 h16 M14 12 v1.5',
+} as const;
+
+type IconId = keyof typeof ICONS;
+
+const VERB_ICON: Readonly<Record<string, IconId>> = {
+  gather: 'gather',
+  pick: 'gather',
+  take: 'gather',
+  carry: 'gather',
+  store: 'gather',
+  greet: 'talk',
+  talk: 'talk',
+  ask: 'talk',
+  offer: 'talk',
+  help: 'talk',
+  meet: 'talk',
+  light: 'light',
+  warm: 'light',
+  kindle: 'light',
+  open: 'open',
+  enter: 'open',
+  go: 'open',
+  leave: 'open',
+  read: 'open',
+};
+
+/** The picture for a Use verb ("Gather" → a leaf); a plain mark when there is none for it. */
+export function verbIcon(verb: string): IconId {
+  return VERB_ICON[verb.toLowerCase()] ?? 'use';
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function icon(doc: Document, id: IconId): { svg: SVGElement; path: SVGElement } {
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = doc.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', ICONS[id]);
+  svg.append(path);
+  return { svg, path };
+}
+
+// ── Settings rows ──
+
+/**
+ * The touch rows for the Settings page: how to move, button opacity, left-handed, buzz. The
+ * touch layer adds this to the page itself when Settings opens; `ui/panels.ts` may place it
+ * instead (the layer then leaves it alone).
+ */
+export function touchSettingsSection(ctx: GameCtx): HTMLElement {
+  const { settings } = ctx;
+  const seg = <T extends string | number>(
+    label: string,
+    id: string,
+    attr: string,
+    values: readonly T[],
+    name: (v: T) => string,
+    current: () => T,
+    pick: (v: T) => void,
+  ): HTMLElement => {
+    const buttons = values.map((v) => {
+      const b = tcButton(name(v), () => {
+        ctx.sfx('confirm');
+        pick(v);
+        sync();
+      });
+      b.setAttribute(attr, String(v));
+      return b;
+    });
+    const sync = (): void => {
+      for (let i = 0; i < buttons.length; i++) {
+        buttons[i]!.setAttribute('aria-pressed', String(values[i] === current()));
+      }
+    };
+    sync();
+    return h(
+      'div',
+      { class: 'tc-field' },
+      h('span', { id }, label),
+      h('div', { class: 'hw-seg', role: 'group', 'aria-labelledby': id }, ...buttons),
+    );
+  };
+  const move = seg(
+    line('touch.set.move'),
+    'hw-touch-move-label',
+    'data-move',
+    TOUCH_MOVES,
+    (m) => line(`touch.set.move.${m}`),
+    () => settings.get().touchMove,
+    (m) => settings.set({ touchMove: m }),
+  );
+  const opacity = seg(
+    line('touch.set.opacity'),
+    'hw-touch-opacity-label',
+    'data-opacity',
+    TOUCH_OPACITIES,
+    (v) => `${v}%`,
+    () => settings.get().touchOpacity,
+    (v) => settings.set({ touchOpacity: v }),
+  );
+  const left = toggle(line('touch.set.left'), settings.get().touchLeft, (on) =>
+    settings.set({ touchLeft: on }),
+  );
+  const buzz = toggle(line('touch.set.haptics'), settings.get().touchHaptics, (on) =>
+    settings.set({ touchHaptics: on }),
+  );
+  return h(
+    'section',
+    { class: 'hw-touch-settings', 'data-touch-settings': '' },
+    h('h3', null, line('touch.set.title')),
+    h('div', { class: 'hw-col' }, move, opacity, left.element, buzz.element),
+  );
+}
+
 export interface TouchControls {
   readonly state: TouchState;
+  /**
+   * Where a tap is walking the traveller, in world px, or null. The layer steers the ordinary
+   * move actions towards it, so a scene needs nothing; one that wants to path round things can
+   * read it.
+   */
+  moveTarget(): Readonly<{ x: number; y: number }> | null;
   dispose(): void;
 }
 
@@ -399,11 +828,18 @@ interface BlessingButton {
   cd: string;
 }
 
+/** Scenes that say where the traveller is (`data-hero`, `data-tx`/`data-ty`): a tap can walk. */
+const TAP_SCENES: readonly string[] = ['hearth', 'expedition'];
+const USE = 0;
+const STRIKE = 1;
+const PAUSE = 8;
+
 /** Build the touch layer on the overlay and feed it into the game's input. */
 export function installTouch(ctx: GameCtx): TouchControls {
   const { ui, input } = ctx;
   const root = ui.root;
   const doc = root.ownerDocument;
+  const win = doc.defaultView;
   const hud = ui.layers.hud;
   ensureTouchStyles(doc);
 
@@ -421,8 +857,14 @@ export function installTouch(ctx: GameCtx): TouchControls {
 
   // ---- elements ----
   const knob = h('i', { class: 'hw-touch-knob' });
-  const stick = h('div', { class: 'hw-touch-stick', 'data-rest': '', 'aria-hidden': 'true' }, knob);
-  const pad = h('div', { class: 'hw-touch-pad', hidden: '' }, stick);
+  const stickEl = h(
+    'div',
+    { class: 'hw-touch-stick', 'data-rest': '', 'aria-hidden': 'true' },
+    knob,
+  );
+  const mark = h('i', { class: 'hw-touch-mark', hidden: '', 'aria-hidden': 'true' });
+  const hint = h('div', { class: 'hw-touch-hint', 'aria-hidden': 'true' }, line('touch.hint.tap'));
+  const pad = h('div', { class: 'hw-touch-pad', hidden: '' }, stickEl, mark, hint);
 
   const buttons: HTMLButtonElement[] = [];
   const make = (id: TouchButton, label: string, ...kids: (Node | string)[]): HTMLButtonElement => {
@@ -434,14 +876,36 @@ export function installTouch(ctx: GameCtx): TouchControls {
     buttons[SLOT[id]!] = el;
     return el;
   };
-  // "hold" above, the button's name, and under it what it will do here ("open", "gather").
+  // Use: a picture, the verb of what it will do here ("Gather"), "hold" when it needs holding,
+  // and a ring that fills while it is held.
+  const useName = line('touch.use');
+  const useIcon = icon(doc, 'use');
+  const useWord = h('span', null, useName);
   const useHold = h('small');
-  const useVerb = h('small');
-  const use = make('interact', line('touch.use'), useHold, line('touch.use'), useVerb);
-  const strike = make('strike', line('touch.strike'), line('touch.strike'));
+  const use = make(
+    'interact',
+    useName,
+    h('i', { class: 'hw-tb-ring' }),
+    useIcon.svg,
+    useWord,
+    useHold,
+  );
+  const strike = make(
+    'strike',
+    line('touch.strike'),
+    icon(doc, 'strike').svg,
+    line('touch.strike'),
+  );
   const sidestepSweep = h('i', { class: 'hw-tb-sweep' });
-  const sidestep = make('sidestep', line('touch.sidestep'), line('touch.sidestep'), sidestepSweep);
-  const eat = make('eat', line('touch.eat'), line('touch.eat'));
+  const sidestep = make(
+    'sidestep',
+    line('touch.sidestep'),
+    icon(doc, 'sidestep').svg,
+    line('touch.sidestep'),
+    sidestepSweep,
+  );
+  const eatCount = h('b');
+  const eat = make('eat', line('touch.eat'), icon(doc, 'eat').svg, line('touch.eat'), eatCount);
   const blessings: BlessingButton[] = [];
   const blessingRow = h('div', { class: 'hw-touch-blessings' });
   for (let i = 0; i < 4; i++) {
@@ -459,8 +923,16 @@ export function installTouch(ctx: GameCtx): TouchControls {
     blessingRow.append(el);
   }
   const pause = make('pause', line('touch.pause'), h('i'), h('i'));
-  const hands = h('div', { class: 'hw-touch-hands' }, blessingRow, eat, use, sidestep, strike);
-  const layer = h('div', { class: 'hw-touch', hidden: '' }, pause, hands);
+  const layer = h(
+    'div',
+    { class: 'hw-touch', hidden: '' },
+    pause,
+    blessingRow,
+    eat,
+    use,
+    sidestep,
+    strike,
+  );
 
   const turn = h(
     'div',
@@ -470,22 +942,45 @@ export function installTouch(ctx: GameCtx): TouchControls {
     h('p', null, line('touch.turn.body')),
   );
 
-  // The pad sits under the HUD (its buttons stay tappable); the hands sit over it, under panels.
+  // The pad sits under the HUD (its buttons stay tappable); the buttons sit over it, under panels.
   hud.before(pad);
   (ui.layers.captions ?? hud).after(layer);
   root.append(turn);
+  if ((win?.navigator.maxTouchPoints ?? 0) > 0) root.dataset.touchable = '';
 
   // ---- mode ----
   let mode: InputMode = 'keys';
   let shown = false;
   let scene = '';
   let dirty = true;
-  let frame = 0;
+  let panelsDirty = true;
+  /** Seconds since the buttons last copied the HUD (the engine may step more than once a frame). */
+  let sinceMirror = 0;
   let screenEl: HTMLElement | null = null;
+  let promptEl: HTMLElement | null = null;
   let eatFrom: HTMLElement | null = null;
+  let eatN: HTMLElement | null = null;
+  let eatText = '';
   let stepFrom: HTMLElement | null = null;
   let stepCd = '';
   let eatOff = false;
+  let useLive = false;
+  let useHolds = false;
+  let useVerb = '';
+  let holdShown = '';
+  let holdT = 0;
+
+  // ---- settings ----
+  let kind: TouchMove = 'float';
+  let leftHanded = false;
+  let haptics = true;
+  let big: 'strike' | 'interact' = 'strike';
+  const moveKind = (): TouchMove => {
+    const want = ctx.settings.get().touchMove;
+    return want === 'tap' && !TAP_SCENES.includes(scene) ? 'float' : want;
+  };
+  const moveWord = (): string =>
+    kind === 'tap' ? line('touch.move.tap') : line(leftHanded ? 'touch.move.right' : 'touch.move');
 
   const press = line('touch.word.press');
   const tap = line('touch.word.tap');
@@ -533,103 +1028,307 @@ export function installTouch(ctx: GameCtx): TouchControls {
     },
     true,
   );
-  // No long-press menu and no pinch while a finger is the hand in use.
+  // No long-press menu, no text selection and no pinch while a finger is the hand in use.
   on(doc, 'contextmenu', (e: Event) => {
     if (mode === 'touch') e.preventDefault();
+  });
+  on(doc, 'selectstart', (e: Event) => {
+    if (mode === 'touch' && shown) e.preventDefault();
   });
   on(doc, 'gesturestart', (e: Event) => e.preventDefault());
   if (isTouchOnly()) input.lastDevice = 'touch';
   syncMode();
 
+  // ---- geometry (set by layout) ----
+  let viewL = 0;
+  let viewT = 0;
+  let viewW = 1;
+  let viewH = 1;
+  let restX = 0;
+  let restY = 0;
+  const spots: Spot[] = [];
+  for (let i = 0; i < TOUCH_BUTTONS.length; i++) spots.push({ x: 0, y: 0, size: 48 });
+
   // ---- buttons ----
-  const letGo = (slot: number): void => {
-    const el = buttons[slot]!;
-    if (!('down' in el.dataset)) return;
-    delete el.dataset.down;
-    state.release(slot);
+  const ids = new Int32Array(TOUCH_BUTTONS.length).fill(-1);
+  const downNow = new Uint8Array(TOUCH_BUTTONS.length);
+  const setDown = (slot: number, down: boolean): void => {
+    if ((downNow[slot] === 1) === down) return;
+    downNow[slot] = down ? 1 : 0;
+    buttons[slot]!.toggleAttribute('data-down', down);
+    if (down) state.press(slot);
+    else state.release(slot);
   };
+  const buzz = (ms: number): void => {
+    if (!haptics) return;
+    try {
+      win?.navigator.vibrate?.(ms);
+    } catch {
+      // A browser that refuses to buzz: the button still works.
+    }
+  };
+
+  // What a finished tap walk is doing for the player: one swing, or the Use button held.
+  let autoSlot = -1;
+  let autoT = 0;
+  const endAuto = (): void => {
+    if (autoSlot === -1) return;
+    const slot = autoSlot;
+    autoSlot = -1;
+    if (ids[slot] === -1) setDown(slot, false);
+  };
+  const startAuto = (slot: number, seconds: number): void => {
+    endAuto();
+    autoSlot = slot;
+    autoT = seconds;
+    setDown(slot, true);
+  };
+
   for (let slot = 0; slot < buttons.length; slot++) {
     const el = buttons[slot]!;
     on(el, 'pointerdown', (e: PointerEvent) => {
       e.preventDefault();
-      if ('down' in el.dataset) return;
-      el.dataset.down = '';
+      if (ids[slot] !== -1) return;
+      endAuto();
+      ids[slot] = e.pointerId;
       try {
         el.setPointerCapture(e.pointerId);
       } catch {
         // A pointer that is already gone: the release below still runs on its pointerup.
       }
-      state.press(slot);
+      setDown(slot, true);
+      buzz(slot === STRIKE ? 12 : 8);
     });
-    const up = (): void => letGo(slot);
+    // A held finger may slide a little off the button and still hold it; far off lets go, and
+    // sliding back on presses again.
+    on(el, 'pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== ids[slot]) return;
+      const spot = spots[slot]!;
+      const dx = e.clientX - viewL - spot.x;
+      const dy = e.clientY - viewT - spot.y;
+      const r = spot.size / 2;
+      if (downNow[slot]) {
+        if (!holdsButton(dx, dy, r)) setDown(slot, false);
+      } else if (holdsButton(dx, dy, r, 0)) setDown(slot, true);
+    });
+    const up = (e: PointerEvent): void => {
+      if (e.pointerId !== ids[slot]) return;
+      ids[slot] = -1;
+      if (autoSlot !== slot) setDown(slot, false);
+    };
     on(el, 'pointerup', up);
     on(el, 'pointercancel', up);
     on(el, 'lostpointercapture', up);
   }
+  const dropButtons = (): void => {
+    autoSlot = -1;
+    for (let slot = 0; slot < buttons.length; slot++) {
+      ids[slot] = -1;
+      downNow[slot] = 0;
+      buttons[slot]!.removeAttribute('data-down');
+    }
+  };
 
-  // ---- stick ----
-  let stickId = -1;
-  let ox = 0;
-  let oy = 0;
-  let restX = 0;
-  let restY = 0;
-  const vec: [number, number] = [0, 0];
-  const placeStick = (x: number, y: number): void => {
-    stick.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  // ---- the walking thumb: a stick, or taps on the ground ----
+  const stick = new Stick(STICK_RADIUS);
+  const walk = new TapWalk();
+  const logical = { x: 0, y: 0 };
+  const world = { x: 0, y: 0, z: 0 };
+  const target = { x: 0, y: 0 };
+  let padId = -1;
+  let padKind: TouchMove = 'float';
+  let tapX = 0;
+  let tapY = 0;
+  let tapX0 = 0;
+  let tapY0 = 0;
+  let tapAt = 0;
+  let tapDragged = false;
+  let tapQuick = false;
+  let sx = Number.NaN;
+  let sy = Number.NaN;
+  let kx = Number.NaN;
+  let ky = Number.NaN;
+  let mx = Number.NaN;
+  let my = Number.NaN;
+  let heroStr = '';
+  let hx = 0;
+  let hy = 0;
+  let last = 0;
+
+  const drawStick = (): void => {
+    const x = Math.round(stick.active ? stick.ox : restX);
+    const y = Math.round(stick.active ? stick.oy : restY);
+    if (x !== sx || y !== sy) {
+      sx = x;
+      sy = y;
+      stickEl.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    const dx = Math.round(stick.kx);
+    const dy = Math.round(stick.ky);
+    if (dx !== kx || dy !== ky) {
+      kx = dx;
+      ky = dy;
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    }
   };
-  const placeKnob = (dx: number, dy: number): void => {
-    knob.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
+  const stopWalk = (): void => {
+    walk.stop();
+    tapQuick = false;
+    if (!mark.hidden) mark.hidden = true;
   };
-  const restStick = (): void => {
-    stickId = -1;
+  const restPad = (): void => {
+    padId = -1;
+    stick.end();
+    stopWalk();
     state.setStick(0, 0);
-    stick.dataset.rest = '';
-    placeStick(restX, restY);
-    placeKnob(0, 0);
+    stickEl.dataset.rest = '';
+    drawStick();
   };
+  const markUsed = (): void => {
+    if (!('used' in pad.dataset)) pad.dataset.used = '';
+  };
+
   on(pad, 'pointerdown', (e: PointerEvent) => {
     e.preventDefault();
-    if (stickId !== -1) return;
-    const box = pad.getBoundingClientRect();
-    // The left half walks. The rest of the field is quiet: the hands are the buttons.
-    if (e.clientX - box.left > box.width * 0.5) return;
-    stickId = e.pointerId;
-    ox = e.clientX - box.left;
-    oy = e.clientY - box.top;
+    if (padId !== -1) return;
+    const x = e.clientX - viewL;
+    const y = e.clientY - viewT;
+    if (kind === 'tap') {
+      endAuto();
+      tapX = tapX0 = x;
+      tapY = tapY0 = y;
+      tapAt = e.timeStamp;
+      tapDragged = false;
+      tapQuick = false;
+      aim();
+    } else {
+      // Only the walking thumb's side takes a stick: the rest of the field is quiet.
+      if (!inMoveZone(x, viewW, leftHanded)) return;
+      if (kind === 'fixed') {
+        if (Math.hypot(x - restX, y - restY) > STICK_RADIUS * FIXED_REACH) return;
+        stick.begin(x, y, restX, restY);
+      } else stick.begin(x, y);
+      state.setStick(stick.v[0], stick.v[1]);
+      delete stickEl.dataset.rest;
+      drawStick();
+    }
+    padId = e.pointerId;
+    padKind = kind;
+    markUsed();
     try {
       pad.setPointerCapture(e.pointerId);
     } catch {
       // As above.
     }
-    delete stick.dataset.rest;
-    placeStick(ox, oy);
-    placeKnob(0, 0);
   });
   on(pad, 'pointermove', (e: PointerEvent) => {
-    if (e.pointerId !== stickId) return;
-    const box = pad.getBoundingClientRect();
-    let dx = e.clientX - box.left - ox;
-    let dy = e.clientY - box.top - oy;
-    const len = Math.hypot(dx, dy);
-    if (len > STICK_RADIUS) {
-      dx = (dx / len) * STICK_RADIUS;
-      dy = (dy / len) * STICK_RADIUS;
+    if (e.pointerId !== padId) return;
+    const x = e.clientX - viewL;
+    const y = e.clientY - viewT;
+    if (padKind === 'tap') {
+      tapX = x;
+      tapY = y;
+      if (Math.hypot(x - tapX0, y - tapY0) > TAP_SLOP) tapDragged = true;
+      return;
     }
-    stickVector(dx, dy, vec);
-    state.setStick(vec[0], vec[1]);
-    placeKnob(dx, dy);
+    stick.move(x, y, padKind === 'float');
+    state.setStick(stick.v[0], stick.v[1]);
+    drawStick();
   });
-  const stickUp = (e: PointerEvent): void => {
-    if (e.pointerId === stickId) restStick();
+  const padUp = (e: PointerEvent): void => {
+    if (e.pointerId !== padId) return;
+    if (padKind !== 'tap') {
+      restPad();
+      return;
+    }
+    padId = -1;
+    // A tap walks all the way there and then does the plain thing; a hold only steers.
+    if (e.type === 'pointerup' && !tapDragged && e.timeStamp - tapAt < TAP_MS) tapQuick = true;
+    else {
+      stopWalk();
+      state.setStick(0, 0);
+    }
   };
-  on(pad, 'pointerup', stickUp);
-  on(pad, 'pointercancel', stickUp);
-  on(pad, 'lostpointercapture', stickUp);
+  on(pad, 'pointerup', padUp);
+  on(pad, 'pointercancel', padUp);
+  on(pad, 'lostpointercapture', padUp);
+
+  /** Where the scene says the traveller is, in world px. False when it does not say. */
+  const readHero = (): boolean => {
+    const d = screenEl?.dataset;
+    if (!d) return false;
+    if (scene === 'hearth') {
+      const s = d.hero;
+      if (!s) return false;
+      if (s !== heroStr) {
+        heroStr = s;
+        const c = s.indexOf(',');
+        hx = Number(s.slice(0, c));
+        hy = Number(s.slice(c + 1));
+      }
+      return Number.isFinite(hx) && Number.isFinite(hy);
+    }
+    if (d.tx === undefined || d.ty === undefined) return false;
+    hx = Number(d.tx);
+    hy = Number(d.ty);
+    return Number.isFinite(hx) && Number.isFinite(hy);
+  };
+
+  /** Point the walk at the ground under the finger. */
+  const aim = (): void => {
+    ctx.surface.clientToLogical(tapX + viewL, tapY + viewT, logical);
+    ctx.camera.screenToWorld(logical.x, logical.y, world);
+    walk.to(world.x, world.y);
+  };
+
+  /** One frame of a tap walk: steer, mark the ground, and act on arriving. */
+  const driveTap = (dt: number): void => {
+    const held = padId !== -1 && padKind === 'tap';
+    if (!held && !walk.active) return;
+    if (!readHero()) {
+      stopWalk();
+      state.setStick(0, 0);
+      return;
+    }
+    // The finger stays put on the glass while the world scrolls under it: aim again.
+    if (held) aim();
+    // The road says which Hollow a strike would reach (D-016). With one in reach, a tap near it
+    // stops a strike's step short and swings; with none, the tap is only a walk.
+    const hollows = scene === 'expedition' && Number(screenEl?.dataset.target ?? -1) >= 0 ? 1 : 0;
+    const reach = !held && tapQuick && hollows > 0 ? TAP_STRIKE_REACH : TAP_ARRIVE;
+    const res = walk.step(hx, hy, dt, reach);
+    state.setStick(walk.v[0], walk.v[1]);
+    if (res === 'walking' || held) {
+      ctx.camera.worldToScreen(walk.x, walk.y, 0, world);
+      ctx.surface.logicalToClient(world.x, world.y, logical);
+      const x = Math.round(logical.x - viewL);
+      const y = Math.round(logical.y - viewT);
+      if (x !== mx || y !== my) {
+        mx = x;
+        my = y;
+        mark.style.transform = `translate(${x}px, ${y}px)`;
+      }
+      if (mark.hidden) mark.hidden = false;
+      return;
+    }
+    // Arrived, or up against something.
+    const quick = tapQuick;
+    stopWalk();
+    if (!quick) return;
+    const placing = (screenEl?.dataset.placing ?? '') !== '';
+    const intent = tapIntent(scene, hollows, useLive, placing);
+    if (intent === 'strike') startAuto(STRIKE, 0.4);
+    else if (intent === 'use') startAuto(USE, useHolds ? 6 : 0.12);
+  };
 
   // ---- layout ----
   const layout = (): void => {
     const view = root.getBoundingClientRect();
     const canvas = ctx.surface.canvas.getBoundingClientRect();
+    viewL = view.left;
+    viewT = view.top;
+    viewW = Math.max(1, view.width);
+    viewH = Math.max(1, view.height);
     const at = pausePlace(
       { width: view.width, height: view.height },
       {
@@ -641,28 +1340,63 @@ export function installTouch(ctx: GameCtx): TouchControls {
     );
     pause.style.right = `${at.right}px`;
     pause.style.top = `${at.top}px`;
-    restX = 14 + STICK_RADIUS + 18;
-    restY = view.height - 14 - STICK_RADIUS - 10;
-    if (stickId === -1) placeStick(restX, restY);
+    const ps = spots[PAUSE]!;
+    ps.x = viewW - at.right - 24;
+    ps.y = at.top + 24;
+    clusterLayout({ width: viewW, height: viewH }, leftHanded, spots, big);
+    for (let i = 0; i < PAUSE; i++) {
+      const spot = spots[i]!;
+      const st = buttons[i]!.style;
+      st.left = `${Math.round(spot.x)}px`;
+      st.top = `${Math.round(spot.y)}px`;
+      st.setProperty('--s', `${Math.round(spot.size)}px`);
+    }
+    const rx = EDGE + STICK_RADIUS + 22;
+    restX = leftHanded ? viewW - rx : rx;
+    restY = viewH - EDGE - STICK_RADIUS - 12;
+    hint.style.left = `${Math.round(viewW * (leftHanded ? 0.72 : 0.28))}px`;
+    hint.style.top = `${Math.round(viewH * 0.8)}px`;
+    drawStick();
   };
   const resize = new ResizeObserver(layout);
   resize.observe(root);
   resize.observe(ctx.surface.canvas);
   offs.push(() => resize.disconnect());
-  layout();
+
+  const applySettings = (): void => {
+    const s = ctx.settings.get();
+    leftHanded = s.touchLeft;
+    haptics = s.touchHaptics;
+    const a = String(s.touchOpacity / 100);
+    pad.style.setProperty('--ta', a);
+    layer.style.setProperty('--ta', a);
+    root.dataset.hand = leftHanded ? 'left' : 'right';
+    const next = moveKind();
+    if (next !== kind || pad.dataset.move !== next) {
+      kind = next;
+      pad.dataset.move = next;
+      delete pad.dataset.used;
+      restPad();
+    }
+    layout();
+    dirty = true;
+  };
+  offs.push(ctx.settings.onChange(applySettings));
+  applySettings();
 
   // Portrait in the middle of play: pause, so the story waits behind the page.
-  const portrait = doc.defaultView?.matchMedia?.('(orientation: portrait)');
+  const portrait = win?.matchMedia?.('(orientation: portrait)');
   if (portrait) {
     on(portrait, 'change', () => {
       if (portrait.matches && shown) ctx.panels.pause();
     });
   }
-  on(doc.defaultView ?? doc, 'blur', () => {
+  const dropAll = (): void => {
     state.releaseAll();
-    for (let slot = 0; slot < buttons.length; slot++) delete buttons[slot]!.dataset.down;
-    restStick();
-  });
+    dropButtons();
+    restPad();
+  };
+  on(win ?? doc, 'blur', dropAll);
 
   // ---- what the scene shows ----
   const watch = new MutationObserver(() => {
@@ -670,11 +1404,36 @@ export function installTouch(ctx: GameCtx): TouchControls {
   });
   watch.observe(hud, { childList: true, subtree: true, characterData: true });
   offs.push(() => watch.disconnect());
+  // Settings opens as a panel: the touch rows go on it.
+  const panelWatch = new MutationObserver(() => {
+    panelsDirty = true;
+  });
+  panelWatch.observe(root, { childList: true, subtree: true });
+  offs.push(() => panelWatch.disconnect());
+  const addSettingsRows = (): void => {
+    const page = root.querySelector<HTMLElement>('.hw-settings');
+    if (!page || page.querySelector('[data-touch-settings]')) return;
+    // Only where there is a touch screen: rows that are in the page but not shown would still
+    // be stops for the Tab key, and a keyboard player has no use for them.
+    if (mode !== 'touch' && !('touchable' in root.dataset)) return;
+    const section = touchSettingsSection(ctx);
+    const foot = page.querySelector(':scope > .hw-row:last-child');
+    if (foot) foot.before(section);
+    else page.append(section);
+  };
 
   const setUse = (verb: string, hold: boolean, live: boolean): void => {
-    const top = hold ? line('touch.hold') : '';
-    if (useHold.textContent !== top) useHold.textContent = top;
-    if (useVerb.textContent !== verb) useVerb.textContent = verb;
+    useLive = live;
+    useHolds = hold;
+    const word = verb || useName;
+    if (word !== useVerb) {
+      useVerb = word;
+      useWord.textContent = word;
+      useIcon.path.setAttribute('d', ICONS[verbIcon(verb)]);
+    }
+    const small = hold ? line('touch.hold') : '';
+    if (useHold.textContent !== small) useHold.textContent = small;
+    use.toggleAttribute('data-hold', hold);
     use.toggleAttribute('data-live', live);
   };
 
@@ -691,7 +1450,6 @@ export function installTouch(ctx: GameCtx): TouchControls {
     return text;
   };
 
-  const useName = line('touch.use');
   const asksUse = new RegExp(`\\b${useName}\\b`);
 
   /** Read the scene's HUD: which place this is, what is carried, what the prompt asks for. */
@@ -702,9 +1460,18 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (name !== scene) {
       scene = name;
       layer.dataset.scene = name;
+      heroStr = '';
+      const nextBig = name === 'befriend' ? 'interact' : 'strike';
+      const nextKind = moveKind();
+      if (nextBig !== big || nextKind !== kind) {
+        big = nextBig;
+        applySettings();
+      }
     }
     eatFrom = null;
+    eatN = null;
     stepFrom = null;
+    promptEl = null;
     for (const b of blessings) b.from = null;
     let want = '';
     let word = '';
@@ -713,6 +1480,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (el && PLAY_SCENES.includes(name)) {
       if (name === 'expedition') {
         eatFrom = el.querySelector<HTMLElement>('.hwx-pack .hw-keys');
+        eatN = el.querySelector<HTMLElement>('.hwx-pack .hwx-item span');
         stepFrom = el.querySelector<HTMLElement>('.hwx-slot[data-act="sidestep"]');
         for (const slot of el.querySelectorAll<HTMLElement>('.hwx-slot[data-blessing]')) {
           const b = blessings[Number(slot.dataset.slot)];
@@ -728,15 +1496,17 @@ export function installTouch(ctx: GameCtx): TouchControls {
       }
       if (mode === 'touch') {
         // The walk glyph is the hearth's own: give it a touch reading.
+        const moving = moveWord();
         for (const keys of el.querySelectorAll<HTMLElement>('.hw-keys')) {
+          const mine = keys.querySelector<HTMLElement>('[data-for="touch"][data-act="move"]');
+          if (mine) {
+            if (mine.textContent !== moving) mine.textContent = moving;
+            continue;
+          }
           if (keys.querySelector('[data-for="touch"]')) continue;
           if (keys.querySelector('[data-for="keys"]')?.textContent !== 'W A S D') continue;
           keys.append(
-            h(
-              'kbd',
-              { class: 'hw-key', 'data-for': 'touch', 'data-act': 'move' },
-              line('touch.move'),
-            ),
+            h('kbd', { class: 'hw-key', 'data-for': 'touch', 'data-act': 'move' }, moving),
           );
         }
         for (const chip of el.querySelectorAll<HTMLElement>('.hw-prompt, .hwx-prompt .hw-chip')) {
@@ -744,12 +1514,17 @@ export function installTouch(ctx: GameCtx): TouchControls {
           if (swapWord(chip, press, tap)) chip.dataset.hwTap = '';
           const glyph = chip.querySelector<HTMLElement>('.hw-key[data-for="touch"]');
           const act = glyph?.dataset.act ?? '';
+          const uses = act === 'interact' || act === 'confirm';
+          // The button will read as its verb here ("Gather"), so the prompt names it the same.
+          if (uses && glyph && glyph.textContent !== useName) glyph.textContent = useName;
           const text = chipText(chip);
-          if (act === 'interact' || act === 'confirm' || (!glyph && asksUse.test(text))) {
+          if (uses || (!glyph && asksUse.test(text))) {
             live = true;
             hold = promptHolds(text);
-            word = promptVerb(text)?.toLowerCase() ?? '';
+            word = promptVerb(text) ?? '';
             want = 'interact';
+            promptEl = chip;
+            if (glyph && word && glyph.textContent !== word) glyph.textContent = word;
           } else if (act) want = act;
           break;
         }
@@ -788,10 +1563,29 @@ export function installTouch(ctx: GameCtx): TouchControls {
         sidestep.style.setProperty('--cd', cd || '0');
       }
     }
-    const off = eatFrom?.hasAttribute('data-hide') ?? false;
+    const n = eatN?.textContent ?? '';
+    if (n !== eatText) {
+      eatText = n;
+      eatCount.textContent = n;
+    }
+    const off = (eatFrom?.hasAttribute('data-hide') ?? false) || n === '0';
     if (off !== eatOff) {
       eatOff = off;
       eat.toggleAttribute('data-off', off);
+    }
+  };
+
+  /** The ring on Use: the scene's own hold progress where it shows one, else "held". */
+  const ring = (dt: number): void => {
+    let v = '0';
+    if (useHolds && downNow[USE]) {
+      holdT += dt;
+      v = promptEl?.style.getPropertyValue('--hold') ?? '';
+      if (v === '') v = holdT >= 0.5 ? '1' : holdT >= 0.25 ? '0.5' : '0.15';
+    } else holdT = 0;
+    if (v !== holdShown) {
+      holdShown = v;
+      use.style.setProperty('--hold', v);
     }
   };
 
@@ -799,25 +1593,39 @@ export function installTouch(ctx: GameCtx): TouchControls {
     shown = next;
     pad.hidden = !next;
     layer.hidden = !next;
-    if (!next) {
-      state.releaseAll();
-      for (let slot = 0; slot < buttons.length; slot++) delete buttons[slot]!.dataset.down;
-      restStick();
-    }
+    if (!next) dropAll();
   };
 
   // The engine calls this once a frame, before it reads the actions.
   const source: ActionSource = {
     update() {
+      const now = win?.performance.now() ?? 0;
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+      last = now;
       state.update();
       if (dirty) {
         dirty = false;
         rescan();
       }
+      if (panelsDirty) {
+        panelsDirty = false;
+        addSettingsRows();
+      }
       const next =
         mode === 'touch' && screenEl !== null && PLAY_SCENES.includes(scene) && !ui.stack.hasModal;
       if (next !== shown) show(next);
-      if (shown && (++frame & 3) === 0) mirror();
+      if (!shown) return;
+      if (kind === 'tap') driveTap(dt);
+      if (autoSlot !== -1) {
+        autoT -= dt;
+        if (autoT <= 0 || (autoSlot === USE && !useLive)) endAuto();
+      }
+      ring(dt);
+      sinceMirror += dt;
+      if (sinceMirror >= 0.05) {
+        sinceMirror = 0;
+        mirror();
+      }
     },
     value: (action) => (shown ? state.value(action) : 0),
     fresh: (action) => shown && state.fresh(action),
@@ -826,6 +1634,12 @@ export function installTouch(ctx: GameCtx): TouchControls {
 
   return {
     state,
+    moveTarget() {
+      if (!walk.active) return null;
+      target.x = walk.x;
+      target.y = walk.y;
+      return target;
+    },
     dispose() {
       for (const off of offs) off();
       untap();
@@ -833,6 +1647,8 @@ export function installTouch(ctx: GameCtx): TouchControls {
       layer.remove();
       turn.remove();
       delete root.dataset.input;
+      delete root.dataset.hand;
+      delete root.dataset.touchable;
     },
   };
 }
