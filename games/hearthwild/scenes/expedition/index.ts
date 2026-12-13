@@ -35,7 +35,8 @@ import {
   stepCombat,
   wardenGuard,
 } from '../../rules/combat';
-import { wayToward } from '../../rules/combat/nav';
+import { hasNav, NAV_CELL, walkDistance, wayToward } from '../../rules/combat/nav';
+import { clearLine } from '../../rules/combat/walls';
 import { type BlessingId, KEEPER_OF_BLESSING, type ResourceId } from '../../rules/types';
 import { drawnTall, StageDraw, spriteOf, type View } from './draw';
 import { FX, FxPool } from './fx';
@@ -43,8 +44,18 @@ import { Hud, keyText } from './hud';
 import { blessingPressNote, flameLow, gatherOffered, hintStale, hurtLesson } from './lessons';
 import { bankedSoFar, fall, openRun, resultOf, stageCleared } from './run-seam';
 
-/** The screen root, carrying the pick hook the touch layer may call. */
-type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
+/** The screen root, carrying the hooks the touch layer may call. */
+type HollowPick = HTMLElement & {
+  hwHollowAt?: (x: number, y: number) => number;
+  hwWayTo?: (x: number, y: number, out: { x: number; y: number }) => number;
+};
+/**
+ * The longest way round a tap to walk will take, px: about five seconds of walking. A place
+ * across a drop whose way round is the whole road is not walked to unasked.
+ */
+const TAP_ROUND_MAX = 1600;
+/** As wide a body as the way-finding's own straight-line test allows for. */
+const TAP_BODY = 20;
 
 const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 const STRIKE_SFX = ['strike1', 'strike2', 'strike3'] as const;
@@ -287,6 +298,8 @@ class ExpeditionScene implements GameScene {
     });
     // A tap on a Hollow can be exact: touch asks the scene which one is under a point.
     (this.hud.root as HollowPick).hwHollowAt = this.hollowAt;
+    // A tap to walk goes round walls: touch asks the scene for the way.
+    (this.hud.root as HollowPick).hwWayTo = this.wayTo;
     this.prepare(stage.destination === 'ringworks');
     ctx.post?.set(PICTURE_BOOK_POST);
     ctx.music(stage.ground === 'finale' ? 'finale' : regionMood(stage.destination));
@@ -333,6 +346,26 @@ class ExpeditionScene implements GameScene {
       }
     }
     return best;
+  };
+
+  /**
+   * The traveller's way to a world point, for a tap to walk (published as `hwWayTo`): 0 when
+   * it is in plain sight (walk straight at it), the walk's length in px when there is a way
+   * round a wall (`out` is the next point of it in plain sight), -1 when there is no way or
+   * only one longer than `TAP_ROUND_MAX`. Asked each frame of a tap walk: the distance field
+   * is flooded once per tapped place and kept (`nav.ts`), so nothing is allocated here.
+   */
+  private readonly wayTo = (x: number, y: number, out: { x: number; y: number }): number => {
+    const s = this.s;
+    const t = s.traveller;
+    out.x = x;
+    out.y = y;
+    if (!hasNav(s) || clearLine(s, t.x, t.y, x, y, TAP_BODY)) return 0;
+    const far = walkDistance(s, t.x, t.y, x, y);
+    // In the place's own cell of the grid: the rest is a straight step.
+    if (far < NAV_CELL) return 0;
+    if (far > TAP_ROUND_MAX) return -1;
+    return wayToward(s, t.x, t.y, x, y, out) ? far : -1;
   };
 
   /**

@@ -299,6 +299,11 @@ const TURN_SIN = Math.sin((TAP_TURN * Math.PI) / 180);
  * along an open wall, both sides in a corner), and at the latest after `TAP_STUCK` s of getting
  * no nearer. `near` then says whether it stopped at the tapped
  * place itself (a tap on a bush stops at the bush) or short of it.
+ *
+ * A scene that knows its walls may give `step` the way round (`far` > 0: how long the walk
+ * still is, and the next point of it in plain sight). The walk then heads for that point at
+ * full pace and counts getting nearer along the way, not as the crow flies; it arrives as
+ * before, once the tapped place itself is in plain sight (`far` 0).
  */
 export class TapWalk {
   x = 0;
@@ -320,6 +325,8 @@ export class TapWalk {
   private stuck = 0;
   private tx = 0;
   private ty = 0;
+  /** The last step went by a way round (`far` > 0). */
+  private routed = false;
 
   /** Walk to (x, y), in world px. Calling it again while walking only moves the target. */
   to(x: number, y: number): void {
@@ -353,20 +360,42 @@ export class TapWalk {
     return 'blocked';
   }
 
-  /** `round` false (a finger held down steers by hand) never turns aside. */
+  /**
+   * `round` false (a finger held down steers by hand) never turns aside. `far` > 0: the scene's
+   * way round is `far` px long and (`viaX`, `viaY`) is the next point of it.
+   */
   step(
     hx: number,
     hy: number,
     dt: number,
     arrive = TAP_ARRIVE,
     round = true,
+    far = 0,
+    viaX = 0,
+    viaY = 0,
   ): 'idle' | 'walking' | 'arrived' | 'blocked' {
     if (!this.active) return 'idle';
-    if (tapSteer(hx, hy, this.x, this.y, this.v, arrive)) {
-      this.stop();
-      return 'arrived';
+    const routed = far > 0;
+    if (routed !== this.routed) {
+      // The two ways of measuring "nearer" do not compare: start the count again.
+      this.routed = routed;
+      this.best = Number.POSITIVE_INFINITY;
+      this.stuck = 0;
     }
-    const d = Math.hypot(this.x - hx, this.y - hy);
+    let d = far;
+    if (routed) {
+      const dx = viaX - hx;
+      const dy = viaY - hy;
+      const m = Math.hypot(dx, dy) || 1;
+      this.v[0] = dx / m;
+      this.v[1] = dy / m;
+    } else {
+      if (tapSteer(hx, hy, this.x, this.y, this.v, arrive)) {
+        this.stop();
+        return 'arrived';
+      }
+      d = Math.hypot(this.x - hx, this.y - hy);
+    }
     if (d < this.best - TAP_GAIN) {
       this.best = d;
       this.tries = 0;
@@ -1138,8 +1167,16 @@ interface BlessingButton {
 const NO_WAY_SECONDS = 1.4;
 const WATCH: MutationObserverInit = { childList: true, subtree: true, characterData: true };
 const TAP_SCENES: readonly string[] = ['hearth', 'expedition', 'befriend'];
-/** The road's screen root says which Hollow is under a point (frame px), or -1. */
-type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
+/**
+ * What the road's screen root answers. `hwHollowAt`: which Hollow is under a point (frame px),
+ * or -1. `hwWayTo`: the traveller's way to a world point: 0 when it is in plain sight (walk
+ * straight), the walk's length in px when there is a way round (`out` is then the next point of
+ * it), -1 when there is none.
+ */
+type HollowPick = HTMLElement & {
+  hwHollowAt?: (x: number, y: number) => number;
+  hwWayTo?: (x: number, y: number, out: { x: number; y: number }) => number;
+};
 /** Seconds Use's place stays a control after it fades. */
 const USE_GONE = 0.6;
 const USE = 0;
@@ -1524,6 +1561,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
   const logical = { x: 0, y: 0 };
   const world = { x: 0, y: 0, z: 0 };
   const target = { x: 0, y: 0 };
+  const via = { x: 0, y: 0 };
   let padId = -1;
   /** What the finger on the field is doing: moving one of three ways, or using the thing at hand. */
   let padKind: TouchMove | 'use' = 'float';
@@ -1669,12 +1707,13 @@ export function installTouch(ctx: GameCtx): TouchControls {
       tapQuick = false;
       aim();
     } else {
+      // A finger on a Hollow is a swing at it (the road leans the swing to the finger),
+      // anywhere on the glass: in the walking thumb's half too, where a Hollow beside the
+      // traveller stands while the camera rests at the road's start. The thumb that landed
+      // there still takes the stick, below.
+      if (hollowUnder(x, y) >= 0) startAuto(STRIKE, 0.4);
       // Only the walking thumb's side takes a stick: the rest of the field is quiet.
-      if (!inMoveZone(x, viewW, leftHanded)) {
-        // A tap on a Hollow is a swing at it (the road leans the swing to the finger).
-        if (hollowUnder(x, y) >= 0) startAuto(STRIKE, 0.4);
-        return;
-      }
+      if (!inMoveZone(x, viewW, leftHanded)) return;
       if (kind === 'fixed') {
         if (Math.hypot(x - restX, y - restY) > stick.radius * FIXED_REACH) return;
         stick.begin(x, y, restX, restY);
@@ -1773,7 +1812,10 @@ export function installTouch(ctx: GameCtx): TouchControls {
     // A tap on a Hollow itself is a strike however far off it stands: walk into reach, swing.
     const hollows = kit && (tapHollow >= 0 || Number(screenEl?.dataset.target ?? -1) >= 0) ? 1 : 0;
     const reach = !held && tapQuick && hollows > 0 ? TAP_STRIKE_REACH : TAP_ARRIVE;
-    const res = walk.step(hx, hy, dt, reach, !held);
+    // A tap walks round a wall when the scene knows the way (the road does); a held finger
+    // steers by hand, straight at where it points.
+    const far = held ? 0 : ((screenEl as HollowPick).hwWayTo?.(walk.x, walk.y, via) ?? 0);
+    const res = walk.step(hx, hy, dt, reach, !held, far, via.x, via.y);
     state.setStick(walk.v[0], walk.v[1]);
     if (res === 'walking' || held) {
       ctx.camera.worldToScreen(walk.x, walk.y, 0, world);
