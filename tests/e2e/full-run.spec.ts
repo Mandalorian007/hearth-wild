@@ -22,7 +22,6 @@ import {
   type Chores,
   carryBlessings,
   closeHomecomingPage,
-  fillPackAtStore,
   followChip,
   hearthHud,
   hurryBot,
@@ -154,8 +153,9 @@ async function homeVisit(page: Page, after: string, blessing: string | null): Pr
   await openHearthstone(page);
   chores.carried.push(...(await carryBlessings(page)));
   if (blessing) await beat(page, `hearthstone-after-${after}`);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
   const gear = await askForGear(page);
-  chores.packed ||= await fillPackAtStore(page);
 
   await openHearthstone(page);
   const before = await saved(page);

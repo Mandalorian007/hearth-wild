@@ -114,6 +114,7 @@ import {
   workUnderWay,
 } from './guide';
 import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
+import { homePages, type MenuHost, PAGE_HEARTH, PAGE_KEEPERS, PAGE_PLANS } from './menu';
 import { blessingMoment, buildingMoment, packMoment, tonicMoment } from './moments';
 import { HomePanels, type PanelName } from './panels';
 import { momentWillSay, Space } from './space';
@@ -240,7 +241,6 @@ const CARRY_SECONDS = 3.5;
 const FIGURE_AT: Vec = { x: -108, y: 560 };
 const OFF = PRACTICE_OFFSET;
 /** Standard-layout pad: the right stick pressed in. */
-const PAD_PLANS = 11;
 
 const NODE_SPRITE: Record<string, string> = {
   berries: 'berryBush',
@@ -510,7 +510,37 @@ class HearthScene implements GameScene {
   private sayHandle: { dismiss(): void } | null = null;
   private sayLeft = 0;
   private sayShown = 0;
-  private dropInput: (() => void) | null = null;
+  private releasePages: (() => void) | null = null;
+  /** What the hearth's pages of the book ask of this scene (menus.md, D-059). */
+  private readonly menuHost: MenuHost = {
+    state: () => this.state,
+    changed: () => {
+      this.changed();
+      // The scene takes the saved hearth up again when the book closes: keep it now.
+      this.save();
+    },
+    lit: () => this.lit,
+    still: () => this.step !== null,
+    startPlacing: (kind) => this.startPlacing(kind),
+    rest: () => this.rest(),
+    doing: (keeper, said) => this.doingNow(keeper, said),
+    openKeeper: (keeper) => {
+      this.panels.keeper(keeper);
+      // What was chosen on the keeper's card shows on the page when the card is put away.
+      const watch = (): void => {
+        if (this.panels.open !== null) requestAnimationFrame(watch);
+        else {
+          const book = this.ctx.panels.book;
+          if (!book) return;
+          book.refresh();
+          book.element.querySelector<HTMLElement>(`[data-key="keeper:${keeper}"]`)?.focus();
+        }
+      };
+      requestAnimationFrame(watch);
+    },
+    putAway: () => this.putAway(),
+    read: (page) => this.pageRead(page),
+  };
   private readonly view = {
     placing: null as BuildingId | null,
     atHearthstone: false,
@@ -597,10 +627,11 @@ class HearthScene implements GameScene {
   enter(): void {
     const ctx = this.ctx;
     ensureHearthStyles(document);
-    this.bindPad();
     this.hud = new HearthHud(ctx, {
-      plans: () => this.togglePlans(),
-      ledger: () => this.panels.ledger(),
+      open: (page) => this.ctx.panels.pause(page),
+      putAway: () => {
+        this.putAway();
+      },
       keeper: (id) => this.panels.keeper(id),
       pressed: () => {
         this.strikeBlock = 0.3;
@@ -615,7 +646,7 @@ class HearthScene implements GameScene {
       state: () => this.state,
       changed: () => this.changed(),
       startPlacing: (kind) => this.startPlacing(kind),
-      startMoving: () => this.startMoving(),
+      plans: () => this.ctx.panels.pause(PAGE_PLANS),
       rest: () => this.rest(),
       tutorial: () => this.step !== null,
       opened: (name) => this.panelOpened(name),
@@ -638,6 +669,11 @@ class HearthScene implements GameScene {
         return this.siteNow;
       },
     });
+    this.releasePages = ctx.panels.pages(
+      () => homePages(ctx, this.menuHost),
+      () => this.state,
+      () => this.putAway(),
+    );
     if (this.step === 'carryFlame') {
       this.hero.x = -560;
       this.hero.y = 620;
@@ -675,8 +711,8 @@ class HearthScene implements GameScene {
     this.save();
     this.hush();
     clearMoments(this.ctx);
-    this.dropInput?.();
-    this.dropInput = null;
+    this.releasePages?.();
+    this.releasePages = null;
     this.panels.close();
     clearMoments(this.ctx);
     this.hud.dispose();
@@ -693,15 +729,12 @@ class HearthScene implements GameScene {
     this.covered = true;
     this.gear.cameHome(this.ctx.flow.homecoming()?.keeper ?? null);
     this.hush();
-    this.dropInput?.();
-    this.dropInput = null;
     this.save();
     this.hud.root.hidden = true;
   }
 
   resume(): void {
     this.covered = false;
-    this.bindPad();
     this.hud.root.hidden = false;
     // The shell may have changed the hearth while it was covered.
     const saved = this.ctx.flow.hearthState();
@@ -710,18 +743,6 @@ class HearthScene implements GameScene {
     this.reconciled = false;
     for (const b of this.bodies) b.placed = false;
     this.refreshHud();
-  }
-
-  /**
-   * The whole fighting kit works at home, so the pad's top button eats here as it does on the
-   * road. The plans move to the right stick's click, which the road does not use: no button
-   * means two things. The base map gets its own back when the scene is left.
-   */
-  private bindPad(): void {
-    if (this.dropInput) return;
-    this.dropInput = this.ctx.input.pushContext('hearth', {
-      bindings: { build: [{ key: 'KeyB' }, { padButton: PAD_PLANS }] },
-    });
   }
 
   // ── News ───────────────────────────────────────────────────────────────────────────────
@@ -876,10 +897,6 @@ class HearthScene implements GameScene {
     else this.interact(dt);
     this.markReach();
     if (this.nightHoldT > 0) this.nightHoldT -= dt;
-    if (this.lit && this.modalCool <= 0) {
-      if (ctx.input.pressed('build')) this.togglePlans();
-      else if (ctx.input.pressed('ledger') && !this.placing && !this.picking) this.panels.ledger();
-    }
     if (this.step !== null) this.updateTutorial();
     // Things won are shown when the traveller is free and nothing threatens.
     this.gear.tick(
@@ -1611,7 +1628,7 @@ class HearthScene implements GameScene {
           hold = this.holdT / LIGHT_HOLD;
         } else {
           this.look('hearthstone', s.kind);
-          if (pressed) this.panels.hearthstone();
+          if (pressed) this.ctx.panels.pause(PAGE_HEARTH);
         }
         break;
       }
@@ -1952,19 +1969,17 @@ class HearthScene implements GameScene {
 
   // ── Plans ──────────────────────────────────────────────────────────────────────────────
 
-  private togglePlans(): void {
-    if (this.placing || this.picking) {
-      // Put away, or put back: a building that was lifted has never left its place.
-      this.placing = null;
-      this.picking = false;
-      this.movingUid = -1;
-      this.pickUid = -1;
-      this.ctx.sfx('chip');
-      this.hud.setHint('', null, 'plain');
-      this.refreshHud();
-      return;
-    }
-    this.panels.plans();
+  private putAway(): boolean {
+    if (!this.placing && !this.picking) return false;
+    // Put away, or put back: a building that was lifted has never left its place.
+    this.placing = null;
+    this.picking = false;
+    this.movingUid = -1;
+    this.pickUid = -1;
+    this.ctx.sfx('chip');
+    this.hud.setHint('', null, 'plain');
+    this.refreshHud();
+    return true;
   }
 
   /**
@@ -2010,15 +2025,6 @@ class HearthScene implements GameScene {
       }
     }
     return '';
-  }
-
-  /** From the plans: choose a building to move by walking up to it. */
-  private startMoving(): void {
-    this.placing = null;
-    this.movingUid = -1;
-    this.pickUid = -1;
-    this.picking = true;
-    this.refreshHud();
   }
 
   /** The building in `picking` reach of the traveller (or under a mouse click), or null. */
@@ -2069,12 +2075,12 @@ class HearthScene implements GameScene {
         'gold',
         'lift',
       );
-    } else this.prompt(line('hearthScene.move.stop'), 'build', 'plain', 'put-away');
+    } else this.prompt(line('hearthScene.move.stop'), 'pause', 'plain', 'put-away');
     this.markPlacing();
     if (this.modalCool > 0) return;
     const fighting = input.pressed('sidestep');
     if (input.pressed('cancel') && !input.pressed('pause') && !fighting) {
-      this.togglePlans();
+      this.putAway();
       return;
     }
     const click = this.strikeBlock <= 0 && this.clicked();
@@ -2138,7 +2144,7 @@ class HearthScene implements GameScene {
     const moving = this.movingUid >= 0;
     if (moving && !buildingOf(this.state, this.movingUid)) {
       // What was carried is gone (it cannot be, with both hands on it): nothing is in hand.
-      this.togglePlans();
+      this.putAway();
       return;
     }
     const cx = this.cell.x;
@@ -2189,7 +2195,7 @@ class HearthScene implements GameScene {
       );
       this.prompt(
         line(r.ok ? setDown : putAway),
-        r.ok ? 'confirm' : 'build',
+        r.ok ? 'confirm' : 'pause',
         r.ok && r.lit ? 'gold' : 'plain',
         r.ok ? (r.lit ? 'place' : this.coldArmed ? 'place-cold-sure' : 'place-cold') : 'put-away',
       );
@@ -2202,7 +2208,7 @@ class HearthScene implements GameScene {
         if (why === null) this.keep(1, text);
       }
       hud.setHint(this.keptText[1], null, 'why');
-      this.prompt(line(putAway), 'build', 'plain', 'put-away');
+      this.prompt(line(putAway), 'pause', 'plain', 'put-away');
     } else if (r.lit) {
       hud.setHint(
         moving && this.carryT > 0
@@ -2243,7 +2249,7 @@ class HearthScene implements GameScene {
     // set the plan down nor put it away.
     const fighting = input.pressed('sidestep');
     if (input.pressed('cancel') && !input.pressed('pause') && !fighting) {
-      this.togglePlans();
+      this.putAway();
       return;
     }
     // A click sets it down under the pointer, as Enter does where the ghost stands: the mouse
@@ -2299,15 +2305,19 @@ class HearthScene implements GameScene {
 
   // ── Panels, rest, events ───────────────────────────────────────────────────────────────
 
-  private panelOpened(name: PanelName): void {
-    if (name === 'ledger' && !this.ledgerSeen) {
+  private panelOpened(_name: PanelName): void {
+    this.refreshHud();
+  }
+
+  /** A page of the book was turned to: the guide may have been waiting for it. */
+  private pageRead(page: string): void {
+    if (page === PAGE_KEEPERS && !this.ledgerSeen) {
       this.ledgerSeen = true;
       if (this.state.keepers.length > 0) this.note('tutorial.note.ledger');
     }
-    if (name === 'hearthstone' && this.goal?.step === 'chooseBlessing') {
+    if (page === PAGE_HEARTH && this.goal?.step === 'chooseBlessing') {
       this.note('tutorial.note.blessing');
     }
-    this.refreshHud();
   }
 
   private rest(): void {
@@ -2526,7 +2536,7 @@ class HearthScene implements GameScene {
         return this.gear.staffGoal();
       default:
         this.view.placing = this.placing;
-        this.view.atHearthstone = this.panels.open === 'hearthstone';
+        this.view.atHearthstone = false;
         this.view.ledgerSeen = this.ledgerSeen;
         this.view.roadAhead = nextDestination(this.ctx.save.get().progress) !== null;
         this.view.rows = this.rows;
@@ -2589,7 +2599,7 @@ class HearthScene implements GameScene {
       }
       case 'openPlans':
         text = line('tutorial.objective.openPlans', { keeper: KEEPER_NAMES[goal.keeper] });
-        want = 'plans';
+        want = PAGE_PLANS;
         break;
       case 'gatherFor': {
         text = line('hearthScene.objective.gatherFor', {
@@ -2623,14 +2633,14 @@ class HearthScene implements GameScene {
       }
       case 'openLedger':
         text = line('tutorial.objective.openLedger');
-        want = 'ledger';
+        want = PAGE_KEEPERS;
         break;
       case 'buildWork':
         text = line('hearthScene.objective.buildWork', {
           keeper: KEEPER_NAMES[goal.keeper],
           building: BUILDING_NAMES[goal.building],
         });
-        want = 'plans';
+        want = PAGE_PLANS;
         break;
       case 'makeGear': {
         const b = state.buildings.find((x) => x.kind === goal.at && x.built);
@@ -2874,7 +2884,7 @@ class HearthScene implements GameScene {
     hud.setPack(road.berries, road.tonics, packCapacity(state));
     // Nothing is shown before it works (D-054): the rules say what exists yet.
     const hasPack = shown(state, 'pack');
-    hud.setHas(shown(state, 'plans'), shown(state, 'ledger'), hasPack, shown(state, 'bite'));
+    hud.setHas(hasPack, shown(state, 'bite'));
     this.arrivals(hasPack, shown(state, 'goods:tonics'));
     // What is worn and carried is what is practised with: the road's own numbers.
     refitPractice(this.practice, kitAtHome(state, this.ctx.save.get().progress));

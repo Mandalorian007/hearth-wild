@@ -3,7 +3,7 @@
  * rank, who lives here, the prompt for the nearest thing, and the two buttons. DOM on the HUD
  * layer; every setter is a no-op when nothing changed, so the scene can call them freely.
  */
-import { h, NO_RESTORE_FOCUS_ATTR } from '@thunderclap-engine/engine/ui';
+import { h } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
 import { RESOURCE_LABELS } from '../../content/lines/hearth';
 import type { Action } from '../../game/actions';
@@ -83,8 +83,10 @@ export interface KeeperChip {
 }
 
 export interface HudActions {
-  plans(): void;
-  ledger(): void;
+  /** Open the book at the page the objective asks for. */
+  open(page: string): void;
+  /** Put the plan in hand away (the prompt that says so was pressed). */
+  putAway(): void;
   keeper(id: KeeperId): void;
   /** A HUD control took a pointer press (so the click is not also a strike). */
   pressed(): void;
@@ -112,9 +114,6 @@ export class HearthHud {
   private readonly keepers = h('div', { class: 'hw-hearth-keepers' });
   private readonly prompt = chip('', 'parchment');
   private readonly hint = chip('', 'parchment');
-  private readonly bar = h('div', { class: 'hw-hearth-bar', [NO_RESTORE_FOCUS_ATTR]: '' });
-  private readonly plansBtn: HTMLButtonElement;
-  private readonly ledgerBtn: HTMLButtonElement;
   private readonly pack = chip('', 'parchment');
   private readonly packText = h('span', null, '');
   private readonly packHeal = h('small', { class: 'hw-hearth-heal' });
@@ -204,14 +203,22 @@ export class HearthHud {
     this.arrow.hidden = true;
     root.append(this.arrow);
 
-    this.plansBtn = this.barButton('plans', line('hearthScene.button.plans'), 'build', () =>
-      actions.plans(),
-    );
-    this.ledgerBtn = this.barButton('ledger', line('hearthScene.button.ledger'), 'ledger', () =>
-      actions.ledger(),
-    );
-    this.bar.append(this.plansBtn, this.ledgerBtn);
-    root.append(this.bar);
+    // The chip that asks for a page of the book opens it; the prompt that says "put it away"
+    // puts it away (a finger has no Esc).
+    this.objective.element.addEventListener('pointerdown', () => {
+      if (this.want) actions.pressed();
+    });
+    this.objective.element.addEventListener('click', () => {
+      if (!this.want) return;
+      this.ctx.sfx('confirm');
+      actions.open(this.want);
+    });
+    this.prompt.addEventListener('pointerdown', () => {
+      if (this.root.dataset.prompt === 'put-away') actions.pressed();
+    });
+    this.prompt.addEventListener('click', () => {
+      if (this.root.dataset.prompt === 'put-away') actions.putAway();
+    });
 
     this.fightBar = new ActionBar(ctx);
     this.fightBar.el.hidden = true;
@@ -235,22 +242,6 @@ export class HearthHud {
     this.stockLabel.textContent = line('hearthScene.hud.store');
     this.pack.append(this.eatN);
     root.append(h('div', { class: 'hw-hearth-pack' }, this.pack));
-  }
-
-  private barButton(id: string, label: string, action: Action, run: () => void): HTMLButtonElement {
-    const b = h(
-      'button',
-      { class: 'tc-button', type: 'button', tabindex: '-1', 'data-action': id },
-      padNamed(keyGlyph(this.ctx, action)),
-      h('span', null, label),
-    ) as HTMLButtonElement;
-    b.addEventListener('pointerdown', () => this.actions.pressed());
-    b.addEventListener('click', () => {
-      b.blur();
-      this.ctx.sfx('confirm');
-      run();
-    });
-    return b;
   }
 
   get root(): HTMLElement {
@@ -316,7 +307,6 @@ export class HearthHud {
   /** Show or hide the home controls (hidden until the hearthstone is lit). */
   setHome(lit: boolean): void {
     this.lit = lit;
-    this.bar.hidden = !lit;
     this.rankBox.hidden = !lit;
     this.stock.hidden = !lit;
     this.pack.hidden = !lit || !this.hasPack;
@@ -326,18 +316,14 @@ export class HearthHud {
    * Nothing is shown before it works (D-054): the scene asks the rules (`shown`) and says here
    * which controls exist yet. A thing that does not is not drawn at all.
    */
-  setHas(plans: boolean, ledger: boolean, pack: boolean, bite: boolean): void {
-    const key = `${plans ? 1 : 0}${ledger ? 1 : 0}${pack ? 1 : 0}${bite ? 1 : 0}`;
+  setHas(pack: boolean, bite: boolean): void {
+    const key = `${pack ? 1 : 0}${bite ? 1 : 0}`;
     if (key === this.hasKey) return;
     this.hasKey = key;
-    this.plansBtn.hidden = !plans;
-    this.ledgerBtn.hidden = !ledger;
     this.hasPack = pack;
     this.pack.hidden = !this.lit || !pack;
     this.eatKey.hidden = !bite;
     const d = this.root.dataset;
-    d.hasPlans = plans ? '1' : '0';
-    d.hasLedger = ledger ? '1' : '0';
     d.hasPack = pack ? '1' : '0';
     d.hasBite = bite ? '1' : '0';
   }
@@ -552,12 +538,12 @@ export class HearthHud {
     this.pack.setAttribute('aria-label', line('hearthScene.hud.packAria', { count, max }));
   }
 
-  /** Glow the button the objective is asking for ('plans', 'ledger' or ''). */
-  setWant(which: string): void {
-    if (which === this.want) return;
-    this.want = which;
-    this.plansBtn.toggleAttribute('data-want', which === 'plans');
-    this.ledgerBtn.toggleAttribute('data-want', which === 'ledger');
+  /** The page of the book the objective asks for ('' for none): the chip opens it. */
+  setWant(page: string): void {
+    if (page === this.want) return;
+    this.want = page;
+    if (page) this.objective.element.dataset.want = page;
+    else delete this.objective.element.dataset.want;
   }
 
   dispose(): void {

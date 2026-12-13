@@ -149,17 +149,12 @@ const CSS = /* css */ `
 /* By touch the pack chip sits on the stick's side at mid-height: the arrow stands beside it. */
 .tc-overlay[data-input="touch"]:not([data-hand="left"]) .hw-hearth-arrow[data-edge="left"] { margin-left: 250px; }
 .tc-overlay[data-input="touch"][data-hand="left"] .hw-hearth-arrow[data-edge="right"] { margin-left: -250px; }
-.tc-overlay .hw-hearth-bar {
-  position: absolute; left: 28px; bottom: 26px; display: flex; gap: 14px; align-items: center;
-}
-.tc-overlay .hw-hearth-bar .tc-button {
-  min-height: 60px; padding: 4px 22px; font-size: 26px; display: inline-flex; align-items: center; gap: 12px;
-}
-.tc-overlay .hw-hearth-bar .hw-key { min-width: 38px; height: 38px; font-size: 20px; box-shadow: 0 3px 0 var(--hw-ink); }
-.tc-overlay .hw-hearth-bar .tc-button[data-want] {
-  background: linear-gradient(168deg, var(--hw-glow) 0%, var(--hw-lantern) 70%);
+.tc-overlay .hw-objective[data-want] {
+  pointer-events: auto; cursor: pointer;
   animation: hw-hearth-want 1600ms ease-in-out infinite;
 }
+.tc-overlay[data-prompt="put-away"] .hw-hearth-prompt .hw-prompt,
+.hw-hearth[data-prompt="put-away"] .hw-hearth-prompt .hw-prompt { pointer-events: auto; cursor: pointer; }
 @keyframes hw-hearth-want {
   0%, 100% { box-shadow: 4px 5px 0 var(--hw-ink-soft), 0 0 0 rgba(255, 217, 131, 0); }
   50% { box-shadow: 4px 5px 0 var(--hw-ink-soft), 0 0 34px rgba(255, 217, 131, 0.95); }

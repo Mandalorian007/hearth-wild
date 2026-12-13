@@ -13,7 +13,7 @@ import { line } from '../content/lines';
 import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
 import type { HearthState } from '../rules/hearth';
-import { anyReady, homePages, readyStrip, roadPages, sceneHost } from '../scenes/hearth/menu';
+import { anyReady, readyStrip, roadPages } from '../scenes/hearth/menu';
 import { button, glyphPair, openPanel } from './kit';
 import {
   inkIcon,
@@ -46,7 +46,7 @@ export interface Panels {
    * The place's own pages (the hearth's Gear, Hearth, Keepers, Plans), for as long as the scene
    * lives. Returns the release. The newest provider is the one read.
    */
-  pages(provider: MenuPages, hearth?: () => HearthState): () => void;
+  pages(provider: MenuPages, hearth?: () => HearthState, putAway?: () => boolean): () => void;
   /** The open book, or null. A page that changed something calls `refresh()` and `retab()`. */
   readonly book: MenuHandle | null;
   /**
@@ -133,14 +133,9 @@ export function createPanels(ctx: GameCtx): Panels {
   });
 
   /** The places' own pages, newest last (see `Panels.pages`). */
-  const providers: { pages: MenuPages; hearth?: () => HearthState }[] = [];
+  const providers: { pages: MenuPages; hearth?: () => HearthState; putAway?: () => boolean }[] = [];
   /** The hearth as it stands this moment, at the hearth; null anywhere else. */
-  const hearthNow = (under: unknown): (() => HearthState) | null => {
-    const provider = providers.at(-1);
-    if (provider) return provider.hearth ?? null;
-    const host = sceneHost(ctx, under);
-    return host ? () => host.state() : null;
-  };
+  const hearthNow = (): (() => HearthState) | null => providers.at(-1)?.hearth ?? null;
   /** The open book, in play or on the title. */
   let book: MenuHandle | null = null;
   /** The page last looked at in this sitting, at home. */
@@ -167,7 +162,7 @@ export function createPanels(ctx: GameCtx): Panels {
     if (pauseScene || ctx.flow.state === 'map') return;
     // A plan in hand is put away first: Esc, Start and the Menu button are the way out of
     // placing, and the book opens with the next press.
-    if (providers.length === 0 && sceneHost(ctx, ctx.stack.top)?.putAway?.()) {
+    if (providers.at(-1)?.putAway?.()) {
       for (const fn of pauseListeners) fn();
       return;
     }
@@ -187,9 +182,6 @@ export function createPanels(ctx: GameCtx): Panels {
     };
     const state = ctx.flow.state;
     const away = state === 'expedition' || state === 'befriend';
-    // The hearth's own pages: the scene's, or (until it hands them over) built here from the
-    // hearth scene the book opens over.
-    const under = ctx.stack.top;
     let asking: PanelHandle | null = null;
     /** "Walk home?": asked here, once, over the book. Any answer but yes goes back to play. */
     const askWalkHome = () => {
@@ -248,17 +240,10 @@ export function createPanels(ctx: GameCtx): Panels {
       },
       enter() {
         const provider = providers.at(-1);
-        const host = away || provider ? null : sceneHost(ctx, under);
-        const hearth = away ? null : hearthNow(under);
+        const hearth = away ? null : hearthNow();
         menu = openMenu(ctx, {
           place: away ? 'road' : 'home',
-          pages: away
-            ? roadPages(ctx)
-            : provider
-              ? provider.pages()
-              : host
-                ? homePages(ctx, host)
-                : undefined,
+          pages: away ? roadPages(ctx) : provider?.pages(),
           // On the road the book opens where it is safe; at home, where it was last read.
           page: page ?? (away ? undefined : (lastPage ?? undefined)),
           walkHome: away ? askWalkHome : undefined,
@@ -326,7 +311,7 @@ export function createPanels(ctx: GameCtx): Panels {
     dotIn -= 1;
     if (dotIn > 0) return;
     dotIn = 30;
-    const hearth = state === 'hearth' && pauseScene === null ? hearthNow(ctx.stack.top) : null;
+    const hearth = state === 'hearth' && pauseScene === null ? hearthNow() : null;
     const want = hearth ? anyReady(hearth()) : false;
     if (want === dotShown) return;
     dotShown = want;
@@ -355,8 +340,8 @@ export function createPanels(ctx: GameCtx): Panels {
     get book() {
       return book?.open ? book : null;
     },
-    pages(pages, hearth) {
-      const provider = { pages, hearth };
+    pages(pages, hearth, putAway) {
+      const provider = { pages, hearth, putAway };
       providers.push(provider);
       return () => {
         const i = providers.indexOf(provider);

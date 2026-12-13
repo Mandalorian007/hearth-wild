@@ -74,7 +74,7 @@ export const GEAR_LINES = {
   'moment.building.level': 'Level {n}',
   'moment.keeper.home': 'Lives at your hearth now',
   'moment.keeper.lends': 'Lends {blessing}',
-  'moment.keeper.plan': 'It brought a plan. Open Plans to set it down.',
+  'moment.keeper.plan': 'It brought a plan. Two new pages in your book: Keepers and Plans.',
   'moment.keeper.gear': 'It can make your {gear}.',
   'moment.tonic.title': 'Tonics',
   'moment.tonic.what':

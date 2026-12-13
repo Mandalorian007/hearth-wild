@@ -21,7 +21,6 @@ import {
   type UpgradePage,
   upgradesOf,
 } from '../../../rules/hearth/upgrades';
-import type { KeeperId } from '../../../rules/types';
 import type { FrameHandle } from '../../../ui/frame';
 import { inkIcon, type MenuPage } from '../../../ui/menu';
 import { upgradeName } from '../../../ui/upgrade-row';
@@ -175,75 +174,4 @@ export function roadPages(ctx: GameCtx): MenuPage[] {
       draw: () => roadGearPage(ctx, ctx.flow.hearth()),
     },
   ];
-}
-
-/**
- * Transitional (until the hearth scene hands its own host to `ctx.panels.pages`): the host of
- * the hearth scene under the book, read from the scene as it is built today. Null for any
- * other scene, or a hearth scene this does not know.
- */
-export function sceneHost(ctx: GameCtx, scene: unknown): MenuHost | null {
-  const s = scene as {
-    name?: string;
-    lit?: boolean;
-    placing?: unknown;
-    picking?: boolean;
-    togglePlans?: () => void;
-    panels?: {
-      open?: string | null;
-      keeper?: (id: KeeperId) => void;
-      host?: {
-        state(): HearthState;
-        changed(): void;
-        startPlacing(kind: Parameters<MenuHost['startPlacing']>[0]): void;
-        rest(): void;
-        tutorial(): boolean;
-        opened(name: string): void;
-        doing(keeper: KeeperId, said: string): string;
-      };
-    };
-  } | null;
-  if (s?.name !== 'hearth') return null;
-  const panels = s.panels;
-  const host = panels?.host;
-  if (!panels || !host) return null;
-  /** The panels the pages took over from, by page: the scene's guide still waits for these. */
-  const was: Record<string, string> = { hearth: 'hearthstone', keepers: 'ledger', plans: 'plans' };
-  return {
-    state: () => host.state(),
-    changed: () => {
-      host.changed();
-      // The scene takes the saved hearth up again when the book closes: keep it now.
-      if (!host.tutorial()) ctx.flow.saveHearth(structuredClone(host.state()));
-    },
-    lit: () => s.lit !== false,
-    still: () => host.tutorial(),
-    startPlacing: (kind) => host.startPlacing(kind),
-    rest: () => host.rest(),
-    doing: (keeper, said) => host.doing(keeper, said),
-    openKeeper: (keeper) => {
-      panels.keeper?.(keeper);
-      // What was chosen on the keeper's sheet shows on the page when the sheet is put away.
-      const watch = (): void => {
-        if (panels.open === 'keeper') requestAnimationFrame(watch);
-        else {
-          const book = ctx.panels.book;
-          if (!book) return;
-          book.refresh();
-          // Back on the row that was opened.
-          book.element.querySelector<HTMLElement>(`[data-key="keeper:${keeper}"]`)?.focus();
-        }
-      };
-      requestAnimationFrame(watch);
-    },
-    putAway: () => {
-      if ((!s.placing && !s.picking) || !s.togglePlans) return false;
-      s.togglePlans.call(s);
-      return true;
-    },
-    read: (page) => {
-      const name = was[page];
-      if (name) host.opened(name);
-    },
-  };
 }

@@ -21,8 +21,6 @@ export const ACTIONS = [
   'blessing4',
   'interact',
   'eat',
-  'ledger',
-  'build',
   'pause',
   'menuUp',
   'menuDown',
@@ -71,8 +69,6 @@ export const BINDINGS: Record<Action, Binding[]> = {
   eat: [{ key: 'KeyQ' }, { padButton: 3 }],
   // The keepers' ledger and the plans are pages of the book now (D-059): nothing is bound to
   // them, and Tab, B, Select and R3 are free. The names go once the hearth stops reading them.
-  ledger: [],
-  build: [],
   pause: [{ key: 'Escape' }, { padButton: 9 }],
   menuUp: [
     { key: 'ArrowUp' },

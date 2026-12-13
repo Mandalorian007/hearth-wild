@@ -66,8 +66,7 @@ export const TUTORIAL = {
   'tutorial.note.befriended': '{keeper} follows you home.',
 
   // ------------------------------------------------------------------ home with Twigjack
-  'tutorial.objective.openPlans': '{keeper} needs a nest. Open your plans',
-  'tutorial.prompt.openPlans': 'Press {key} to open your plans',
+  'tutorial.objective.openPlans': '{keeper} needs a nest. Open your book to the plans page',
   'tutorial.objective.placePlan': 'Set the {building} down where it fits',
   'tutorial.prompt.placePlan': 'Press {key} to set the plan down',
   'tutorial.objective.raisePlan': 'Help raise the {building}',
@@ -85,7 +84,7 @@ export const TUTORIAL = {
 
   'tutorial.objective.readHomecoming': 'Read what happened while you were away',
   'tutorial.note.homecoming': 'The hearth does not wait for you. Each line here has a cause.',
-  'tutorial.objective.openLedger': 'Open the hearth ledger',
+  'tutorial.objective.openLedger': 'Open your book to the keepers page',
   'tutorial.prompt.ledger': 'Press {key} to open the ledger',
   'tutorial.note.ledger': 'One row for each keeper. What it is doing, and what it needs.',
   'tutorial.note.care': 'A keeper that is fed, rested and busy lends a stronger blessing.',
@@ -133,16 +132,7 @@ export type TutorialLineId = keyof typeof TUTORIAL;
 
 /** The actions a prompt can name. The shell maps each to its glyph for the device in use. */
 export type TutorialAction =
-  | 'move'
-  | 'interact'
-  | 'strike'
-  | 'sidestep'
-  | 'eat'
-  | 'blessing'
-  | 'ledger'
-  | 'build'
-  | 'confirm'
-  | 'pause';
+  'move' | 'interact' | 'strike' | 'sidestep' | 'eat' | 'blessing' | 'ledger' | 'confirm' | 'pause';
 
 /**
  * For every line with a `{key}`: the action whose glyph goes there. `blessing` means the key
@@ -158,7 +148,6 @@ export const TUTORIAL_KEYS = {
   'tutorial.prompt.eat': 'eat',
   'tutorial.prompt.offerBerry': 'interact',
   'tutorial.prompt.holdAgain': 'interact',
-  'tutorial.prompt.openPlans': 'build',
   'tutorial.prompt.placePlan': 'confirm',
   'tutorial.prompt.blessing': 'blessing',
   'tutorial.prompt.ledger': 'ledger',

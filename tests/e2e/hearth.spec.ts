@@ -349,9 +349,28 @@ async function helpRaise(page: Page): Promise<void> {
   await expect(hud(page)).toHaveAttribute('data-raising', /\d+/);
 }
 
+/** Open the book (Esc) at one of its pages. */
+async function openBook(page: Page, tab: string): Promise<Locator> {
+  const book = panel(page, 'hw-menu-panel');
+  await expect(async () => {
+    if ((await book.count()) === 0) await tap(page, 'Escape');
+    await expect(book).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await book.locator(`[role="tab"][data-tab="${tab}"]`).click();
+  await expect(book.locator(`[data-page="${tab}"]`)).toBeVisible();
+  return book;
+}
+
+/** Take a plan from the book's Plans page: the book shuts and the plan is in both hands. */
+async function takePlan(page: Page, kind: string): Promise<void> {
+  const book = await openBook(page, 'plans');
+  await book.locator(`.hw-up[data-up="plan:${kind}"] .hw-up-start`).click();
+  await expect(book).toHaveCount(0);
+  await expect(hud(page)).toHaveAttribute('data-placing', kind);
+}
+
 async function raiseNest(page: Page): Promise<void> {
-  await tap(page, 'b');
-  await action(page, 'plan-nest').click();
+  await takePlan(page, 'nest');
   // In the warm light, not merely somewhere it fits: a cold spot fits too, and asks first.
   await setDown(page);
   await helpRaise(page);
@@ -429,20 +448,10 @@ test.describe('the hearth', () => {
     // The chip asks for a nest; the plans open with B.
     await expect(hud(page)).toHaveAttribute('data-step', 'openPlans');
     await expect(hud(page).locator('.hw-objective')).toContainText('Twigjack needs a nest');
-    // On a pad the plans are on the top button, and the chip shows it.
-    expect(
-      await page.evaluate(() =>
-        (
-          window as unknown as { __hw: { input: { glyphFor(a: string, d: string): string } } }
-        ).__hw.input.glyphFor('build', 'gamepad'),
-      ),
-    ).not.toBe('');
-    await tap(page, 'b');
-    await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+    // The plans are a page of the book.
+    await openBook(page, 'plans');
     await shot(page, 'hearth-plans');
-    await action(page, 'plan-nest').click();
-    await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
-    await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+    await takePlan(page, 'nest');
 
     // Too close to the hearthstone it will not fit, and says why; further out it does.
     await standWhereItFits(page);
@@ -463,42 +472,21 @@ test.describe('the hearth', () => {
     await shot(page, 'hearth-day');
 
     // The keepers are a page of the book: Twigjack's row is there.
-    await expect(async () => {
-      await tap(page, 'Escape');
-      await expect(panel(page, 'hw-menu-panel')).toBeVisible({ timeout: 1500 });
-    }).toPass({ timeout: 10_000 });
-    const book = panel(page, 'hw-menu-panel');
-    await book.locator('[role="tab"][data-tab="keepers"]').click();
+    const book = await openBook(page, 'keepers');
     await expect(book.locator('[data-key="keeper:twigjack"]')).toBeVisible();
     await shot(page, 'hearth-ledger');
     await action(page, 'close').click();
     await expect(book).toHaveCount(0);
 
-    // The hearthstone: what to carry, and rest.
-    await walk(page, [0, 100], promptIs(page, 'hearthstone'));
-    await tap(page, 'e');
-    await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
-    await shot(page, 'hearth-loadout');
-    // The gear page fits the panel: nothing to scroll for.
-    await action(page, 'open-gear').click();
-    await expect(panel(page, 'hw-gear-panel')).toBeVisible();
-    expect(
-      await page.evaluate(() => {
-        const live = document.querySelector('.hw-gear-panel .hw-live');
-        return live ? live.scrollHeight - live.clientHeight : -1;
-      }),
-    ).toBe(0);
-    await shot(page, 'hearth-gear');
-    await action(page, 'close').click();
-    await expect(panel(page, 'hw-gear-panel')).toHaveCount(0);
-    // Back at the hearthstone (a press in the breath after a panel closes is not taken).
+    // The hearthstone: Look opens the book at the Hearth page. What to carry, and rest.
     await expect(async () => {
       await walk(page, [0, 100], promptIs(page, 'hearthstone'), 3);
       await tap(page, 'e');
-      await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible({ timeout: 1000 });
+      await expect(book.locator('[data-page="hearth"]')).toBeVisible({ timeout: 1500 });
     }).toPass({ timeout: 20_000 });
+    await shot(page, 'hearth-loadout');
     const day = (await peek(page)).day;
-    await action(page, 'rest').click();
+    await book.locator('[data-action="rest"]').click();
     await expect(panel(page, 'hw-morning-panel')).toBeVisible();
     await shot(page, 'hearth-morning');
     await action(page, 'done').click();
@@ -668,11 +656,7 @@ test.describe('the hearth', () => {
     await stockUp(page, 0, { wood: 12, stone: 6 });
     await settle(page, 'buildWork');
     await expect(hud(page).locator('.hw-objective')).toContainText('sawmill');
-    await expect(async () => {
-      await tap(page, 'b');
-      await expect(action(page, 'plan-sawmill')).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
-    await action(page, 'plan-sawmill').click();
+    await takePlan(page, 'sawmill');
     // Out past the warm light it fits, and it is cold: the warning comes before any cost, and
     // one press only asks again.
     const stockNow = (): Promise<Record<string, number>> =>
@@ -812,24 +796,18 @@ test.describe('the hearth', () => {
     expect(await greeted()).toBe(2);
   });
 
-  test('Escape closes one panel at a time: gear, then the hearthstone, then it pauses', async ({
+  test('the hearthstone opens the book at Hearth; Escape shuts it, and opens it again', async ({
     page,
   }) => {
     await laterDay(page);
     await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('hearthstone');
     await tap(page, 'e');
-    await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
-    await action(page, 'open-gear').click();
-    await expect(panel(page, 'hw-gear-panel')).toBeVisible();
-    await expect(panel(page, 'hw-hearthstone-panel')).toHaveCount(0);
+    const book = panel(page, 'hw-menu-panel');
+    await expect(book.locator('[data-page="hearth"]')).toBeVisible();
+    await book.locator('[role="tab"][data-tab="gear"]').click();
+    await expect(book.locator('[data-page="gear"]')).toBeVisible();
 
-    // One press: the gear closes and the hearthstone it was opened from is back.
-    await tap(page, 'Escape');
-    await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
-    await expect(panel(page, 'hw-gear-panel')).toHaveCount(0);
-    await expect(action(page, 'open-gear')).toBeFocused();
-
-    // A second closes the hearthstone; only a third pauses.
+    // One press shuts the book, whatever page it is on; the next opens it.
     await tap(page, 'Escape');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await tap(page, 'Escape');
@@ -963,9 +941,7 @@ test.describe('the hearth', () => {
     await expect.poll(store).toBe(1);
 
     // With a plan in both hands the fighting keys say so and do nothing: no swing, no placing.
-    await tap(page, 'b');
-    await action(page, 'plan-nest').click();
-    await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+    await takePlan(page, 'nest');
     const strikes = await fact('strikes');
     const dodges = await fact('sidesteps');
     // (The panel that handed the plan over swallows keys for a moment as it shuts.)
@@ -1023,9 +999,7 @@ test.describe('the hearth', () => {
         );
         await page.mouse.up();
       };
-      await tap(page, 'b');
-      await action(page, 'plan-nest').click();
-      await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+      await takePlan(page, 'nest');
       // Over the store: it does not fit, and the hint names the thing in the way.
       const [sx, sy] = await storeAt(page);
       const stone = await glass(sx, sy);
@@ -1070,8 +1044,7 @@ test.describe('the hearth', () => {
     test.setTimeout(90_000);
     await laterDay(page);
     // An errand for the day (a nest to raise), then night with a Hollow at the edge of the light.
-    await tap(page, 'b');
-    await action(page, 'plan-nest').click();
+    await takePlan(page, 'nest');
     await setDown(page);
     // Every word the chip ever shows, in order, from here on.
     await page.evaluate(() => {
@@ -1094,10 +1067,9 @@ test.describe('the hearth', () => {
     // What used to shake it: a plan taken up and put away, and walking about, with the Hollow
     // still standing.
     for (let i = 0; i < 4; i++) {
-      await tap(page, 'b');
-      await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+      await openBook(page, 'plans');
       await tap(page, 'Escape');
-      await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+      await expect(panel(page, 'hw-menu-panel')).toHaveCount(0);
       await holdKey(page, i % 2 ? 'a' : 'd', 400);
     }
     await expect(hud(page)).toHaveAttribute('data-step', 'nightHollow');

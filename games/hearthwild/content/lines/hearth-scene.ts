@@ -74,7 +74,8 @@ export const HEARTH_SCENE = {
   // ── Objectives the tutorial copy does not cover ────────────────────────────────────
   'hearthScene.objective.gatherFor': 'Gather {goods} for the {building}',
   'hearthScene.objective.pickForRoad': 'Pick berries for the road. They heal you out there',
-  'hearthScene.objective.buildWork': '{keeper} could work a {building}. Open your plans',
+  'hearthScene.objective.buildWork':
+    '{keeper} could work a {building}. Open your book to the plans page',
   'hearthScene.objective.makeGear': 'Have your {gear} made at the {building}',
   'hearthScene.objective.helpRaise': 'Lend a hand: the {building} goes up faster',
   'hearthScene.objective.gatherForGear': 'Gather {goods} for your {gear}',
@@ -163,8 +164,6 @@ export const HEARTH_SCENE = {
   'hearthScene.toast.asked': '{keeper} will make it at the {building}.',
 
   // ── Buttons and labels ─────────────────────────────────────────────────────────────
-  'hearthScene.button.ledger': 'Ledger',
-  'hearthScene.button.plans': 'Plans',
   'hearthScene.hud.level': 'Hearth level {rank}',
   'hearthScene.hud.warmth': 'Warmth {have} of {need} for level {next}',
   'hearthScene.hud.warmthWhy':
@@ -239,17 +238,17 @@ export type HearthSceneLineId = keyof typeof HEARTH_SCENE;
 export const HEARTH_SCENE_KEYS = {
   'hearthScene.prompt.gather': 'interact',
   'hearthScene.prompt.look': 'interact',
-  'hearthScene.prompt.putAway': 'build',
+  'hearthScene.prompt.putAway': 'pause',
   'hearthScene.prompt.practice': 'strike',
   'hearthScene.prompt.signTurnBack': 'interact',
   'hearthScene.place.coldConfirm': 'confirm',
   'hearthScene.place.coldAsk': 'confirm',
   'hearthScene.move.lift': 'confirm',
-  'hearthScene.move.stop': 'build',
-  'hearthScene.move.back': 'build',
+  'hearthScene.move.stop': 'pause',
+  'hearthScene.move.back': 'pause',
   'hearthScene.move.set': 'confirm',
 } as const satisfies Partial<
-  Record<HearthSceneLineId, 'interact' | 'build' | 'confirm' | 'strike'>
+  Record<HearthSceneLineId, 'interact' | 'pause' | 'confirm' | 'strike'>
 >;
 
 /** Registry pickup (content/lines/index.ts globs for `LINES`). */
