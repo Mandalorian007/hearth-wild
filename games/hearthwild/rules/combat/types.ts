@@ -24,7 +24,7 @@ export interface CombatInput {
   /** Blessing slot pressed this step (0–3), or -1. */
   blessing: number;
   eat: boolean;
-  /** Held: gather at a node (at once: a press picks, holding keeps picking); give the ring back. */
+  /** Held: gather at a node (a ring fills; full, it picks, and holding on keeps picking); give the ring back. */
   interact: boolean;
 }
 

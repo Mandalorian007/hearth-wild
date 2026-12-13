@@ -54,7 +54,7 @@ export const LINES = {
     'Your flame is low and the pack is empty. Berries grow at your hearth. Pause ({key}) to walk home.',
 
   // Things to take.
-  'expedition.prompt.gather': 'Press {key} to gather {what}',
+  'expedition.prompt.gather': 'Hold {key} to gather {what}',
   'expedition.ring.taken': 'You take the cracked ring. It goes home with you.',
 
   // The fall.

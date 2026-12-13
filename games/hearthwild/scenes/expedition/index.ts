@@ -8,7 +8,8 @@
  */
 import type { Camera } from '@thunderclap-engine/engine/render';
 import { AMBIENT, PALETTE, PICTURE_BOOK_POST } from '../../art';
-import { BLESSING_META, TRAVELLER } from '../../content/blessings';
+import { BLESSING_META } from '../../content/blessings';
+import { GATHER } from '../../content/gather';
 import { line } from '../../content/lines';
 import { RESOURCE_NAMES } from '../../content/lines/hearth';
 import { wardenLines } from '../../content/lines/story';
@@ -957,6 +958,8 @@ class ExpeditionScene implements GameScene {
     const hud = this.hud;
     const boss = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
     hud.sync(s, boss, dt);
+    // The ring on the ground is on the prompt too: the bar under the words fills with the hold.
+    hud.hold(t.holdProgress);
     hud.fact('status', s.status);
     hud.fact('scene', this.phase);
 
@@ -1116,7 +1119,7 @@ class ExpeditionScene implements GameScene {
       );
       return;
     }
-    const reach = TRAVELLER.stageGather.reach;
+    const reach = GATHER.reach;
     for (const n of s.nodes) {
       if (n.taken || Math.hypot(n.x - t.x, n.y - t.y) > reach) continue;
       hud.prompt('gather', null, this.pGather[n.resource] ?? '', 'lantern');

@@ -96,7 +96,11 @@ const CSS = `
 }
 
 .tc-overlay .hwx-prompt { min-height: 66px; display: flex; align-items: center; justify-content: center; max-width: 1300px; }
-.tc-overlay .hwx-prompt .hw-chip { font-size: 26px; white-space: normal; max-width: 1300px; }
+.tc-overlay .hwx-prompt .hw-chip { font-size: 26px; white-space: normal; max-width: 1300px; position: relative; overflow: hidden; }
+.tc-overlay .hwx-prompt .hw-chip::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 8px;
+  width: calc(100% * var(--hold, 0)); background: #d98a2b;
+}
 .tc-overlay .hwx-caption {
   max-width: 1200px; padding: 14px 30px; text-align: center;
   background: rgba(31, 26, 40, 0.86); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);

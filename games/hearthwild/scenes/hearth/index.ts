@@ -29,6 +29,12 @@ import { regionInline } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
 import {
+  dropGatherHold,
+  type GatherHold,
+  newGatherHold,
+  stepGatherHold,
+} from '../../rules/gather-hold';
+import {
   addKeeper,
   addLight,
   buildingOf,
@@ -60,6 +66,7 @@ import {
 import { nextDestination } from '../../rules/progress';
 import type { BuildingId, KeeperId, ResourceId } from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
+import { GATHER_RING, holdRing } from '../hold-ring';
 import {
   berriesWanted,
   type Goal,
@@ -101,7 +108,6 @@ const ZOOM = 0.8;
 /** The treeline's horizon, above the meadow's top edge. */
 const HORIZON = MEADOW.y0 - 150;
 const GOLD = '#ffd983';
-const GOLD_DEEP = '#f2a93b';
 const INK = '#3a2e3f';
 const PATH = '#e8cf9c';
 const LIGHT_HOLD = 1.2;
@@ -248,8 +254,10 @@ class HearthScene implements GameScene {
   private comboT = 0;
   private strikeBuffer = 0;
   private strikeBlock = 0;
-  private gatherT = 0;
-  private gatherNode = -1;
+  /** The gather gesture: the glade's own (rules/gather-hold), stepped here for the meadow. */
+  private readonly gather: GatherHold = newGatherHold();
+  /** The pack has just filled: the hold rests until the key is let go. */
+  private gatherRest = false;
   /** What this run of picks has put in the pack and in the store, said once when it ends. */
   private pickPacked = 0;
   private pickStored = 0;
@@ -560,6 +568,8 @@ class HearthScene implements GameScene {
       this.walking = false;
       this.holdT = 0;
       this.ringU = 0;
+      dropGatherHold(this.gather);
+      if (this.pickRes) this.endPicking();
       this.modalCool = MODAL_COOL;
       this.holdArmed = false;
       this.hud.setPrompt('', null, 'plain');
@@ -642,12 +652,6 @@ class HearthScene implements GameScene {
       mx /= len;
       my /= len;
     }
-    if (this.gatherT > 0) {
-      this.walking = false;
-      this.gatherT -= dt;
-      if (this.gatherT <= 0) this.finishGather();
-      return;
-    }
     this.walking = len > 0.15;
     if (!this.walking) return;
     const l = Math.hypot(mx, my);
@@ -676,7 +680,7 @@ class HearthScene implements GameScene {
   }
 
   private canStrike(): boolean {
-    return this.lit && !this.placing && this.gatherT <= 0 && this.holdT <= 0;
+    return this.lit && !this.placing && this.holdT <= 0;
   }
 
   private updateSwing(dt: number): void {
@@ -904,7 +908,9 @@ class HearthScene implements GameScene {
     const s = this.near;
     const hud = this.hud;
     hud.setHint('', null, 'plain');
-    const ready = this.modalCool <= 0 && this.gatherT <= 0;
+    const ready = this.modalCool <= 0;
+    // What Use would pick from here: a wild node in reach with something on it, or -1.
+    let pick = -1;
     const pressed = ready && input.pressed('interact');
     const held = ready && this.holdArmed && input.held('interact');
     let hold = 0;
@@ -921,6 +927,7 @@ class HearthScene implements GameScene {
       }
       this.holdT = 0;
       this.ringU = 0;
+      this.stepGather(false, -1, dt);
       hud.setHold(0);
       return;
     }
@@ -975,15 +982,7 @@ class HearthScene implements GameScene {
                 ? line('tutorial.prompt.gather')
                 : line('hearthScene.prompt.packFull');
           this.prompt(text, 'interact', 'gold', s.kind);
-          if (pressed) {
-            this.gatherT = HEARTH.pickSeconds;
-            this.gatherNode = node.id;
-            this.flip = s.x < this.hero.x;
-          }
-          // The ring fills while a pick is under way.
-          if (this.gatherT > 0 && this.gatherNode === node.id) {
-            hold = 1 - this.gatherT / HEARTH.pickSeconds;
-          }
+          pick = node.id;
         }
         break;
       }
@@ -1132,6 +1131,12 @@ class HearthScene implements GameScene {
       }
     }
     if (s.kind !== 'hearthstone' && s.kind !== 'site' && s.kind !== 'craft') this.holdT = 0;
+    // Gathering: hold in reach and the ring fills; full, the goods pop and the next pick starts.
+    this.stepGather(held, pick, dt);
+    if (s.kind === 'node' && this.gather.holdNode === s.id) {
+      hold = this.gather.holdProgress;
+      if (hold > 0 && !this.walking) this.flip = s.x < this.hero.x;
+    }
     // A Hollow in reach is said even with something else to hand.
     if (nearFoe || this.step === 'strikeHollow') {
       hud.setHint(line('tutorial.prompt.strike'), 'strike', 'plain');
@@ -1219,11 +1224,26 @@ class HearthScene implements GameScene {
     this.refreshHud();
   }
 
-  private finishGather(): void {
-    this.gatherT = 0;
+  /**
+   * One step of the gather gesture (the glade's: content/gather.ts). A strike empties the ring,
+   * as it does out there; letting go ends the run of picks and says where the goods went.
+   */
+  private stepGather(held: boolean, node: number, dt: number): void {
+    const g = this.gather;
+    if (!this.ctx.input.held('interact')) this.gatherRest = false;
+    if (this.swing >= 0) {
+      dropGatherHold(g);
+    } else if (stepGatherHold(g, held && !this.gatherRest, node, dt)) {
+      this.finishGather(g.holdNode);
+    }
+    if (this.pickRes && (!held || node < 0 || this.gatherRest)) this.endPicking();
+  }
+
+  private finishGather(id: number): void {
     const state = this.state;
-    const r = gatherByHand(state, this.gatherNode);
+    const r = gatherByHand(state, id);
     if (!r.ok) {
+      dropGatherHold(this.gather);
       this.endPicking();
       return;
     }
@@ -1231,7 +1251,7 @@ class HearthScene implements GameScene {
     let left = 0;
     for (let i = 0; i < state.nodes.length; i++) {
       const n = state.nodes[i]!;
-      if (n.id !== this.gatherNode) continue;
+      if (n.id !== id) continue;
       left = n.amount;
       this.pickT = 0;
       this.pickAt.x = nodeX(n);
@@ -1244,11 +1264,11 @@ class HearthScene implements GameScene {
     this.pickRes = r.res;
     this.pickPacked += r.packed;
     this.pickStored += r.stored;
-    // Holding keeps picking, until the node is empty or the pack has just filled.
-    const filled = r.res === 'berries' && r.packed > 0 && packRoom(state) === 0;
-    if (left >= 1 && !filled && this.ctx.input.held('interact') && !this.ctx.ui.stack.hasModal) {
-      this.gatherT = HEARTH.pickSeconds;
-    } else {
+    // Holding keeps picking, until the node is empty or the pack has just filled: then the
+    // hold rests until the key is let go, so "Pack full" is read before berries go to the store.
+    if (r.res === 'berries' && r.packed > 0 && packRoom(state) === 0) this.gatherRest = true;
+    if (left < 1 || this.gatherRest) {
+      dropGatherHold(this.gather);
       this.endPicking();
     }
     this.changed();
@@ -1494,7 +1514,7 @@ class HearthScene implements GameScene {
         }
         break;
       case 'pickBerries':
-        if (this.state.pack.berries >= this.berriesNeed && this.gatherT <= 0) this.callHollow();
+        if (this.state.pack.berries >= this.berriesNeed) this.callHollow();
         break;
       default:
         break;
@@ -1946,28 +1966,11 @@ class HearthScene implements GameScene {
     // The nearest usable thing wears a gold ring.
     const near = this.near;
     if (near && this.lit && !(near.kind === 'sign' && this.step !== null)) {
-      const rx = Math.max(70, near.hw + 46);
-      const ry = Math.max(30, near.hh * 0.5 + 24);
-      const u = this.ringU;
-      if (u > 0) {
-        // A pick, a lighting or a helping hand: the ring fills as the work goes.
-        g.ring(near.x, near.y + near.hh + 6, rx, ry, GOLD, 6, 0, 0, 0, 0.4);
-        g.ring(
-          near.x,
-          near.y + near.hh + 6,
-          rx + 5,
-          ry + 3,
-          GOLD_DEEP,
-          11,
-          0,
-          0,
-          0,
-          1,
-          Math.min(1, u),
-        );
-      } else {
-        g.ring(near.x, near.y + near.hh + 6, rx, ry, GOLD, 6, 0, 0, 0, 0.95);
-      }
+      const node = near.kind === 'node';
+      const rx = node ? GATHER_RING.rx : Math.max(70, near.hw + 46);
+      const ry = node ? GATHER_RING.ry : Math.max(30, near.hh * 0.5 + 24);
+      // A pick, a lighting or a helping hand: the ring fills as the work goes.
+      holdRing(g, near.x, near.y + near.hh + 6, rx, ry, this.ringU);
     }
 
     // A carried plan: its footprint on the ground, gold where it fits, dull ink where not.
@@ -2132,7 +2135,7 @@ class HearthScene implements GameScene {
       if (this.swing >= 0) {
         o.pose = this.swing === 0 ? 'strike1' : this.swing === 1 ? 'strike2' : 'strike3';
         o.progress = this.swingT / TRAVELLER.swings[this.swing]!.duration;
-      } else if (this.gatherT > 0 || this.holdT > 0) {
+      } else if (this.holdT > 0 || (this.gather.holdProgress > 0 && !this.walking)) {
         o.pose = 'kneel';
       } else if (this.walking) {
         o.pose = 'walk';

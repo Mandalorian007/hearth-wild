@@ -198,6 +198,13 @@ export async function hearthPoint(page: Page, key: string): Promise<[number, num
 
 const KEYS = ['w', 'a', 's', 'd'] as const;
 
+/** Hold a game key down for a while: how things are gathered, at home and in a glade. */
+export async function holdKey(page: Page, key: string, ms: number): Promise<void> {
+  await page.keyboard.down(key);
+  await page.waitForTimeout(ms);
+  await page.keyboard.up(key);
+}
+
 /**
  * Walk toward a point (or the objective's gold marker) until `done` says so. Steers by the
  * hero's published position, eight ways, the way a hand on WASD does. Returns whether it got
@@ -318,8 +325,7 @@ export async function playFirstVisit(
         (await hearthFact(page, 'step')) !== 'pickBerries',
     );
     if ((await hearthFact(page, 'step')) !== 'pickBerries') break;
-    await tap(page, 'e');
-    await page.waitForTimeout(800);
+    await holdKey(page, 'e', 900);
   }
   await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
 
@@ -489,8 +495,7 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
         false,
       );
       if (found && (await hearthFact(page, 'prompt')) === 'node') {
-        await tap(page, 'e');
-        await page.waitForTimeout(900);
+        await holdKey(page, 'e', 1300);
         same = 0;
       }
     } else if (step === 'chooseBlessing' || step === 'carryBlessing') {
@@ -506,7 +511,7 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       }
       await tap(page, 'e');
       await page.waitForTimeout(300);
-      // One press at the store tops the pack up; the panel only opens when there is nothing to add.
+      // One press tops the pack up when it has room and the store has food; otherwise it opens.
       if ((await panel(page, 'hw-store-panel').count()) === 0) {
         out.packed = true;
       } else {

@@ -99,6 +99,7 @@ export class Hud {
   private lightShown = -1;
   private lootShown = '';
   private promptShown = '';
+  private holdShown = 0;
   private captionT = 0;
   private veilShown = -1;
   private pulseT = 0;
@@ -522,6 +523,15 @@ export class Hud {
     el.setAttribute('role', 'status');
     this.promptBox.replaceChildren(el);
     this.root.dataset.prompt = key;
+  }
+
+  /** How far a hold has come, 0..1: the bar under the prompt (the same bar as at the hearth). */
+  hold(u: number): void {
+    const v = Math.round(Math.max(0, Math.min(1, u)) * 50) / 50;
+    if (v === this.holdShown) return;
+    this.holdShown = v;
+    this.promptBox.style.setProperty('--hold', String(v));
+    this.fact('hold', v);
   }
 
   /** A line of speech at the foot of the page. */

@@ -52,13 +52,6 @@ export const TRAVELLER = {
   tonicWhenMissing: 60,
   /** Flame returned by each Hollow broken. */
   flamePerBreak: 3,
-  /** The hearth's gather time at a node, and how close you must stand (the hearth scene reads it). */
-  gather: { hold: 0.5, reach: 90 },
-  /**
-   * Gathering in the blight: a press picks at once and holding keeps picking as you walk (the
-   * hearth's rule), from this close.
-   */
-  stageGather: { reach: 125 },
   /** Hold-to-return-the-ring time (Cinder Steps), and reach. */
   returnRing: { hold: 1.2, reach: 130 },
 } as const;

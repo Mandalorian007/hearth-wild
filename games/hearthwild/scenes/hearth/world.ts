@@ -7,6 +7,7 @@
  */
 import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
+import { GATHER } from '../../content/gather';
 import { GRID, HEARTH } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
 import {
@@ -202,7 +203,7 @@ const REACH = {
   hearthstone: 190,
   building: 95,
   /** From the node's box, so standing beside it anywhere is near enough. */
-  node: HEARTH.pickReach - NODE_BOX.hw,
+  node: GATHER.reach - NODE_BOX.hw,
   keeper: 105,
   sign: 130,
 } as const;

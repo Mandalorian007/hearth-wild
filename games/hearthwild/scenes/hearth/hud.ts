@@ -356,6 +356,7 @@ export class HearthHud {
     if (v === this.hold) return;
     this.hold = v;
     this.prompt.style.setProperty('--hold', String(v));
+    this.root.dataset.hold = String(v);
   }
 
   setPack(berries: number, tonics: number, max: number): void {

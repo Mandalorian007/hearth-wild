@@ -57,6 +57,9 @@ Touch the keyboard or a gamepad and the buttons step aside; touch the screen and
 ## At the hearth
 
 - Walk up to something gold and hold **Use** to work it: gather, haul, cook, build.
+- Gathering is the same at home and on the road: stand by the thing, hold **Use** while the
+  gold ring fills, and the goods pop. Keep holding to pick again. Let go early and nothing is
+  picked.
 - Open your **plans** (B, Y on a gamepad, or the Plans button), pick one, and set it down where the ground shows gold.
 - Each keeper you bring home takes up a kind of work. The **keeper ledger** (Tab) lists who is
   home, what they do, and what each one still needs.
