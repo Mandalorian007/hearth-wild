@@ -209,3 +209,31 @@ code as it is.
 - **Decision:** Use is also confirm. The blessing buttons mirror the carried slots, so only carried blessings have a button. Pause sits in the letterbox, clear of the page. Phone panels scale with `clamp(0.55px, 100vh / 700, 1px)`. The page root carries `data-input="touch|pad|keys"` for the device last used, and the touch controls show only at the hearth, on the road and in the meadow while no panel is open.
 - **Why:** The fewest buttons that still play the whole game with two thumbs (D-018).
 - **Source:** `docs/workstreams/touch.md`.
+
+## D-032 Shorter Wardens, fair thorns
+- **Date:** 2026-12-13
+- **Status:** Stands. Amends the guards in D-022 and D-016.
+- **Decision:** Guards: Gale 720, Briar 980, Sluice 1080, Cairn 1250, Ashmother 1500, Glass 2000, the Ringwright 2400. Rests after a Warden's move are 0.3 to 0.6 s longer; each Warden's own moves hit by a `power` factor so a shorter fight is not a softer one. A strike's step-in never carries the traveller onto thorns or burning ground, and a sidestep tears a rooted traveller free. A Warden is immune only behind a stone shell (Cairn, one Ringwright phase) or while a cold wick stands (Sluice); a standing companion never protects it. The rules expose `hollowsLeft`, `wardenGuard`, `wardenPhase`, `wardenPhases` for the HUD.
+- **Why:** Second look at "Boss battle felt long and tiring": a careful headless bot took 45 s on the first Warden and a thorn touch made a hit certain. Now about 30 s on Gale and 46 s on the Ringwright (bot times; a person is slower).
+- **Source:** `docs/workstreams/warden-length.md`, `docs/workstreams/cold-keys.md`, `docs/design/balance.md`.
+
+## D-033 Gathering is one hold, everywhere
+- **Date:** 2026-12-13
+- **Status:** Stands. Supersedes "one press picks; holding keeps picking" in D-017.
+- **Decision:** At the hearth and in a glade: stand in reach (150 px), hold Use, a gold ring fills on the thing, the goods pop at 0.5 s and the next pick starts at once. Letting go early drains the ring over 0.3 s and gives nothing; a tap gathers nothing. Both scenes read `content/gather.ts` through `rules/gather-hold.ts` and draw the same ring. The traveller may walk during a hold at home.
+- **Why:** Playtest 2: "collecting in the home area doesn't feel the same way as collecting out and about with the hold".
+- **Source:** `docs/workstreams/gather-hold.md`.
+
+## D-034 Touch moves like an action RPG
+- **Date:** 2026-12-13
+- **Status:** Stands. Extends D-018 and D-031.
+- **Decision:** Three ways to move, chosen in Settings and kept with the save's settings: a free stick that appears under the thumb (default), a fixed stick, and tap to walk (a gold ground mark; on arriving it uses what is in reach). Strike is the big corner button with Step, Eat and Use on an arc; Use shows only when something is in reach, names its verb and fills a ring on holds. Left-handed mirror, button opacity and a buzz on press are settings.
+- **Why:** Player: "touch controls please need movement options like standard arpg". Not yet tried on a real phone.
+- **Source:** `docs/workstreams/touch-arpg.md`.
+
+## D-035 The cover prints its edition; the pause panel owns the walk-home question
+- **Date:** 2026-12-13
+- **Status:** Stands
+- **Decision:** The title shows "Edition v<version> · <commit7>" from the build's `__APP_VERSION__` and `__APP_COMMIT__`, never a branch name. Walking home is asked once, by the pause panel (`Panels.walkHome`), with "Stay" as the focused answer.
+- **Why:** A tester must be able to say which build they played; a way home must never be one stray press away or asked twice.
+- **Source:** `docs/workstreams/shell-truth.md`, `docs/workstreams/build-hygiene.md`.
