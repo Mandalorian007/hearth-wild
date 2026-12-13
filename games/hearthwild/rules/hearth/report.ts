@@ -17,8 +17,7 @@ import {
   type Stock,
 } from '../types';
 import { planShortfall, planWaiting } from './advice';
-import { DAY, phaseOf, underWork, waitingTotal, zeroStock } from './core';
-import { fetchingLoose } from './keepers';
+import { DAY, phaseOf, underWork, zeroStock } from './core';
 import { drainEvents, tick } from './sim';
 import type {
   BlockReason,
@@ -35,8 +34,6 @@ interface KeeperStats {
   /** Ticks the keeper was up and about (not at supper or asleep), day or night. */
   awake: number;
   idle: number;
-  /** Daylight ticks spent fetching loose goods from the meadow, for want of other work. */
-  forage: number;
   /** Ticks a job was blocked for each reason, and the job it was. */
   blocked: Partial<Record<BlockReason, number>>;
   blockedJob: Partial<Record<BlockReason, JobId>>;
@@ -50,7 +47,7 @@ function sample(state: HearthState, stats: Stats): void {
   for (const k of state.keepers) {
     let s = stats[k.id];
     if (!s) {
-      s = { day: 0, awake: 0, idle: 0, forage: 0, blocked: {}, blockedJob: {}, ticks: 0 };
+      s = { day: 0, awake: 0, idle: 0, blocked: {}, blockedJob: {}, ticks: 0 };
       stats[k.id] = s;
     }
     s.ticks++;
@@ -58,7 +55,6 @@ function sample(state: HearthState, stats: Stats): void {
     if (day && k.activity !== 'sleep') {
       s.day++;
       if (k.activity === 'idle') s.idle++;
-      else if (fetchingLoose(k)) s.forage++;
     }
     if (k.blocked && k.blockedJob) {
       s.blocked[k.blocked] = (s.blocked[k.blocked] ?? 0) + 1;
@@ -113,7 +109,6 @@ function buildReport(
   const snuffed: Partial<Record<BuildingId, Stock>> = {};
   const prowled: Partial<Record<BuildingId, number>> = {};
   const dark: Partial<Record<'charge' | 'hungry', number>> = {};
-  let keeperHauled = false;
 
   for (const e of events) {
     switch (e.type) {
@@ -147,9 +142,6 @@ function buildReport(
         break;
       case 'lampsDark':
         count(dark, e.reason);
-        break;
-      case 'hauled':
-        if (e.by !== 'traveller' && !e.wild) keeperHauled = true;
         break;
       case 'hollow':
         if (e.outcome === 'snuffed' && e.kind) {
@@ -198,17 +190,12 @@ function buildReport(
     if ((s.blocked.needsOre ?? 0) > half) say('home.lacks.ore', 'care', { keeper: k.id });
     else if ((s.blocked.needsBerries ?? 0) > half) {
       say('home.lacks.berries', 'care', { keeper: k.id });
-    } else if (s.day > 0 && s.idle + s.forage > s.day / 2) {
-      // Fetching loose goods is a stopgap, so it counts as having little to do.
-      const slack = s.idle + s.forage;
-      const full = s.blocked.siteFull ?? 0;
+    } else if (s.day > 0 && s.idle > s.day / 2) {
+      const slack = s.idle;
       const none = s.blocked.noBuilding ?? 0;
-      const fullSite = s.blockedJob.siteFull ? JOB_DEFS[s.blockedJob.siteFull].site : null;
       const noSite = s.blockedJob.noBuilding ? JOB_DEFS[s.blockedJob.noBuilding].site : null;
       if ((s.blocked.storeFull ?? 0) > slack / 2) {
         say('home.idle.storeFull', 'care', { keeper: k.id });
-      } else if (full >= none && full > slack / 2 && fullSite) {
-        say('home.idle.siteFull', 'care', { keeper: k.id, building: fullSite });
       } else if (none > slack / 2 && noSite) {
         // Only advise what can be done: set the plan down if the store can pay for it, else
         // say what to gather. A plan already set down is the "not finished" line's business.
@@ -218,21 +205,9 @@ function buildReport(
         } else if (short) {
           say('home.idle.noBuilding.short', 'care', { keeper: k.id, building: noSite, ...short });
         } else say('home.idle.noBuilding', 'care', { keeper: k.id, building: noSite });
-      } else if (s.idle > s.day / 2) say('home.idle.nothing', 'care', { keeper: k.id });
-    }
-  }
-
-  // Goods nobody carried in.
-  if (!keeperHauled) {
-    for (const kind of BUILDINGS) {
-      const waiting = zeroStock();
-      let n = 0;
-      for (const b of state.buildings) {
-        if (b.kind !== kind) continue;
-        for (const res of RESOURCES) waiting[res] += b.waiting[res];
-        n += waitingTotal(b);
-      }
-      if (n > 0) say('home.waiting', 'care', { building: kind, ...waiting });
+      } else if ((s.blocked.plenty ?? 0) > slack / 2) {
+        // Resting beside a full pile is a good day, not a care: nothing to act on.
+      } else say('home.idle.nothing', 'care', { keeper: k.id });
     }
   }
 
@@ -260,13 +235,20 @@ function gearLine(gear: GearId, level: number): HearthLineId {
   return `home.gear.${gear}${level}` as HearthLineId;
 }
 
-function run(state: HearthState, ticks: number, kind: 'away' | 'rest', days: number) {
+function run(
+  state: HearthState,
+  ticks: number,
+  kind: 'away' | 'rest',
+  days: number,
+  onTick?: (state: HearthState) => void,
+) {
   const before = { ...state.stock };
   const fromDay = state.day;
   const stats: Stats = {};
   for (let i = 0; i < ticks; i++) {
     tick(state);
     sample(state, stats);
+    onTick?.(state);
   }
   state.acc = 0;
   return buildReport(kind, days, fromDay, before, state, drainEvents(state), stats);
@@ -277,11 +259,16 @@ function run(state: HearthState, ticks: number, kind: 'away' | 'rest', days: num
  * on without them and they come home mid-morning, `days` dawns later, to this report.
  * Call `addLight` / `addLoot` first so a rank they earn is part of the report, and
  * `addKeeper` after, so the new keeper starts its first day with the traveller home.
+ * `onTick` is called after every tick (the sims measure with it; the game does not pass one).
  */
-export function simulateAway(state: HearthState, days: number): HomecomingReport {
+export function simulateAway(
+  state: HearthState,
+  days: number,
+  onTick?: (state: HearthState) => void,
+): HomecomingReport {
   const whole = Math.max(1, Math.floor(days));
   const arrive = Math.round(DAY * HEARTH.arriveAt);
-  return run(state, whole * DAY - state.time + arrive, 'away', whole);
+  return run(state, whole * DAY - state.time + arrive, 'away', whole, onTick);
 }
 
 /** Rest at the hearthstone until the next dawn. Returns the same kind of report, for the night. */

@@ -32,7 +32,7 @@ import {
   underWork,
   warmth,
 } from './core';
-import { fetchingLoose, gearJobFor, paceOf } from './keepers';
+import { gearJobFor, paceOf } from './keepers';
 import type {
   BlessingStatus,
   BuildingState,
@@ -116,7 +116,6 @@ function doingOf(state: HearthState, k: KeeperState): LineRef {
   switch (k.activity) {
     case 'work':
       if (k.job === 'building') return ref('doing.building', { building: site?.kind ?? 'nest' });
-      if (fetchingLoose(k)) return ref('doing.foraging');
       return ref(`doing.${k.job!}`);
     case 'raise':
       return ref('doing.raising', { building: site?.kind ?? 'nest' });
@@ -147,24 +146,16 @@ function stateOf(state: HearthState, k: KeeperState): { state: LineRef; fix: Lin
   if (k.blocked === 'needsBerries') {
     return { state: ref('state.needsBerries'), fix: ref('fix.berries') };
   }
-  // Fetching loose goods is only a stopgap: still say what would give the keeper real work.
-  const stopgap = fetchingLoose(k);
-  if (k.activity === 'idle' || stopgap) {
-    const label = ref(stopgap ? 'state.working' : 'state.idle');
-    if (k.blocked === 'siteFull') return { state: ref('state.siteFull'), fix: ref('fix.haul') };
-    if (k.blocked === 'storeFull') {
-      return { state: ref('state.siteFull'), fix: ref('fix.storeFull') };
-    }
+  if (k.activity === 'idle') {
+    const label = ref('state.idle');
+    // The store has no room for what it makes: the one reason a making building stands idle.
+    if (k.blocked === 'storeFull') return { state: label, fix: ref('fix.storeFull') };
     const site = k.blockedJob ? JOB_DEFS[k.blockedJob].site : null;
     if (k.blocked === 'noBuilding' && site) {
       // Its building is the thing to do, so it is not "nothing to do": it is waiting for
-      // that building, and a hauler forages meanwhile.
-      return {
-        state: ref(stopgap ? 'state.foraging' : 'state.waiting', { building: site }),
-        fix: planFix(state, site),
-      };
+      // that building.
+      return { state: ref('state.waiting', { building: site }), fix: planFix(state, site) };
     }
-    if (stopgap) return { state: label, fix: null };
     if (k.pin) return { state: label, fix: ref('fix.unpin', { job: k.pin }) };
     return { state: label, fix: null };
   }
@@ -261,9 +252,7 @@ export function stockChips(state: HearthState): StockChip[] {
   const chips: StockChip[] = [];
   for (const res of RESOURCES) {
     if (!state.seen.includes(res)) continue;
-    let waiting = 0;
-    for (const b of state.buildings) waiting += b.waiting[res];
-    chips.push({ res, n: state.stock[res], cap, waiting });
+    chips.push({ res, n: state.stock[res], cap });
   }
   return chips;
 }

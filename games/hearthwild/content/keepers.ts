@@ -22,7 +22,7 @@ export const KEEPER_DEFS: Record<KeeperId, KeeperDef> = {
 export interface JobDef {
   /** The building this work happens at, if any. */
   site: BuildingId | null;
-  /** Goods made per full work day at a level 1 site, left waiting at the site. */
+  /** Goods made per full work day at a level 1 building. Each is in the store as it is made. */
   outputs: readonly { res: ResourceId; perDay: number }[];
   /** Taken from the store for each unit of the first output. */
   inputs: Partial<Stock>;
@@ -33,10 +33,9 @@ export interface JobDef {
 }
 
 export const JOB_DEFS: Record<JobId, JobDef> = {
-  hauling: { site: null, outputs: [], inputs: {}, need: 1, needLow: 0.5 },
   lumber: {
     site: 'sawmill',
-    outputs: [{ res: 'wood', perDay: 16 }],
+    outputs: [{ res: 'wood', perDay: 11 }],
     inputs: {},
     need: 0.6,
     needLow: 0.35,
@@ -90,19 +89,6 @@ export const JOB_DEFS: Record<JobId, JobDef> = {
 /** How much an auto keeper wants to help raise a waiting plan, and to finish queued gear. */
 export const RAISE_NEED = 0.75;
 export const CRAFT_NEED = 0.95;
-
-/**
- * Fetching loose goods: a hauler with nothing to carry from worksites walks out to the
- * deadwood and loose stone in the meadow and brings a little back. It is the last thing a
- * keeper chooses (below every other need), and slow next to the traveller's hands: `load`
- * goods per round trip of two `legSeconds`, against two goods per pick by hand.
- */
-export const FORAGE = {
-  need: 0.3,
-  legSeconds: 10,
-  load: 2,
-  res: ['wood', 'stone'] as readonly ResourceId[],
-} as const;
 
 /** Dynamo charge gained per work day of charging at level 1 (one night of lamps costs 1). */
 export const CHARGE_PER_DAY = 1.5;

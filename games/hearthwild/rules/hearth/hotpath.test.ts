@@ -13,12 +13,11 @@ import {
   countOf,
   firstBuilt,
   firstUnderWork,
+  isCold,
   keeperOf,
   nestOf,
-  siteFull,
   storeRoom,
   underWork,
-  waitingTotal,
   warmth,
 } from './core';
 import { build, days, home, nestAll } from './testkit';
@@ -67,8 +66,7 @@ describe('per-frame helpers', () => {
     for (let i = 0; i < uids.length; i++) {
       const b = buildingOf(state, uids[i]!)!;
       expect(b.uid).toBe(uids[i]);
-      expect(waitingTotal(b)).toBeGreaterThanOrEqual(0);
-      expect(typeof siteFull(b)).toBe('boolean');
+      expect(typeof isCold(b)).toBe('boolean');
       expect(firstBuilt(state, kinds[i]!)).not.toBeNull();
       expect(countOf(state, kinds[i]!)).toBeGreaterThan(0);
       craftAt(state, uids[i]!);
@@ -85,11 +83,12 @@ describe('per-frame helpers', () => {
 
   it('give the same answers as a plain reference, over a lived-in hearth', () => {
     const state = lived();
-    // Leave one plan unraised and one site with mixed goods, so every branch is exercised.
+    // Leave one plan unraised and one building cold, so every branch is exercised.
     state.buildings.push({ ...state.buildings[1]!, uid: 777, built: false, kind: 'still' });
+    state.buildings[1]!.cold = [2, 0];
     for (const b of state.buildings) {
       expect(buildingOf(state, b.uid)).toBe(state.buildings.find((x) => x.uid === b.uid));
-      expect(waitingTotal(b)).toBe(RESOURCES.reduce((n, res) => n + b.waiting[res], 0));
+      expect(isCold(b)).toBe(b.cold.some((n) => n > 0));
     }
     const kindsSeen = new Set<BuildingId>(state.buildings.map((b) => b.kind));
     for (const kind of [...kindsSeen, 'forge' as const]) {

@@ -1,16 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDING_DEFS, STORE_CAP } from '../../content/buildings';
-import { GATHER } from '../../content/gather';
-import { GRID, HEARTH } from '../../content/hearth';
-import { FORAGE, JOB_DEFS, KEEPER_DEFS, RAISE_NEED, SKILL } from '../../content/keepers';
+import { BUILDING_DEFS } from '../../content/buildings';
+import { HEARTH } from '../../content/hearth';
+import { JOB_DEFS, KEEPER_DEFS, SKILL } from '../../content/keepers';
 import { hearthLine } from '../../content/lines/hearth';
-import { BLESSING_OF_KEEPER, JOBS_OF_KEEPER, KEEPERS } from '../types';
+import { BLESSING_OF_KEEPER, JOBS, JOBS_OF_KEEPER, KEEPERS } from '../types';
 import { addKeeper, addLoot, placePlan, setPin } from './actions';
 import { createHearth, keeperOf, nestOf, WORK_DAY } from './core';
 import { simulateAway } from './report';
 import { blessingStatus, expeditionKit, keeperTargetPos, ledgerRows } from './selectors';
 import { stepHearth } from './sim';
-import { auditBooks, build, clear, days, home, nestAll, run, runTo, waitingAll } from './testkit';
+import { auditBooks, build, clear, days, home, madeAll, nestAll, run, runTo } from './testkit';
 import type { HearthEvent, HearthState } from './types';
 
 describe('addKeeper', () => {
@@ -252,7 +251,7 @@ describe('pace', () => {
       runTo(state, 0);
       clear(state, 'wood');
       runTo(state, HEARTH.duskAt - 0.01);
-      return waitingAll(state).wood;
+      return state.stock.wood;
     };
     const full = wood(true);
     const half = wood(false);
@@ -270,7 +269,7 @@ describe('pace', () => {
     clear(state, 'wood');
     runTo(state, HEARTH.duskAt);
     const perDay = JOB_DEFS.lumber.outputs[0]!.perDay;
-    expect(Math.abs(waitingAll(state).wood - perDay)).toBeLessThanOrEqual(1);
+    expect(Math.abs(state.stock.wood - perDay)).toBeLessThanOrEqual(1);
     expect(WORK_DAY).toBe(HEARTH.daySeconds * HEARTH.duskAt);
   });
 });
@@ -351,15 +350,39 @@ describe('skill, mastery and tiers', () => {
 });
 
 describe('Auto and pins', () => {
-  it('lets a keeper on Auto do both its jobs: Twigjack saws and hauls', () => {
+  it("gives the first keeper its building's work alone: Twigjack saws all day", () => {
+    expect(JOBS_OF_KEEPER.twigjack).toEqual(['lumber']);
     const state = home(['twigjack'], { berries: 40 });
     nestAll(state);
     build(state, 'sawmill');
     runTo(state, 0);
-    const events = runTo(state, HEARTH.duskAt);
-    expect(events.some((e) => e.type === 'hauled' && e.by === 'twigjack')).toBe(true);
-    expect(state.stock.wood).toBeGreaterThan(4);
+    const jobs = new Set<string | null>();
+    for (let t = 0; t < WORK_DAY - 1; t++) {
+      run(state, 1);
+      const k = keeperOf(state, 'twigjack')!;
+      jobs.add(k.activity === 'work' ? k.job : k.activity);
+    }
+    expect([...jobs]).toEqual(['lumber']);
+    expect(state.stock.wood).toBe(madeAll(state).wood);
+    expect(state.stock.wood).toBeGreaterThan(8);
     expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('gives every keeper a day of making, eating and resting, and nothing else', () => {
+    const state = home([...KEEPERS], { berries: 80, ore: 40 });
+    nestAll(state);
+    for (const kind of ['sawmill', 'gardenBed', 'still', 'quarry', 'forge', 'dynamo'] as const) {
+      build(state, kind);
+    }
+    const seen = new Set<string>();
+    for (let t = 0; t < 2 * HEARTH.daySeconds; t++) {
+      addLoot(state, { berries: state.stock.berries < 40 ? 1 : 0 });
+      run(state, 1);
+      for (const k of state.keepers) seen.add(k.activity);
+    }
+    for (const activity of seen) expect(['idle', 'sleep', 'supper', 'work']).toContain(activity);
+    expect(seen.has('work') && seen.has('supper') && seen.has('sleep')).toBe(true);
+    expect(JOBS as readonly string[]).not.toContain('hauling');
   });
 
   it('keeps a pinned keeper to its pin', () => {
@@ -374,12 +397,8 @@ describe('Auto and pins', () => {
       jobs.add(keeperOf(state, 'twigjack')!.job);
     }
     expect([...jobs]).toEqual(['lumber']);
-    expect(state.stock.wood).toBe(0);
-    expect(ledgerRows(state)[0]?.pin).toBe('lumber');
-
-    setPin(state, 'twigjack', 'hauling');
-    run(state, 60);
     expect(state.stock.wood).toBeGreaterThan(0);
+    expect(ledgerRows(state)[0]?.pin).toBe('lumber');
     setPin(state, 'twigjack', null);
     expect(keeperOf(state, 'twigjack')?.pin).toBeNull();
   });
@@ -395,7 +414,7 @@ describe('Auto and pins', () => {
   });
 
   it('says what is in the way when a keeper has nothing it can do', () => {
-    // The store can pay for the sawmill and nothing lies loose in the meadow.
+    // The store can pay for the sawmill.
     const state = home(['twigjack'], { berries: 40, ...BUILDING_DEFS.sawmill.cost });
     nestAll(state);
     for (const n of state.nodes) n.amount = 0;
@@ -496,9 +515,9 @@ describe('daily rhythm', () => {
     const k = keeperOf(state, 'kilnback')!;
     expect(k.activity).toBe('work');
     expect(k.job).toBe('smelting');
-    const before = waitingAll(state).ingots + state.stock.ingots;
+    const before = state.stock.ingots;
     runTo(state, 0.99);
-    expect(waitingAll(state).ingots + state.stock.ingots).toBeGreaterThan(before);
+    expect(state.stock.ingots).toBeGreaterThan(before);
     runTo(state, 0.1);
     expect(k.activity).toBe('sleep');
     runTo(state, HEARTH.napUntil + 0.05);
@@ -557,163 +576,37 @@ describe('daily rhythm', () => {
   });
 });
 
-describe('fetching loose goods from the meadow', () => {
+describe("the meadow's loose goods", () => {
   const loose = (state: HearthState, res: 'wood' | 'stone' | 'berries' | 'fibre') =>
     state.nodes.filter((n) => n.res === res).reduce((sum, n) => sum + n.amount, 0);
-  const wildHauls = (events: readonly HearthEvent[]) =>
-    events.filter((e) => e.type === 'hauled' && e.wild === true);
 
-  it('has a hauler with nothing to carry bring in loose wood and stone, a little at a time', () => {
-    const state = home(['twigjack'], { berries: 40 });
+  it('are left for the traveller: no keeper fetches loose wood or stone', () => {
+    const state = home(['twigjack', 'grubble'], { berries: 80 });
     nestAll(state);
-    const before = { wood: loose(state, 'wood'), stone: loose(state, 'stone') };
-    // One round trip: out to the node and back.
-    const events = run(state, 2 * FORAGE.legSeconds + 1);
-    const hauls = wildHauls(events);
-    expect(hauls).toHaveLength(1);
-    const goods = (hauls[0] as Extract<HearthEvent, { type: 'hauled' }>).goods;
-    expect((goods.wood ?? 0) + (goods.stone ?? 0)).toBe(FORAGE.load);
-    expect(state.stock.wood + state.stock.stone).toBe(FORAGE.load);
-    expect(before.wood + before.stone - loose(state, 'wood') - loose(state, 'stone')).toBe(
-      FORAGE.load,
-    );
-    expect(auditBooks(state)).toEqual([]);
-  });
-
-  it('is slower than the traveller’s hands, by a wide margin', () => {
-    const keeper = FORAGE.load / (2 * FORAGE.legSeconds);
-    const byHand = HEARTH.handGather / GATHER.hold;
-    expect(byHand / keeper).toBeGreaterThan(20);
-    // And less wanted than any other work a hauler can choose.
-    for (const job of JOBS_OF_KEEPER.twigjack) {
-      expect(FORAGE.need).toBeLessThan(Math.min(JOB_DEFS[job].need, JOB_DEFS[job].needLow));
-    }
-    expect(FORAGE.need).toBeLessThan(RAISE_NEED);
-  });
-
-  it('brings in all the loose wood and stone within two days, and leaves berries and reeds', () => {
-    const state = home(['twigjack'], { berries: 40 });
-    nestAll(state);
-    const berries = loose(state, 'berries');
-    const fibre = loose(state, 'fibre');
-    const start = loose(state, 'wood') + loose(state, 'stone');
-    days(state, 2);
-    expect(state.stock.wood + state.stock.stone).toBeGreaterThanOrEqual(start);
-    expect(loose(state, 'berries')).toBe(berries);
-    expect(loose(state, 'fibre')).toBe(fibre);
-    expect(state.stock.fibre).toBe(0);
-    expect(auditBooks(state)).toEqual([]);
-  });
-
-  it('shows in the ledger as fetching, with the advice that would give it real work', () => {
-    const state = home(['twigjack'], { berries: 40 });
-    nestAll(state);
-    run(state, 3);
-    const out = ledgerRows(state)[0]!;
-    expect(out.doing.id).toBe('doing.foraging');
-    expect(out.state.id).toBe('state.foraging');
-    expect(out.fix?.id).toBe('fix.planShort');
-    expect(keeperOf(state, 'twigjack')?.target.place).toBe('wild');
-    const node = state.nodes.find((n) => n.id === keeperOf(state, 'twigjack')?.target.uid)!;
-    expect(['wood', 'stone']).toContain(node.res);
-    expect(keeperTargetPos(state, 'twigjack')).toEqual({
-      x: (node.x + 0.5) * GRID.cell,
-      y: (node.y + 0.5) * GRID.cell,
-    });
-    // On the way back it carries the load to the store.
-    run(state, FORAGE.legSeconds);
-    expect(keeperOf(state, 'twigjack')?.haul?.phase).toBe('back');
-    expect(keeperOf(state, 'twigjack')?.target.place).toBe('store');
-    expect(ledgerRows(state)[0]?.doing.id).toBe('doing.foraging');
-  });
-
-  it('fetches whichever of wood and stone the store holds less of', () => {
-    const state = home(['twigjack'], { berries: 40, wood: 30 });
-    nestAll(state);
-    run(state, 2 * FORAGE.legSeconds + 1);
-    expect(state.stock.stone).toBe(FORAGE.load);
-    expect(state.stock.wood).toBe(30);
-  });
-
-  it('does not count as a day’s work: mastery comes from worksites', () => {
-    const state = home(['twigjack'], { berries: 40 });
-    nestAll(state);
-    const events = days(state, 2);
-    expect(wildHauls(events).length).toBeGreaterThan(5);
-    expect(keeperOf(state, 'twigjack')?.skill).toBe(0);
-  });
-
-  it('is dropped at once for real work, and never chosen while there is any', () => {
-    const state = home(['twigjack'], { berries: 40 });
-    nestAll(state);
-    run(state, 3);
-    expect(keeperOf(state, 'twigjack')?.job).toBe('hauling');
-    const mill = build(state, 'sawmill');
-    run(state, 1);
-    expect(keeperOf(state, 'twigjack')?.job).toBe('lumber');
-    expect(keeperOf(state, 'twigjack')?.haul).toBeNull();
-    // With a sawmill to work, the loose goods are left for the traveller.
-    runTo(state, 0);
-    for (const n of state.nodes) n.amount = n.max;
     const wood = loose(state, 'wood');
     const stone = loose(state, 'stone');
-    const events = runTo(state, HEARTH.duskAt);
-    expect(wildHauls(events)).toEqual([]);
-    expect(loose(state, 'wood')).toBe(wood);
-    expect(loose(state, 'stone')).toBe(stone);
-    expect(mill.waiting.wood + state.stock.wood).toBeGreaterThan(0);
-    expect(auditBooks(state)).toEqual([]);
+    expect(wood + stone).toBeGreaterThan(0);
+    const events = days(state, 2);
+    expect(loose(state, 'wood')).toBeGreaterThanOrEqual(wood);
+    expect(loose(state, 'stone')).toBeGreaterThanOrEqual(stone);
+    expect(events.some((e) => e.type === 'hauled')).toBe(false);
+    expect(state.stock.wood + state.stock.stone).toBe(0);
   });
 
-  it('carries worksite goods before anything loose', () => {
-    const state = home(['twigjack'], { berries: 40 });
+  it('are picked by Tumblemoss one at a time, each in the store at once', () => {
+    const state = home(['tumblemoss'], { berries: 40 });
     nestAll(state);
-    const mill = build(state, 'sawmill');
-    setPin(state, 'twigjack', 'hauling');
-    mill.waiting.wood = 6;
-    state.tally.made.wood += 6;
-    const events = run(state, 2 * HEARTH.haulLegSeconds + 1);
-    const hauled = events.filter((e) => e.type === 'hauled');
-    expect(hauled).toHaveLength(1);
-    expect(hauled[0]).toEqual({ type: 'hauled', by: 'twigjack', goods: { wood: 6 } });
-    // Then, pinned to hauling with nothing waiting, it fetches loose goods.
-    const later = run(state, 2 * FORAGE.legSeconds + 2);
-    expect(wildHauls(later)).toHaveLength(1);
+    setPin(state, 'tumblemoss', 'gathering');
+    const before = loose(state, 'berries') + loose(state, 'fibre');
+    const stock = state.stock.berries + state.stock.fibre;
+    runTo(state, 0);
+    const events = runTo(state, 0.5);
+    const cues = events.filter((e) => e.type === 'hauled');
+    expect(cues.length).toBeGreaterThan(0);
+    for (const e of cues) expect(e).toMatchObject({ by: 'tumblemoss', wild: true });
+    expect(state.stock.berries + state.stock.fibre - stock).toBe(cues.length);
     expect(auditBooks(state)).toEqual([]);
-  });
-
-  it('fetches nothing the store has no room for', () => {
-    const state = home(['twigjack'], { berries: 40, wood: STORE_CAP, stone: STORE_CAP - 1 });
-    nestAll(state);
-    const wood = loose(state, 'wood');
-    const events = run(state, 80);
-    expect(state.stock.wood).toBe(STORE_CAP);
-    expect(state.stock.stone).toBe(STORE_CAP);
-    expect(loose(state, 'wood')).toBe(wood);
-    expect(wildHauls(events)).toEqual([
-      { type: 'hauled', by: 'twigjack', goods: { stone: 1 }, wild: true },
-    ]);
-    expect(ledgerRows(state)[0]?.doing.id).not.toBe('doing.foraging');
-    expect(auditBooks(state)).toEqual([]);
-  });
-
-  it('brings its load in when supper is called mid-trip', () => {
-    const state = home(['twigjack'], { berries: 40 });
-    nestAll(state);
-    const k = keeperOf(state, 'twigjack')!;
-    // Stop the clock just short of dusk with a load on its back.
-    while (!(k.haul?.phase === 'back')) run(state, 1);
-    const carried = k.haul!.load.wood + k.haul!.load.stone;
-    expect(carried).toBe(FORAGE.load);
-    for (const n of state.nodes) n.regrow = 0;
-    const start =
-      carried + state.stock.wood + state.stock.stone + loose(state, 'wood') + loose(state, 'stone');
-    state.time = Math.round(HEARTH.daySeconds * HEARTH.duskAt) - 1;
-    run(state, 2);
-    expect(k.haul).toBeNull();
-    expect(
-      state.stock.wood + state.stock.stone + loose(state, 'wood') + loose(state, 'stone'),
-    ).toBe(start);
+    expect(before).toBeGreaterThan(0);
   });
 
   it('runs the same way for the same seed', () => {

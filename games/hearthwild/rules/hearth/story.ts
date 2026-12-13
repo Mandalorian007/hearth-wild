@@ -20,17 +20,17 @@ import {
   addKeeper,
   addLight,
   addLoot,
-  fillPack,
   gatherByHand,
-  haulByHand,
   helpBuild,
+  packForRoad,
   placePlan,
   queueUpgrade,
   setLoadout,
   setPack,
+  unpack,
   upgradeBuilding,
 } from './actions';
-import { createHearth, underWork, waitingTotal, warmth } from './core';
+import { createHearth, underWork, warmth } from './core';
 import { simulateAway } from './report';
 import { availablePlans, blessingStatus, suggestSpot } from './selectors';
 import { stepHearth } from './sim';
@@ -83,6 +83,8 @@ export interface Story {
 export interface StoryOptions {
   /** Called after every step of home time and every homecoming (tests check invariants here). */
   onStep?: (state: HearthState) => void;
+  /** Called after every tick of the hearth, at home or away (the pacing tables measure here). */
+  onTick?: (state: HearthState) => void;
   /** Called with each homecoming at the moment the traveller walks in, before any chores. */
   onHomecoming?: (homecoming: Homecoming, state: HearthState) => void;
   /** Stop after this many homecomings (for save-and-resume tests). */
@@ -112,7 +114,7 @@ function tutorial(state: HearthState): void {
   for (const n of state.nodes) {
     if (n.res === 'berries') while (gatherByHand(state, n.id).ok) {}
   }
-  fillPack(state);
+  packForRoad(state);
 }
 
 /** Home time the scripted traveller spends pottering after chores, before leaving again. */
@@ -124,6 +126,9 @@ const LAST_WAIT_SECONDS = 300;
 /** Wood the scripted traveller keeps back for the next keeper's building. */
 const WOOD_RESERVE = 14;
 
+/** Stone it keeps back before bettering the saw: the forge asks 16, the most of any plan. */
+const STONE_RESERVE = 16;
+
 function chores(state: HearthState, step: (seconds: number) => void): void {
   const raise = (uid: number) => {
     const b = state.buildings.find((x) => x.uid === uid);
@@ -132,9 +137,8 @@ function chores(state: HearthState, step: (seconds: number) => void): void {
       step(1);
     }
   };
-  // Pick what the meadow offers and carry in anything waiting.
+  // Pick what the meadow offers.
   for (const n of state.nodes) while (gatherByHand(state, n.id).ok) {}
-  for (const b of state.buildings) while (waitingTotal(b) > 0 && haulByHand(state, b.uid).ok) {}
   // First a nest for everyone and a first building of each kind (so every keeper has
   // work), then gear, then second beds and upgrades with whatever is left.
   const spend = (want: (row: PlanRow) => boolean) => {
@@ -155,9 +159,12 @@ function chores(state: HearthState, step: (seconds: number) => void): void {
   const have = (row: PlanRow) => state.buildings.some((b) => b.kind === row.kind);
   spend((row) => row.upgradeOf < 0 && (row.kind === 'nest' || !have(row)));
   for (const gear of GEAR) queueUpgrade(state, gear);
-  spend((row) => row.upgradeOf >= 0 && (row.kind === 'sawmill' || row.kind === 'storeShelf'));
-  // Keep enough wood back for the next keeper's building.
-  spend((row) => state.stock.wood - (row.cost.wood ?? 0) >= WOOD_RESERVE);
+  spend((row) => row.upgradeOf >= 0 && row.kind === 'storeShelf');
+  // Keep enough wood back for the next keeper's building. The saw is made better last, and
+  // only with stone to spare: the woodpile is rarely what the hearth is short of.
+  const spare = (row: PlanRow) => state.stock.wood - (row.cost.wood ?? 0) >= WOOD_RESERVE;
+  spend((row) => spare(row) && !(row.upgradeOf >= 0 && row.kind === 'sawmill'));
+  spend((row) => spare(row) && state.stock.stone - (row.cost.stone ?? 0) >= STONE_RESERVE);
 }
 
 function pack(state: HearthState): void {
@@ -171,7 +178,7 @@ function pack(state: HearthState): void {
     slots.push(k ? BLESSING_OF_KEEPER[k.id] : null);
   }
   setLoadout(state, slots);
-  fillPack(state);
+  packForRoad(state);
 }
 
 /**
@@ -192,6 +199,7 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
   const step = (seconds: number) => {
     for (let i = 0; i < seconds; i++) {
       stepHearth(state, 1, story.events);
+      options.onTick?.(state);
       watch();
     }
   };
@@ -226,8 +234,14 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
       addLight(state, haul.light);
       addLoot(state, haul.loot);
       stockBefore = { ...state.stock };
-      report = simulateAway(state, haul.fell ? AWAY_DAYS.fell : AWAY_DAYS.expedition);
+      report = simulateAway(
+        state,
+        haul.fell ? AWAY_DAYS.fell : AWAY_DAYS.expedition,
+        options.onTick,
+      );
       for (const e of report.events) story.events.push(e);
+      // Home: what was not eaten goes back to the store. The traveller holds nothing here.
+      unpack(state);
       if (!haul.fell || tries >= MAX_TRIES) break;
       // The lantern guttered: wake at the hearthstone, see to home, set out again.
       story.falls++;

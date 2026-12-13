@@ -1,9 +1,10 @@
 /**
  * The expedition kit: what the traveller carries out of the hearth and into the blight.
  * This is the one place the hearth's state becomes combat's input; scenes call
- * `kitFromHearth` when the traveller takes the road, after `setLoadout` and `fillPack`.
+ * `kitFromHearth` when the traveller takes the road, after `setLoadout` and `packForRoad`.
  * Pure: reads both states, changes neither, returns a fresh kit.
  */
+import { roadPack } from './hearth/actions';
 import { expeditionKit } from './hearth/selectors';
 import type { HearthState } from './hearth/types';
 import type { ProgressState } from './progress';
@@ -19,7 +20,7 @@ import { type ExpeditionKit, KEEPER_OF_BLESSING, MAX_SLOTS } from './types';
  * - A blessing is carried only if its keeper is both at the hearth and befriended in the
  *   story, so a hearth save and a progress save that disagree can never arm the traveller
  *   with a blessing the story has not given yet.
- * - Food is what `fillPack` put in the pack.
+ * - Food is what the road sign put in the pack (`packForRoad`).
  */
 export function kitFromHearth(hearth: HearthState, progress: ProgressState): ExpeditionKit {
   const kit = expeditionKit(hearth);
@@ -34,4 +35,17 @@ export function kitFromHearth(hearth: HearthState, progress: ProgressState): Exp
     berries: Math.max(0, Math.floor(kit.berries)),
     tonics: Math.max(0, Math.floor(kit.tonics)),
   };
+}
+
+/**
+ * The kit as it is at home, where the pack is empty: the same kit, with the food the road sign
+ * would pack right now (`roadPack`). At home a bite comes from the store by that one rule, and
+ * a practice bite uses none of it (rules/hearth/practice.ts gives it back).
+ */
+export function kitAtHome(hearth: HearthState, progress: ProgressState): ExpeditionKit {
+  const kit = kitFromHearth(hearth, progress);
+  const food = roadPack(hearth);
+  kit.berries = food.berries;
+  kit.tonics = food.tonics;
+  return kit;
 }

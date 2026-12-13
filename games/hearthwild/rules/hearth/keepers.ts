@@ -7,12 +7,18 @@ import { HEARTH } from '../../content/hearth';
 import {
   CHARGE_PER_DAY,
   CRAFT_NEED,
-  FORAGE,
   JOB_DEFS,
   KEEPER_DEFS,
   RAISE_NEED,
 } from '../../content/keepers';
-import { JOBS_OF_KEEPER, type JobId, type KeeperId, RESOURCES, type Stock } from '../types';
+import {
+  JOBS_OF_KEEPER,
+  type JobId,
+  type KeeperId,
+  RESOURCES,
+  type ResourceId,
+  type Stock,
+} from '../types';
 import {
   buildingOf,
   canPay,
@@ -21,19 +27,15 @@ import {
   firstBuilt,
   firstUnderWork,
   keeperOf,
-  leaveAtSite,
   levelMult,
   nestOf,
   pay,
   phaseOf,
   putIn,
   refreshRank,
-  siteFull,
   storeRoom,
   underWork,
   WORK_DAY,
-  waitingTotal,
-  zeroStock,
 } from './core';
 import type {
   Activity,
@@ -70,26 +72,25 @@ const NONE: Eval = { need: 0, site: -1, node: -1, blocked: null };
 const blockedBy = (blocked: BlockReason): Eval => ({ need: 0, site: -1, node: -1, blocked });
 const wanted = (need: number, site = -1, node = -1): Eval => ({ need, site, node, blocked: null });
 
-/** Goods at a site that the store has room for. */
-function haulable(state: HearthState, b: BuildingState): number {
-  let n = 0;
-  for (const res of RESOURCES) n += Math.min(b.waiting[res], storeRoom(state, res));
-  return n;
+/**
+ * Whether the store has room for anything a job makes. A job that makes nothing always has.
+ * When it has none the job is blocked with 'storeFull': the one reason a making building idles.
+ */
+export function roomFor(state: HearthState, job: JobId): boolean {
+  const outputs = JOB_DEFS[job].outputs;
+  if (outputs.length === 0) return true;
+  for (let i = 0; i < outputs.length; i++) {
+    if (storeRoom(state, outputs[i]!.res) >= 1) return true;
+  }
+  return false;
 }
 
-/** A raised site of the job's kind that still has room for goods; the first one if all are full. */
-function openSite(
-  state: HearthState,
-  job: JobId,
-): { site: BuildingState | null; any: BuildingState | null } {
+/** The raised building a job is worked at, or why it cannot be worked there. */
+function siteFor(state: HearthState, job: JobId): BuildingState | BlockReason {
   const kind = JOB_DEFS[job].site;
-  let any: BuildingState | null = null;
-  for (const b of state.buildings) {
-    if (b.kind !== kind || !b.built) continue;
-    any ??= b;
-    if (!siteFull(b)) return { site: b, any };
-  }
-  return { site: null, any };
+  const site = kind ? firstBuilt(state, kind) : null;
+  if (!site) return 'noBuilding';
+  return roomFor(state, job) ? site : 'storeFull';
 }
 
 /**
@@ -116,97 +117,31 @@ function gatherNode(state: HearthState): { node: number; urgent: boolean } {
 }
 
 /**
- * The loose wood or stone a hauler with nothing else to carry would fetch: whichever of the
- * two the store holds less of, then the fuller node. -1 when nothing lies out or nothing fits.
- */
-export function forageNode(state: HearthState): number {
-  const nodes = state.nodes;
-  let best = -1;
-  let bestStock = 0;
-  let bestAmount = 0;
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i]!;
-    if (n.amount < 1 || !FORAGE.res.includes(n.res) || storeRoom(state, n.res) < 1) continue;
-    const stock = state.stock[n.res];
-    if (best < 0 || stock < bestStock || (stock === bestStock && n.amount > bestAmount)) {
-      best = n.id;
-      bestStock = stock;
-      bestAmount = n.amount;
-    }
-  }
-  return best;
-}
-
-/** A hauler's trip is out to the meadow, not to a worksite. */
-export function foraging(k: KeeperState): boolean {
-  return k.haul !== null && k.haul.node !== undefined && k.haul.node >= 0;
-}
-
-/** At work fetching loose goods from the meadow: walking out, or bringing a load back. */
-export function fetchingLoose(k: KeeperState): boolean {
-  if (k.activity !== 'work' || k.job !== 'hauling') return false;
-  return k.haul ? foraging(k) : k.target.place === 'wild';
-}
-
-/**
  * How much a job is needed right now (0 = not at all), where it would happen, and what is
  * in the way if it cannot be done. `night` is true only for the keepers that keep night hours.
  */
 export function evalJob(state: HearthState, k: KeeperState, job: JobId, night: boolean): Eval {
   const def = JOB_DEFS[job];
   switch (job) {
-    case 'hauling': {
-      if (k.haul) {
-        if (!foraging(k)) return wanted(def.need, k.haul.site);
-        // Walking out for loose goods can be dropped for real work; a load is always brought in.
-        return wanted(k.haul.phase === 'back' ? def.need : FORAGE.need, -1, k.haul.node);
-      }
-      let best = -1;
-      let bestN = 0;
-      let total = 0;
-      let waiting = 0;
-      for (const b of state.buildings) {
-        if (!b.built) continue;
-        waiting += waitingTotal(b);
-        const n = haulable(state, b);
-        total += n;
-        if (n > bestN) {
-          bestN = n;
-          best = b.uid;
-        }
-      }
-      if (total === 0) {
-        // Nothing to carry from worksites: fetch loose wood and stone from the meadow, slowly.
-        const node = forageNode(state);
-        if (node >= 0) return wanted(FORAGE.need, -1, node);
-        return blockedBy(waiting > 0 ? 'storeFull' : 'nothingToHaul');
-      }
-      const full = total >= HEARTH.haulLoad;
-      return wanted(
-        full ? def.need : def.needLow + (def.need - def.needLow) * (total / HEARTH.haulLoad),
-        best,
-      );
-    }
     case 'lumber': {
-      const { site, any } = openSite(state, job);
-      if (!any) return blockedBy('noBuilding');
-      if (!site) return blockedBy('siteFull');
-      const wood = state.stock.wood + site.waiting.wood;
-      return wanted(wood < HEARTH.woodTarget ? def.need : def.needLow, site.uid);
+      const site = siteFor(state, job);
+      if (typeof site === 'string') return blockedBy(site);
+      // The woodpile is high enough: the saw rests until some of it is used.
+      if (state.stock.wood >= HEARTH.woodTarget) return blockedBy('plenty');
+      return wanted(def.need, site.uid);
     }
     case 'planting':
     case 'quarrying': {
-      const { site, any } = openSite(state, job);
-      if (!any) return blockedBy('noBuilding');
-      if (!site) return blockedBy('siteFull');
+      const site = siteFor(state, job);
+      if (typeof site === 'string') return blockedBy(site);
       return wanted(def.need, site.uid);
     }
     case 'watering': {
-      const { site, any } = openSite(state, job);
-      if (!any) return blockedBy('noBuilding');
-      if (!site) return blockedBy('siteFull');
-      // Water only does good on beds that are being planted.
-      return keeperOf(state, 'tumblemoss') ? wanted(def.need, site.uid) : NONE;
+      const site = firstBuilt(state, 'gardenBed');
+      if (!site) return blockedBy('noBuilding');
+      // Water only does good on beds that are being planted, and that have room to bear.
+      if (!keeperOf(state, 'tumblemoss') || !roomFor(state, 'planting')) return NONE;
+      return wanted(def.need, site.uid);
     }
     case 'gathering': {
       const { node, urgent } = gatherNode(state);
@@ -214,20 +149,18 @@ export function evalJob(state: HearthState, k: KeeperState, job: JobId, night: b
       return wanted(urgent ? def.need : def.needLow, -1, node);
     }
     case 'brewing': {
-      const { site, any } = openSite(state, job);
-      if (!any) return blockedBy('noBuilding');
-      if (!site) return blockedBy('siteFull');
-      const tonics = state.stock.tonics + site.waiting.tonics + (site.batch ? 1 : 0);
-      if (tonics >= HEARTH.tonicTarget) return NONE;
+      const site = siteFor(state, job);
+      if (typeof site === 'string') return blockedBy(site);
+      const tonics = state.stock.tonics + (site.batch ? 1 : 0);
+      if (tonics >= HEARTH.tonicTarget) return blockedBy('plenty');
       const spare = state.stock.berries - HEARTH.brewReserve;
-      if (!site.batch && spare < (def.inputs.berries ?? 0)) return blockedBy('needsBerries');
+      if (needsInputs(site) && spare < (def.inputs.berries ?? 0)) return blockedBy('needsBerries');
       return wanted(def.need, site.uid);
     }
     case 'smelting': {
-      const { site, any } = openSite(state, job);
-      if (!any) return blockedBy('noBuilding');
-      if (!site) return blockedBy('siteFull');
-      if (!site.batch && !canPay(state.stock, def.inputs)) return blockedBy('needsOre');
+      const site = siteFor(state, job);
+      if (typeof site === 'string') return blockedBy(site);
+      if (needsInputs(site) && !canPay(state.stock, def.inputs)) return blockedBy('needsOre');
       return wanted(night ? def.need : def.needLow, site.uid);
     }
     case 'building': {
@@ -276,35 +209,10 @@ const BLOCK_ORDER: readonly BlockReason[] = [
   'needsOre',
   'needsBerries',
   'storeFull',
-  'siteFull',
   'noBuilding',
   'nothingToGather',
-  'nothingToHaul',
+  'plenty',
 ];
-
-function nodeOf(state: HearthState, id: number) {
-  const nodes = state.nodes;
-  for (let i = 0; i < nodes.length; i++) if (nodes[i]!.id === id) return nodes[i]!;
-  return null;
-}
-
-/** Put down whatever a hauler is carrying (it brings it in on the way to supper or bed). */
-export function deliver(state: HearthState, k: KeeperState): void {
-  const h = k.haul;
-  if (!h) return;
-  k.haul = null;
-  let any = false;
-  for (const res of RESOURCES) {
-    if (h.load[res] > 0) {
-      putIn(state, res, h.load[res]);
-      any = true;
-    }
-  }
-  if (!any) return;
-  if (h.node !== undefined && h.node >= 0) {
-    state.events.push({ type: 'hauled', by: k.id, goods: nonZero(h.load), wild: true });
-  } else state.events.push({ type: 'hauled', by: k.id, goods: nonZero(h.load) });
-}
 
 export function nonZero(stock: Partial<Stock>): Partial<Stock> {
   const out: Partial<Stock> = {};
@@ -313,14 +221,12 @@ export function nonZero(stock: Partial<Stock>): Partial<Stock> {
 }
 
 function settle(
-  state: HearthState,
   k: KeeperState,
   activity: Activity,
   job: JobId | null,
   site: number,
   target: KeeperTarget,
 ): void {
-  if (k.haul && !(activity === 'work' && job === 'hauling')) deliver(state, k);
   k.activity = activity;
   k.job = job;
   k.site = site;
@@ -332,20 +238,8 @@ function restTarget(state: HearthState, k: KeeperState): KeeperTarget {
   return nest ? { place: 'nest', uid: nest.uid } : HEARTH_TARGET;
 }
 
-function targetFor(state: HearthState, k: KeeperState, c: Cand): KeeperTarget {
-  if (c.activity === 'work') {
-    if (c.job === 'hauling') {
-      if (k.haul?.phase === 'back') {
-        const store = firstBuilt(state, 'storeShelf');
-        return store ? { place: 'store', uid: store.uid } : HEARTH_TARGET;
-      }
-      if (k.haul ? foraging(k) : c.node >= 0) {
-        return { place: 'wild', uid: k.haul?.node ?? c.node };
-      }
-      return { place: 'worksite', uid: k.haul ? k.haul.site : c.site };
-    }
-    if (c.job === 'gathering') return { place: 'wild', uid: c.node };
-  }
+function targetFor(c: Cand): KeeperTarget {
+  if (c.activity === 'work' && c.job === 'gathering') return { place: 'wild', uid: c.node };
   return c.site >= 0 ? { place: 'worksite', uid: c.site } : HEARTH_TARGET;
 }
 
@@ -359,17 +253,17 @@ export function chooseTask(state: HearthState, k: KeeperState, phase: Phase): vo
   k.blocked = null;
   k.blockedJob = null;
   if (phase === 'dusk') {
-    settle(state, k, 'supper', null, -1, HEARTH_TARGET);
+    settle(k, 'supper', null, -1, HEARTH_TARGET);
     return;
   }
   const nightWorker = worksNights(k.id);
   const onShift = state.nightShift === k.id && t < HEARTH.nightShiftUntil;
   if (phase === 'night' && !nightWorker && !onShift) {
-    settle(state, k, 'sleep', null, -1, restTarget(state, k));
+    settle(k, 'sleep', null, -1, restTarget(state, k));
     return;
   }
   if (phase === 'day' && k.workedNight && t < HEARTH.napUntil) {
-    settle(state, k, 'sleep', null, -1, restTarget(state, k));
+    settle(k, 'sleep', null, -1, restTarget(state, k));
     return;
   }
   const night = phase === 'night' && nightWorker;
@@ -419,104 +313,100 @@ export function chooseTask(state: HearthState, k: KeeperState, phase: Phase): vo
   }
   if (!best) {
     if (phase === 'night') {
-      settle(state, k, 'sleep', null, -1, restTarget(state, k));
+      settle(k, 'sleep', null, -1, restTarget(state, k));
       return;
     }
-    settle(state, k, 'idle', null, -1, HEARTH_TARGET);
+    settle(k, 'idle', null, -1, HEARTH_TARGET);
     return;
   }
   // Stay with the work in hand unless something else is clearly more needed.
-  // Fetching loose goods is never held on to: any real work takes its place at once.
-  const stopgap = current !== null && current.job === 'hauling' && current.need === FORAGE.need;
-  const margin = stopgap ? 0 : HEARTH.switchMargin;
-  const pick = current && best.need <= current.need + margin ? current : best;
-  settle(state, k, pick.activity, pick.job, pick.site, targetFor(state, k, pick));
+  const pick = current && best.need <= current.need + HEARTH.switchMargin ? current : best;
+  settle(k, pick.activity, pick.job, pick.site, targetFor(pick));
   if (pick.activity === 'work' && pick.job === 'gathering') k.target.uid = pick.node;
 }
 
-/** Add work to a site's outputs; whole units are left waiting there until the site is full. */
-function produce(state: HearthState, b: BuildingState, job: JobId, amount: number): void {
+/** A batch building takes inputs for its next unit, unless a Hollow's cold has that unit. */
+function needsInputs(b: BuildingState): boolean {
+  return !b.batch && (b.cold[0] ?? 0) <= 0;
+}
+
+/**
+ * One thing a keeper made goes into the store, there and then (D-055). The `hauled` event is
+ * a picture cue for the scene (the keeper seen carrying a bundle in); no rule reads it.
+ */
+function store(state: HearthState, k: KeeperState, b: BuildingState, res: ResourceId): void {
+  putIn(state, res, 1);
+  state.tally.made[res] += 1;
+  state.events.push({ type: 'hauled', by: k.id, goods: { [res]: 1 }, from: b.uid });
+}
+
+/**
+ * Add work to a building's outputs; each whole unit is in the store at once. An output the
+ * store has no room for is held just short of its next unit, so nothing is lost. While a
+ * Hollow's cold is on the building, the units it makes are lost instead of stored.
+ */
+function produce(
+  state: HearthState,
+  k: KeeperState,
+  b: BuildingState,
+  job: JobId,
+  amount: number,
+): void {
   const outputs = JOB_DEFS[job].outputs;
   for (let i = 0; i < outputs.length; i++) {
     const out = outputs[i]!;
     b.acc[i] = (b.acc[i] ?? 0) + (out.perDay / WORK_DAY) * amount;
     while (b.acc[i]! >= 1) {
-      if (siteFull(b)) {
+      if ((b.cold[i] ?? 0) > 0) {
+        b.acc[i]! -= 1;
+        b.cold[i]! -= 1;
+        state.tally.snuffed[out.res] += 1;
+        continue;
+      }
+      if (storeRoom(state, out.res) < 1) {
         b.acc[i] = 0.999;
         break;
       }
       b.acc[i]! -= 1;
-      leaveAtSite(state, b, out.res);
+      store(state, k, b, out.res);
     }
   }
 }
 
-/** Brewing and smelting: take the inputs for one unit from the store, then work it through. */
-function produceBatch(state: HearthState, b: BuildingState, job: JobId, amount: number): boolean {
+/**
+ * Brewing and smelting: take the inputs for one unit from the store, then work it through.
+ * A unit a Hollow's cold has claimed takes no inputs and is lost when it is finished.
+ */
+function produceBatch(
+  state: HearthState,
+  k: KeeperState,
+  b: BuildingState,
+  job: JobId,
+  amount: number,
+): boolean {
   const def = JOB_DEFS[job];
-  if (!b.batch) {
-    if (!canPay(state.stock, def.inputs) || siteFull(b)) return false;
+  const out = def.outputs[0]!;
+  const cold = (b.cold[0] ?? 0) > 0;
+  if (!b.batch && !cold) {
+    if (!canPay(state.stock, def.inputs) || storeRoom(state, out.res) < 1) return false;
     pay(state, def.inputs);
     b.batch = true;
   }
-  const out = def.outputs[0]!;
   b.acc[0] = (b.acc[0] ?? 0) + (out.perDay / WORK_DAY) * amount;
-  if (b.acc[0]! >= 1) {
+  if (b.acc[0]! < 1) return true;
+  if (cold) {
+    b.acc[0]! -= 1;
+    b.cold[0]! -= 1;
+    b.batch = false;
+    state.tally.snuffed[out.res] += 1;
+  } else if (storeRoom(state, out.res) < 1) {
+    b.acc[0] = 0.999;
+  } else {
     b.acc[0]! -= 1;
     b.batch = false;
-    leaveAtSite(state, b, out.res);
+    store(state, k, b, out.res);
   }
   return true;
-}
-
-function haulStep(state: HearthState, k: KeeperState, work: number): void {
-  if (!k.haul) {
-    k.haul =
-      k.target.place === 'wild'
-        ? { site: -1, node: k.target.uid, phase: 'out', t: FORAGE.legSeconds, load: zeroStock() }
-        : { site: k.site, phase: 'out', t: HEARTH.haulLegSeconds, load: zeroStock() };
-  }
-  const h = k.haul;
-  h.t -= work;
-  if (h.t > 0) return;
-  if (h.phase === 'out' && h.node !== undefined && h.node >= 0) {
-    // At the deadwood or the loose stone: pick up a small load, if any is left and fits.
-    const node = nodeOf(state, h.node);
-    const n = node ? Math.min(Math.floor(node.amount), FORAGE.load, storeRoom(state, node.res)) : 0;
-    if (!node || n <= 0) {
-      k.haul = null;
-      return;
-    }
-    node.amount -= n;
-    h.load[node.res] += n;
-    h.phase = 'back';
-    h.t = FORAGE.legSeconds;
-    const store = firstBuilt(state, 'storeShelf');
-    k.target = store ? { place: 'store', uid: store.uid } : HEARTH_TARGET;
-  } else if (h.phase === 'out') {
-    const b = buildingOf(state, h.site);
-    let room = HEARTH.haulLoad;
-    if (b) {
-      for (const res of RESOURCES) {
-        const n = Math.min(b.waiting[res], storeRoom(state, res), room);
-        if (n <= 0) continue;
-        b.waiting[res] -= n;
-        state.tally.taken[res] += n;
-        h.load[res] += n;
-        room -= n;
-      }
-    }
-    if (room === HEARTH.haulLoad) {
-      k.haul = null;
-      return;
-    }
-    h.phase = 'back';
-    h.t = HEARTH.haulLegSeconds;
-    const store = firstBuilt(state, 'storeShelf');
-    k.target = store ? { place: 'store', uid: store.uid } : HEARTH_TARGET;
-  } else {
-    deliver(state, k);
-  }
 }
 
 /** Finish a gear step: the traveller's gear goes up a level. */
@@ -537,20 +427,15 @@ export function applyTask(state: HearthState, k: KeeperState, dt: number, watere
   if (k.activity === 'work' && k.job) {
     const site = k.site >= 0 ? buildingOf(state, k.site) : null;
     switch (k.job) {
-      case 'hauling':
-        // Fetching loose goods is a stopgap, not a day's work: it teaches the keeper nothing.
-        useful = !fetchingLoose(k);
-        haulStep(state, k, work);
-        break;
       case 'lumber':
       case 'quarrying':
-        if (site) produce(state, site, k.job, work * levelMult(site));
+        if (site) produce(state, k, site, k.job, work * levelMult(site));
         break;
       case 'planting':
         // Tumblemoss tends every bed; each grows on its own.
         for (const b of state.buildings) {
           if (b.kind !== 'gardenBed' || !b.built) continue;
-          produce(state, b, 'planting', work * levelMult(b) * (watered ? 2 : 1));
+          produce(state, k, b, 'planting', work * levelMult(b) * (watered ? 2 : 1));
         }
         break;
       case 'gathering': {
@@ -558,16 +443,17 @@ export function applyTask(state: HearthState, k: KeeperState, dt: number, watere
         if (k.acc >= 1) {
           k.acc -= 1;
           const node = state.nodes.find((n) => n.id === k.target.uid);
-          if (node && node.amount >= 1) {
+          if (node && node.amount >= 1 && storeRoom(state, node.res) >= 1) {
             node.amount -= 1;
             putIn(state, node.res, 1);
+            state.events.push({ type: 'hauled', by: k.id, goods: { [node.res]: 1 }, wild: true });
           }
         }
         break;
       }
       case 'brewing':
       case 'smelting':
-        useful = site ? produceBatch(state, site, k.job, work * levelMult(site)) : false;
+        useful = site ? produceBatch(state, k, site, k.job, work * levelMult(site)) : false;
         break;
       case 'building':
         if (site && underWork(site)) contribute(state, site, work * HEARTH.builderMult);
@@ -596,7 +482,9 @@ export function applyTask(state: HearthState, k: KeeperState, dt: number, watere
       if (gear.job.progress >= def.effort) finishGear(state, k.id, gear.job);
     }
   } else {
-    useful = false;
+    // A keeper resting because there is plenty of what it makes has done its day's work:
+    // the rest counts towards its skill, so a full woodpile never costs it a day.
+    useful = k.activity === 'idle' && k.blocked === 'plenty';
   }
   if (useful) {
     k.workedToday += dt;

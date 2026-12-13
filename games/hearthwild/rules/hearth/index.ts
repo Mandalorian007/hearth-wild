@@ -8,23 +8,25 @@ export {
   addLoot,
   cancelPlan,
   craftAt,
+  eatFromStore,
   fillPack,
   gatherByHand,
   gearLock,
   hasNest,
-  haulByHand,
   helpBuild,
   helpCraft,
   hungerShort,
   markSeen,
   moveBuilding,
   packCapacity,
+  packForRoad,
   packRoom,
   packToSupper,
   placePlan,
   planCost,
   planLock,
   queueUpgrade,
+  roadPack,
   setLoadout,
   setPack,
   setPin,
@@ -56,21 +58,20 @@ export {
   dayFraction,
   effortOf,
   inHearthLight,
+  isCold,
   isLit,
   keeperOf,
   nestOf,
   phaseOf,
   radiusAt,
-  siteCap,
   slotsFor,
   storeCapacity,
   tierOfSkill,
   underWork,
-  waitingTotal,
   warmRadius,
   warmth,
 } from './core';
-export { chooseTask, fetchingLoose } from './keepers';
+export { chooseTask, roomFor } from './keepers';
 export {
   callNight,
   createPractice,
@@ -112,5 +113,5 @@ export {
   warmthProgress,
   whatsNew,
 } from './selectors';
-export { drainEvents, stepHearth } from './sim';
+export { coldCost, drainEvents, stepHearth } from './sim';
 export type * from './types';

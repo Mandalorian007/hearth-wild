@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { GRID, HEARTH } from '../../content/hearth';
-import { RESOURCES } from '../types';
+import { JOB_DEFS } from '../../content/keepers';
+import { type BuildingId, RESOURCES } from '../types';
 import { addLoot, setPin } from './actions';
-import { keeperOf } from './core';
+import { isCold, keeperOf, takeOut } from './core';
 import { ledgerRows } from './selectors';
-import { auditBooks, build, clear, days, home, nestAll, runTo, waitingAll } from './testkit';
+import { coldCost } from './sim';
+import { auditBooks, build, clear, days, home, madeAll, nestAll, run, runTo } from './testkit';
 import type { HearthEvent, HearthState } from './types';
 
 type Hollow = Extract<HearthEvent, { type: 'hollow' }>;
@@ -40,29 +42,34 @@ describe('the Hollow at the edge of the light', () => {
     expect(state.tally.snuffed).toEqual(home([]).tally.snuffed);
   });
 
-  it('snuffs the goods waiting at a worksite outside the light, and nothing else', () => {
+  it('leaves a making building outside the light cold: the next goods it makes are lost', () => {
     const state = home(['twigjack']);
     nestAll(state);
     const mill = build(state, 'sawmill', FAR);
     setPin(state, 'twigjack', 'lumber');
+    const cost = coldCost(mill);
+    // A quarter of a day's wood at this level, as the hearth numbers say.
+    expect(cost).toEqual({
+      wood: Math.round(JOB_DEFS.lumber.outputs[0]!.perDay * HEARTH.snuffShare),
+    });
     let snuffs = 0;
     for (let night = 0; night < 12; night++) {
       addLoot(state, { berries: 20 });
+      takeOut(state, 'wood', state.stock.wood);
       runTo(state, HEARTH.hollowAt - 0.01);
       const stock = { ...state.stock };
-      const waiting = mill.waiting.wood;
       const keepers = JSON.stringify(state.keepers.map((k) => [k.id, k.fed, k.rested, k.skill]));
       const built = state.buildings.length;
       const seen = hollows(runTo(state, HEARTH.hollowAt + 0.01));
       if (seen.length === 0) continue;
+      snuffs++;
       const h = seen[0]!;
-      expect(h.building).toBe(mill.uid);
-      if (waiting > 0) {
-        snuffs++;
-        expect(h).toMatchObject({ outcome: 'snuffed', kind: 'sawmill', lost: { wood: waiting } });
-        expect(mill.waiting.wood).toBe(0);
-      } else expect(h.outcome).toBe('prowled');
-      // The store, the keepers and the buildings are untouched.
+      expect(h).toMatchObject({ outcome: 'snuffed', building: mill.uid, kind: 'sawmill' });
+      expect(h.lost).toEqual(cost);
+      // Hit again before it has paid, it is no colder: the cost is set, never added.
+      expect(mill.cold[0]).toBe(cost.wood);
+      expect(isCold(mill)).toBe(true);
+      // The store, the keepers and the buildings are untouched: nothing made is ever taken.
       expect(state.stock).toEqual(stock);
       expect(JSON.stringify(state.keepers.map((k) => [k.id, k.fed, k.rested, k.skill]))).toBe(
         keepers,
@@ -74,17 +81,71 @@ describe('the Hollow at the edge of the light', () => {
       expect(state.hollow).toBeNull();
     }
     expect(snuffs).toBeGreaterThan(2);
-    expect(state.tally.snuffed.wood).toBeGreaterThan(0);
     expect(auditBooks(state)).toEqual([]);
   });
 
-  it('only prowls where nothing is waiting', () => {
+  it('pays the cold with the next goods made, then the building is warm again', () => {
+    const state = home(['twigjack'], { berries: 40 });
+    nestAll(state);
+    const mill = build(state, 'sawmill', FAR);
+    setPin(state, 'twigjack', 'lumber');
+    runTo(state, 0);
+    clear(state, 'wood');
+    state.tally.made.wood = 0;
+    mill.acc[0] = 0;
+    mill.cold[0] = 3;
+    const perDay = JOB_DEFS.lumber.outputs[0]!.perDay;
+    const made = Math.floor((perDay * 0.5) / HEARTH.duskAt);
+    const events = runTo(state, 0.5);
+    expect(state.tally.snuffed.wood).toBe(3);
+    expect(state.stock.wood).toBe(made - 3);
+    expect(madeAll(state).wood).toBe(made - 3);
+    expect(events.filter((e) => e.type === 'hauled')).toHaveLength(made - 3);
+    expect(isCold(mill)).toBe(false);
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('takes no berries for a tonic the cold will have', () => {
+    const state = home(['pailican'], { berries: 60 });
+    nestAll(state);
+    const still = build(state, 'still', FAR);
+    setPin(state, 'pailican', 'brewing');
+    runTo(state, 0);
+    still.cold[0] = 1;
+    const berries = state.stock.berries;
+    const brewed = () => state.tally.snuffed.tonics + madeAll(state).tonics;
+    while (brewed() < 1) run(state, 1);
+    expect(state.tally.snuffed.tonics).toBe(1);
+    expect(state.stock.tonics).toBe(0);
+    expect(state.stock.berries).toBe(berries);
+    while (brewed() < 2) run(state, 1);
+    expect(state.stock.tonics).toBe(1);
+    expect(state.stock.berries).toBe(berries - (JOB_DEFS.brewing.inputs.berries ?? 0));
+  });
+
+  it('costs each making building a quarter day of what it makes, at least one', () => {
+    const state = home([]);
+    const cost = (kind: BuildingId) => coldCost(build(state, kind));
+    expect(cost('sawmill')).toEqual({ wood: 3 });
+    expect(cost('gardenBed')).toEqual({ berries: 1 });
+    expect(cost('still')).toEqual({ tonics: 1 });
+    expect(cost('quarry')).toEqual({ stone: 2, ore: 1 });
+    expect(cost('forge')).toEqual({ ingots: 2 });
+    expect(cost('dynamo')).toEqual({});
+    expect(coldCost({ ...state.buildings[0]!, kind: 'nest' })).toEqual({});
+  });
+
+  it('goes for a making building before any other, and only prowls where nothing is made', () => {
     const state = home(['twigjack']);
     build(state, 'nest', FAR);
     nestAll(state);
     const seen = hollows(nights(state, 10));
     expect(seen.length).toBeGreaterThan(2);
     for (const h of seen) expect(h).toMatchObject({ outcome: 'prowled', kind: 'nest', lost: {} });
+    const mill = build(state, 'sawmill', { x: FAR.x - 6, y: FAR.y });
+    const after = hollows(nights(state, 10));
+    expect(after.length).toBeGreaterThan(2);
+    for (const h of after) expect(h).toMatchObject({ outcome: 'snuffed', building: mill.uid });
   });
 
   it('never touches the store, wherever the store stands', () => {
@@ -94,12 +155,11 @@ describe('the Hollow at the edge of the light', () => {
     store.x = FAR.x;
     store.y = FAR.y;
     const before = { wood: state.stock.wood, stone: state.stock.stone };
-    setPin(state, 'twigjack', 'hauling');
     const seen = hollows(nights(state, 10));
     for (const h of seen) expect(h.outcome).toBe('light');
-    // Nothing is lost (the pinned hauler may add loose wood and stone it fetched by day).
-    expect(state.stock.wood).toBeGreaterThanOrEqual(before.wood);
-    expect(state.stock.stone).toBeGreaterThanOrEqual(before.stone);
+    // Nothing is lost.
+    expect(state.stock.wood).toBe(before.wood);
+    expect(state.stock.stone).toBe(before.stone);
   });
 
   it('turns back from Glimmoth on watch, even with worksites out in the dark', () => {
@@ -111,7 +171,8 @@ describe('the Hollow at the edge of the light', () => {
     expect(seen.length).toBeGreaterThan(2);
     for (const h of seen) expect(h).toMatchObject({ outcome: 'watch', building: -1 });
     expect(state.tally.snuffed.wood).toBe(0);
-    expect(mill.waiting.wood).toBeGreaterThan(0);
+    expect(isCold(mill)).toBe(false);
+    expect(state.stock.wood).toBeGreaterThan(0);
   });
 
   it('is not turned back by a hungry Glimmoth', () => {
@@ -165,7 +226,8 @@ describe('the dynamo and the lamps', () => {
     expect(seen.length).toBeGreaterThan(2);
     for (const h of seen) expect(h.outcome).toBe('lamps');
     expect(state.tally.snuffed.wood).toBe(0);
-    expect(mill.waiting.wood).toBeGreaterThan(0);
+    expect(isCold(mill)).toBe(false);
+    expect(state.stock.wood).toBeGreaterThan(0);
   });
 
   it('lets one keeper work a night shift under the lamps, then sleep until dawn', () => {
@@ -177,9 +239,9 @@ describe('the dynamo and the lamps', () => {
     expect(state.nightShift).toBe('twigjack');
     const twig = keeperOf(state, 'twigjack')!;
     expect(twig).toMatchObject({ activity: 'work', job: 'lumber' });
-    const before = waitingAll(state).wood;
+    const before = madeAll(state).wood;
     runTo(state, HEARTH.nightShiftUntil + 0.02);
-    expect(waitingAll(state).wood).toBeGreaterThan(before);
+    expect(madeAll(state).wood).toBeGreaterThan(before);
     expect(twig.activity).toBe('sleep');
     runTo(state, 0.95);
     expect(twig.activity).toBe('sleep');

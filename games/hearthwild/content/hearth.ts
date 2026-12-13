@@ -1,5 +1,5 @@
 /**
- * Hearth numbers (rules-hearth): time, light, rank, hauling, the meadow grid and its wild
+ * Hearth numbers (rules-hearth): time, light, rank, the Hollow's cold, the meadow grid and its wild
  * nodes. What the road hands out is in content/regions.ts (`REGION_NODES`, `REGION_LIGHT`).
  * Data only.
  */
@@ -37,17 +37,19 @@ export const HEARTH = {
   kindlePerDay: 2.5,
   kindleDecayPerDay: 0.6,
 
-  /** Hauling: one leg (out or back) in seconds at full pace, and goods per trip. */
-  haulLegSeconds: 6,
-  haulLoad: 12,
+  /**
+   * A Hollow that reaches a making building outside the light leaves it cold: this share of a
+   * work day of what it makes (at its level, at least one of each) is lost, the next it makes.
+   * A quarter day: 3 wood at a sawmill, 1 berry at a bed, 1 tonic, 2 stone and 1 ore, 2 ingots.
+   */
+  snuffShare: 0.25,
   /** The traveller's hands (how long a pick takes and from how near is in content/gather.ts). */
   handGather: 2,
-  handCarry: 12,
   /** Effort per second the traveller adds while holding E at a building site. */
   travellerBuildRate: 2,
   /** Effort per second the traveller adds while holding E at a bench where gear is being made. */
   travellerCraftRate: 2,
-  /** Fewer berries than this in the pack and the hearth says so before the road. */
+  /** Fewer berries than this for the road and the hearth says so before the traveller leaves. */
   fewBerries: 3,
   /** Grubble on the building job raises plans this many times faster. */
   builderMult: 3,

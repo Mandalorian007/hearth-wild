@@ -243,20 +243,18 @@ describe('the sky and the clock', () => {
 });
 
 describe('one job for E at a bench', () => {
-  it('keeps a bench making gear as the gear spot, though goods wait there', () => {
+  it('makes a bench the gear spot while gear is made there', () => {
     const state = home(['twigjack'], { berries: 40, wood: 80, stone: 80, fibre: 80 });
     nestAll(state);
     const mill = build(state, 'sawmill');
     run(state, 2);
     const spots: Spot[] = [];
-    mill.waiting.wood = 5;
     let n = collectSpots(state, [], spots);
     expect(
       spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
         ?.kind,
-    ).toBe('haul');
+    ).toBe('bench');
     expect(queueUpgrade(state, 'staff').ok).toBe(true);
-    mill.waiting.wood = 5;
     n = collectSpots(state, [], spots);
     expect(
       spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
