@@ -1,0 +1,310 @@
+/** Hearth sim state, events and results (contract C2). Plain JSON-serialisable data only. */
+import type { GearId } from '../../content/gear';
+import type { HearthLineId, LineParams } from '../../content/lines/hearth';
+import type {
+  BlessingId,
+  BuildingId,
+  JobId,
+  KeeperId,
+  ResourceId,
+  Rng,
+  Stock,
+  Tier,
+} from '../types';
+
+export type Phase = 'day' | 'dusk' | 'night';
+
+/** What a keeper is doing right now. */
+export type Activity = 'work' | 'raise' | 'craft' | 'supper' | 'sleep' | 'idle';
+
+/** Why a keeper cannot do (one of) its jobs. */
+export type BlockReason =
+  | 'noBuilding'
+  | 'needsOre'
+  | 'needsBerries'
+  | 'siteFull'
+  | 'storeFull'
+  | 'nothingToHaul'
+  | 'nothingToGather';
+
+/**
+ * Where a keeper is headed, so a scene can walk it there. `uid` is a building uid for
+ * 'worksite' | 'store' | 'nest', a wild node id for 'wild', and -1 for 'hearth'.
+ * `keeperTargetPos` turns it into world px.
+ */
+export interface KeeperTarget {
+  place: 'worksite' | 'store' | 'nest' | 'hearth' | 'wild';
+  uid: number;
+}
+
+/** A hauling trip in progress: out to a worksite, back to the store with a load. */
+export interface HaulTrip {
+  site: number;
+  phase: 'out' | 'back';
+  /** Seconds left on this leg at full pace. */
+  t: number;
+  load: Stock;
+}
+
+export interface KeeperState {
+  id: KeeperId;
+  arrivedDay: number;
+  /** Ate at the last supper. False = Hungry: half pace, blessing dimmed. */
+  fed: boolean;
+  /** Slept in a nest last night. False = Tired: half pace, blessing dimmed. */
+  rested: boolean;
+  /** Good work days so far; thresholds give mastery and the blessing's tier. */
+  skill: number;
+  /** The job it is pinned to, or null for Auto. */
+  pin: JobId | null;
+  activity: Activity;
+  /** The job being worked when `activity` is 'work', else null. */
+  job: JobId | null;
+  /** Building uid of the worksite / building site / gear bench in use, else -1. */
+  site: number;
+  target: KeeperTarget;
+  /** The most useful thing in the way of its work, if any (shown in the ledger). */
+  blocked: BlockReason | null;
+  /** The job `blocked` is about. */
+  blockedJob: JobId | null;
+  haul: HaulTrip | null;
+  /** Progress toward the next unit gathered. */
+  acc: number;
+  /** Seconds of useful work since dawn. */
+  workedToday: number;
+  /** Worked through last night; naps in the morning. */
+  workedNight: boolean;
+}
+
+export interface BuildingState {
+  uid: number;
+  kind: BuildingId;
+  /** Top-left grid cell. */
+  x: number;
+  y: number;
+  level: number;
+  /** False while it is still a plan being raised. */
+  built: boolean;
+  /** True while a paid upgrade is being raised. The building keeps working meanwhile. */
+  upgrading: boolean;
+  /** Effort put in so far toward `effortOf(building)`. */
+  progress: number;
+  /** Goods made here and not yet hauled to the store. */
+  waiting: Stock;
+  /** Fractions of the next unit of each output. */
+  acc: number[];
+  /** Inputs for one unit have been taken from the store (brewing, smelting). */
+  batch: boolean;
+  /** Dynamo only: nights of lamplight stored. */
+  charge: number;
+  /** Nest only: who sleeps here. */
+  owner: KeeperId | null;
+  /** What the plan cost when it was set down (returned if it is taken back). */
+  paid: Partial<Stock>;
+}
+
+export interface WildNodeState {
+  id: number;
+  res: ResourceId;
+  x: number;
+  y: number;
+  amount: number;
+  max: number;
+  regrow: number;
+}
+
+export interface GearJob {
+  gear: GearId;
+  toLevel: number;
+  progress: number;
+}
+
+export type HollowOutcome = 'light' | 'lamps' | 'watch' | 'snuffed' | 'prowled';
+
+/** A Hollow at the edge of the light tonight, for the scene to show. */
+export interface HollowVisit {
+  outcome: HollowOutcome;
+  /** Building uid it went for, or -1 when it turned back at the edge. */
+  target: number;
+}
+
+export interface NewsItem {
+  id: HearthLineId;
+  params: LineParams;
+}
+
+/** Running totals that make the books checkable: stock = into − out, waiting = made − taken − snuffed. */
+export interface Tally {
+  into: Stock;
+  out: Stock;
+  made: Stock;
+  taken: Stock;
+  snuffed: Stock;
+}
+
+export interface HearthState {
+  version: 1;
+  rng: Rng;
+  /** Day count, from 1. */
+  day: number;
+  /** Seconds into the day, 0 = dawn. Whole ticks. */
+  time: number;
+  /** Seconds stepped but not yet ticked. */
+  acc: number;
+  stock: Stock;
+  /** Resources the store has ever held (stock chips show only these). */
+  seen: ResourceId[];
+  keepers: KeeperState[];
+  buildings: BuildingState[];
+  nextUid: number;
+  nodes: WildNodeState[];
+  /** Plans the traveller may place. */
+  plans: BuildingId[];
+  /** Carried blessings by slot; always `MAX_SLOTS` long. */
+  loadout: (BlessingId | null)[];
+  gear: Record<GearId, number>;
+  gearQueue: GearJob[];
+  pack: { berries: number; tonics: number };
+  /** Light returned from the blight, in total. */
+  light: number;
+  /** Cached rank and open slots, so a rise is noticed once. */
+  rank: number;
+  slots: number;
+  /** Kilnback's kindling, 0..1. */
+  kindle: number;
+  lampsLit: boolean;
+  /** The keeper working tonight's lamp-lit shift, if any. */
+  nightShift: KeeperId | null;
+  hollow: HollowVisit | null;
+  /** Things that are new since `markSeen`. */
+  news: NewsItem[];
+  /** Events not yet drained by `stepHearth`. */
+  events: HearthEvent[];
+  tally: Tally;
+}
+
+export type HearthEvent =
+  | { type: 'dawn'; day: number }
+  | { type: 'dusk'; day: number }
+  | { type: 'night'; day: number }
+  | { type: 'ate'; keeper: KeeperId; berries: number }
+  | { type: 'wentHungry'; keeper: KeeperId }
+  | { type: 'sleptRough'; keeper: KeeperId }
+  | { type: 'lampsLit' }
+  | { type: 'lampsDark'; reason: 'charge' | 'hungry' }
+  | { type: 'nightShift'; keeper: KeeperId }
+  | {
+      type: 'hollow';
+      outcome: HollowOutcome;
+      /** Building uid, or -1. */
+      building: number;
+      kind: BuildingId | null;
+      lost: Partial<Stock>;
+    }
+  | { type: 'hauled'; by: KeeperId | 'traveller'; goods: Partial<Stock> }
+  | { type: 'built'; uid: number; kind: BuildingId }
+  | { type: 'upgraded'; uid: number; kind: BuildingId; level: number }
+  | { type: 'gearFinished'; gear: GearId; level: number; keeper: KeeperId }
+  | { type: 'tierRose'; keeper: KeeperId; blessing: BlessingId; tier: Tier }
+  | { type: 'rankRose'; rank: number }
+  | { type: 'slotOpened'; slots: number }
+  | { type: 'planUnlocked'; plan: BuildingId };
+
+/** An action's answer: ok (with extras), or the line id that says why not. */
+export type Ok<T = Record<never, never>> = { ok: true } & T;
+export interface No {
+  ok: false;
+  reason: HearthLineId;
+  params: LineParams;
+}
+export type Result<T = Record<never, never>> = Ok<T> | No;
+
+export type Tone = 'good' | 'care' | 'neutral';
+
+export interface ReportLine {
+  id: HearthLineId;
+  params: LineParams;
+  tone: Tone;
+}
+
+export interface HomecomingReport {
+  kind: 'away' | 'rest';
+  /** Days asked for (0 for a rest). */
+  days: number;
+  fromDay: number;
+  toDay: number;
+  /** Net change of the store while away, per resource. */
+  delta: Stock;
+  lines: ReportLine[];
+  /** Everything that happened, in order, for a scene that wants to replay it. */
+  events: HearthEvent[];
+}
+
+export interface BlessingStatus {
+  blessing: BlessingId;
+  /** Tier from the keeper's mastery. */
+  tier: Tier;
+  /** Tier as carried: one lower (never below I) while dimmed. */
+  effectiveTier: Tier;
+  dimmed: boolean;
+  reason: 'hungry' | 'tired' | null;
+}
+
+export interface LineRef {
+  id: HearthLineId;
+  params: LineParams;
+}
+
+export interface LedgerRow {
+  keeper: KeeperId;
+  doing: LineRef;
+  state: LineRef;
+  /** What would fix it, when something is wrong. */
+  fix: LineRef | null;
+  jobs: readonly [JobId, JobId];
+  pin: JobId | null;
+  blessing: BlessingStatus;
+  /** 0..1 toward the next tier (1 at Tier III). */
+  skillProgress: number;
+}
+
+export interface PlanRow {
+  kind: BuildingId;
+  /** Building uid when this row is an upgrade of something standing, else -1. */
+  upgradeOf: number;
+  /** Level this row builds. */
+  level: number;
+  cost: Partial<Stock>;
+  /** What the store holds of each resource in `cost`. */
+  have: Partial<Stock>;
+  affordable: boolean;
+  /** Why it cannot be chosen right now (rank, limit), or null. */
+  locked: LineRef | null;
+  w: number;
+  h: number;
+}
+
+export interface GearRow {
+  gear: GearId;
+  level: number;
+  /** The next step, or null at the top. */
+  next: {
+    level: number;
+    cost: Partial<Stock>;
+    have: Partial<Stock>;
+    affordable: boolean;
+    maker: KeeperId;
+    at: BuildingId;
+    locked: LineRef | null;
+  } | null;
+  /** 0..1 when a step is being made, else null. */
+  progress: number | null;
+}
+
+export interface StockChip {
+  res: ResourceId;
+  n: number;
+  cap: number;
+  /** Made but still waiting at worksites. */
+  waiting: number;
+}
