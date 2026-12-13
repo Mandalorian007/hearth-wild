@@ -111,6 +111,11 @@ test.describe('befriend', () => {
     await expect(road).toHaveAttribute('data-hollows', '0');
     expect(await flowState(page)).toBe('befriend');
     await shot(page, 'befriend-r8/1280-1-fall');
+    // It says so in words, and the fight's buttons and goal are put away.
+    await expect(road).toHaveAttribute('data-prompt', 'glade.mending');
+    await expect(road.locator('.hwx-prompt')).toContainText('The fight is over');
+    await expect(road.locator('.hwx-bar')).toBeHidden();
+    await expect(road.locator('.hw-objective')).toBeHidden();
     // The fight's keys do nothing now and say nothing: the page stays as it is.
     const said = await road.locator('.hwx-prompt').textContent();
     for (const key of ['KeyJ', 'Space', 'KeyQ', 'Digit1']) await tap(page, key);
@@ -127,6 +132,9 @@ test.describe('befriend', () => {
     await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.ring');
     await expect(root.locator('.hwx-prompt')).toContainText('The glade is safe now');
     await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
+    // No creature yet, so nothing to read: no trust bar and no mood until it has stepped out.
+    await expect(root.locator('.hwm-trust')).toBeHidden();
+    await expect(root.locator('.hwm-why')).toBeHidden();
     await shot(page, 'befriend-r8/1280-3-ring');
     // The creature steps out, and the befriending begins right there.
     await until(
@@ -137,6 +145,7 @@ test.describe('befriend', () => {
     // One prompt at a time. It opens looking away, not yet having seen you: watch.
     await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
     await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.arriving');
+    await expect(root.locator('.hwm-trust')).toBeVisible();
     await shot(page, 'befriend-r8/1280-4-first-prompt');
     // A press before it has ever looked is ignored, and spends nothing. (Pressed at once: the
     // line is only true, and only shown, until its first look, a couple of seconds in. Every
@@ -539,6 +548,10 @@ test.describe('befriend by touch, on a small phone, after the Warden', () => {
     const road = await wardenFalls(page, 'highDraught', '&berries=4');
     await expect(road).toHaveAttribute('data-status', 'cleared');
     await shot(page, 'befriend-r8/667-1-fall');
+    // The fight's buttons go with the fight, the moment the Warden falls.
+    for (const gone of ['strike', 'sidestep', 'eat']) {
+      await expect(page.locator(`.hw-tb[data-touch="${gone}"]`)).toBeHidden();
+    }
     await gameSeconds(page, 0.5);
     await shot(page, 'befriend-r8/667-2-mending');
     const root = meadow(page);

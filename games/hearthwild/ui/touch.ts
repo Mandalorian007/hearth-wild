@@ -2077,7 +2077,10 @@ export function installTouch(ctx: GameCtx): TouchControls {
     let hold = false;
     let live = false;
     if (el && PLAY_SCENES.includes(name)) {
-      nextKit = name === 'expedition' || (name === 'hearth' && 'fight' in el.dataset);
+      // No fight buttons while a Warden's ground mends: the fight is over (D-064).
+      nextKit =
+        (name === 'expedition' && el.dataset.glade !== 'mending' && el.dataset.glade !== 'ring') ||
+        (name === 'hearth' && 'fight' in el.dataset);
       if (nextKit) {
         // The road's pack, or the hearth's (the same bar is at both).
         eatFrom = el.querySelector<HTMLElement>('.hwx-pack .hw-keys');

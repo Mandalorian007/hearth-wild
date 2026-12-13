@@ -194,6 +194,8 @@ const FOE_FRAME_REACH = 640;
 const PAIR_X = 560;
 const PAIR_UP = 250;
 const PAIR_DOWN = 130;
+// Befriended: the pair sits lower on the page, under the words that say so.
+const PAIR_DONE = 190;
 
 let runs = 0;
 
@@ -273,6 +275,7 @@ class ExpeditionScene implements GameScene {
   private pWait = '';
   private pLight = '';
   private pGate = '';
+  private pMending = '';
   private pNextMeadow = '';
   private pNextOn = '';
   private pStrike = '';
@@ -1724,7 +1727,10 @@ class ExpeditionScene implements GameScene {
       // The traveller and the creature, both on the page: the middle of the two, as far as the
       // traveller stays clear of the page's edges and its top and bottom rows.
       x = Math.max(t.x - PAIR_X, Math.min(t.x + PAIR_X, (t.x + friend.creatureX) / 2));
-      y = Math.max(t.y - PAIR_UP, Math.min(t.y + PAIR_DOWN, (t.y + friend.creatureY) / 2 - 70));
+      y = Math.max(
+        t.y - PAIR_UP,
+        Math.min(t.y + PAIR_DOWN, (t.y + friend.creatureY) / 2 - (friend.done ? PAIR_DONE : 70)),
+      );
       const maxX = Math.max(-160, s.stage.width - VIEW_W + 160);
       const maxY = Math.max(-TOP_ROOM, s.stage.height - VIEW_H + 150);
       this.focusX2 = Math.max(-160, Math.min(maxX, x - VIEW_W / 2));
@@ -2031,6 +2037,7 @@ class ExpeditionScene implements GameScene {
       this.pGate = line(
         this.s.stage.edge === 'works' ? 'expedition.exit.door' : 'expedition.exit.lamps',
       );
+      this.pMending = line('befriend.prompt.mending');
       this.pNextMeadow = line('expedition.next.meadow');
       this.pNextOn = line('expedition.next.on');
       this.pStrike = line(
@@ -2052,6 +2059,11 @@ class ExpeditionScene implements GameScene {
       }
     }
     // One prompt: what your hands can do here, then why the way is shut, then a lesson.
+    if (this.gladeOn) {
+      // The fight is over and nothing is asked: say so, while the ground mends.
+      hud.prompt('glade.mending', null, this.pMending, 'lantern');
+      return;
+    }
     if (this.phase === 'choice') {
       if (this.phaseT > 2.5) {
         hud.prompt('choice', null, this.pChoice, 'lantern');
@@ -2129,8 +2141,6 @@ class ExpeditionScene implements GameScene {
     } else if (this.hintT > 0 && hud.captionLeft <= 0) {
       hud.prompt(this.hintId, null, this.hintText);
       if (this.hintId === RING_LESSON) this.ringRead += dt;
-    } else if (this.gladeOn) {
-      hud.prompt(null);
     } else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
       // Won, and nothing else to say: what to do next, for as long as it is true.
       hud.prompt('next', null, this.hasWarden ? this.pNextMeadow : this.pNextOn, 'lantern');
