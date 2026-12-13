@@ -18,6 +18,7 @@ import { workbench } from './painters/gear';
 import { brute, companion, flit, spitter, wick } from './painters/hollows';
 import { elementRing, PLAN, PROP_PAINTERS, planGhost, TREES, treePainter } from './painters/props';
 import { warden } from './painters/wardens';
+import { MAX_LOOK, setTravellerLook, travellerLook } from './painters/worn';
 
 /** The five common Hollows. `rules/types.ts` has no enemy ids, so the art names them. */
 export const ENEMIES = ['stalker', 'flit', 'spitter', 'brute', 'wick'] as const;
@@ -53,6 +54,13 @@ export interface SpriteDef {
    * reads as lit frost in the dark. A broken pose paints no frost, so nothing is lit.
    */
   frostLit?: boolean;
+  /**
+   * A sprite whose drawing changes while the game runs (the traveller, by what they wear). It
+   * calls `paint` once for every look it can take, so its frames are given room for all of them,
+   * and puts the look in force back. Its frames live on a page of their own that can be painted
+   * again (`Atlas.repaint`).
+   */
+  fit?(paint: () => void): void;
 }
 
 const still = (o: PaintOpts = {}, n = 3): PoseDef => ({
@@ -150,6 +158,19 @@ def(
   },
   1.12,
 );
+// The traveller wears what was made at the bench: room for every look, repainted on a change.
+defs[defs.length - 1]!.fit = (paint) => {
+  const now = travellerLook();
+  const staff = now.staff;
+  const cloak = now.cloak;
+  const pack = now.pack;
+  const top = Math.max(MAX_LOOK.staff, MAX_LOOK.cloak, MAX_LOOK.pack);
+  for (let level = 0; level <= top; level++) {
+    setTravellerLook(level, level, level);
+    paint();
+  }
+  setTravellerLook(staff, cloak, pack);
+};
 for (const k of KEEPERS) {
   def(
     k,

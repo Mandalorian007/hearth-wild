@@ -24,59 +24,21 @@ import {
   spark4,
 } from '../ink';
 import { hero } from './characters';
+import { CLOAK_CLOTH, CLOAK_SHADE, CORD, GOLD, IRON, WOOD, wornStaff } from './worn';
 
-const GOLD = '#ffd983';
-const WOOD = '#8a6a50';
 const WOOD_LIGHT = '#a57d58';
 const WOOD_DARK = '#7e5c40';
-const IRON = '#8e8894';
-const CORD = '#d9bf92';
 
 /* ---------- the pieces ---------- */
 
-/** The lantern that hangs from the crook: brighter as the staff is tempered. */
-function lantern(x: number, y: number, level: number): void {
-  if (level >= 2) dab(x, y + 8, 9 + level * 2, 9 + level * 2, GOLD, 0.16 + level * 0.04);
-  c.save();
-  c.translate(x, y);
-  poly([-3, 1, 3, 1, 4, 3, -4, 3], '#4a3836', 1, 0.2);
-  poly([-4, 3, 4, 3, 4.5, 12, -4.5, 12], level >= 3 ? '#fff0bf' : GOLD, 1.3, 0.3);
-  line([0, 3, 0, 12], INK, 0.9, 0, 0.1);
-  poly([-5, 12, 5, 12, 4, 14, -4, 14], level >= 2 ? IRON : '#4a3836', 1, 0.2);
-  c.restore();
-}
-
 /**
  * The lantern staff, in the traveller's own coordinates (foot of the staff at (16, 2), crook at
- * the top right), so the same drawing serves the worn picture and the large one.
+ * the top right): the very drawing the traveller carries (`wornStaff`), so the piece that is
+ * handed over is the piece that is seen in the hand.
  */
 export function staffPiece(level: number): void {
-  const shaft = [16, 2, 16, -22, 16.5, -47, 20, -52, 26, -51, 27.5, -46];
-  line(shaft, INK, 3.2, 1, 0.2);
-  line(shaft, level >= 2 ? '#6e5346' : WOOD, 1.4, 1, 0.2);
-  if (level >= 1) {
-    // Bound: cord wound at the grip and under the crook.
-    for (let i = 0; i < 3; i++) line([14.2, -17 - i * 2.4, 17.8, -18 - i * 2.4], CORD, 1.5, 0, 0.1);
-    for (let i = 0; i < 2; i++) line([14.8, -41 - i * 2.4, 18.4, -42 - i * 2.4], CORD, 1.5, 0, 0.1);
-  }
-  if (level >= 2) {
-    // Forge-lit: an iron collar under the crook and an iron foot.
-    poly([14, -36, 19, -36.5, 19, -32.5, 14, -32], IRON, 1.1, 0.2);
-    poly([14.4, 2, 17.6, 2, 17.2, -3, 14.8, -3], IRON, 1, 0.2);
-  }
-  if (level >= 3) {
-    // Twice tempered: gold let into the shaft, and the light throws sparks.
-    line([16, -24, 16.2, -30], GOLD, 1.3, 0, 0.1);
-    line([15.9, -8, 16, -13], GOLD, 1.3, 0, 0.1);
-    poly([14, -36, 19, -36.5, 19, -35, 14, -34.6], GOLD, 0.6, 0.1);
-    spark4(34, -50, 2.6);
-    spark4(21, -58, 1.8);
-  }
-  lantern(27.5, -46, level);
+  wornStaff(level, 0, 0, 0, false);
 }
-
-const CLOAK_CLOTH = ['#8a8494', '#a8583e', '#5f7a4e', '#3f6a4c'] as const;
-const CLOAK_SHADE = ['#6e6878', '#84422e', '#48623c', '#2c4f3a'] as const;
 
 /** A cloak on its own, hung open: centred on x 0, hem at y 0, collar at y -50. */
 export function cloakPiece(level: number): void {
@@ -259,26 +221,158 @@ export function paintWearing(
   cloak: number,
   pack: number,
 ): void {
-  onPage(g, size, 78, 0.9, () => {
-    // The pack rides behind the shoulder, so it goes down first.
-    c.save();
-    c.translate(-13, -9);
-    c.scale(0.5, 0.5);
-    packPiece(pack);
-    c.restore();
-    hero(1, { noLantern: 1, blink: 0 });
-    if (cloak > 0) {
-      // The cloak falls from the shoulders over the coat; the face and hat stay clear of it.
-      const cloth = CLOAK_CLOTH[cloak]!;
-      blob([-9, -25, -15, -12, -13, 0, 0, 2, 13, 0, 15, -12, 9, -25, 0, -22], cloth, 1.7, 0.5);
-      dab(7, -11, 4, 10, CLOAK_SHADE[cloak]!, 0.5, 0.15);
-      if (cloak >= 2) {
-        blob(el(-11, -9, 3, 2.2, 6), '#8fae5c', 0.9, 0.3);
-        blob(el(11, -16, 3, 2.2, 6), '#8fae5c', 0.9, 0.3);
-      }
-      if (cloak >= 3) line([-13, -1, 0, 1, 13, -1], GOLD, 1.4, 1, 0.2);
-      blob(el(0, -22, 2.2, 2.2, 6), GOLD, 1, 0.1);
+  onPage(g, size, 84, 0.9, () => hero(1, { blink: 0, staff, cloak, pack }));
+}
+
+/* ---------- the reveal: a made piece is handed over and put on ---------- */
+
+/** The beats of the reveal, in order. `worn` is where it rests. */
+export type RevealPhase = 'arrive' | 'burst' | 'wear' | 'worn';
+/** When each beat ends, seconds. */
+const ARRIVE_END = 0.5;
+const BURST_END = 0.85;
+const WEAR_END = 1.35;
+/** The whole reveal, seconds: after this the picture is still. */
+export const REVEAL_SECONDS = 1.8;
+
+/** Where a piece sits on the traveller, and how small, as it is put on: x, y, scale. */
+const WORN_AT: Record<GearId, readonly [number, number, number]> = {
+  staff: [20, 0, 1],
+  cloak: [0, -3, 0.52],
+  pack: [-16, -6, 0.42],
+};
+/** Sparks thrown by the burst: angle (radians) and reach (0..1), fixed so nothing is random. */
+const BURST_SPARKS: readonly (readonly [number, number])[] = [
+  [-2.9, 1],
+  [-2.3, 0.7],
+  [-1.7, 0.95],
+  [-1.1, 0.75],
+  [-0.4, 1],
+  [0.3, 0.7],
+  [2.6, 0.8],
+  [3.4, 0.65],
+];
+/** Scratch look for the reveal's traveller: reused, never allocated per frame. */
+const REVEAL_OPTS: PaintOpts = { blink: 0, staff: 0, cloak: 0, pack: 0 };
+const easeOut = (u: number): number => 1 - (1 - u) * (1 - u) * (1 - u);
+const span = (t: number, a: number, b: number): number =>
+  Math.max(0, Math.min(1, (t - a) / (b - a)));
+
+/** A round of warm gold light, soft at the edge (flat rings, no gradient object). */
+function glow(x: number, y: number, r: number, alpha: number): void {
+  if (alpha <= 0.004 || r <= 0) return;
+  dab(x, y, r, r, GOLD, alpha * 0.45);
+  dab(x, y, r * 0.7, r * 0.7, GOLD, alpha * 0.5);
+  dab(x, y, r * 0.4, r * 0.4, '#fff0bf', alpha * 0.6);
+}
+
+function revealTraveller(
+  gear: GearId,
+  level: number,
+  look: Readonly<Record<GearId, number>>,
+  alpha: number,
+  hop: number,
+): void {
+  const o = REVEAL_OPTS;
+  o.staff = gear === 'staff' ? level : look.staff;
+  o.cloak = gear === 'cloak' ? level : look.cloak;
+  o.pack = gear === 'pack' ? level : look.pack;
+  c.save();
+  c.globalAlpha *= alpha;
+  c.translate(0, -hop);
+  hero(1, o);
+  c.restore();
+}
+
+/**
+ * One frame of the reveal at `t` seconds, into a square of `size` px: the made piece rises and
+ * turns upright, a burst of warm gold, the traveller steps in wearing what they had and the
+ * piece goes onto them, then they stand (a small hop) wearing it. `look` is what else they
+ * wear. Past `REVEAL_SECONDS` (or with `t` infinite, for less motion) it is the resting picture.
+ * Returns the beat drawn.
+ */
+export function paintReveal(
+  g: Ctx2D,
+  size: number,
+  gear: GearId,
+  from: number,
+  to: number,
+  look: Readonly<Record<GearId, number>>,
+  t: number,
+): RevealPhase {
+  const phase: RevealPhase =
+    t < ARRIVE_END ? 'arrive' : t < BURST_END ? 'burst' : t < WEAR_END ? 'wear' : 'worn';
+  onPage(g, size, 88, 0.9, () => {
+    // The ink boils on three seeds, as everywhere in the book.
+    if (Number.isFinite(t)) setSeed(boilSeed(Math.floor(t / 0.16)));
+    const pieceY = gear === 'staff' ? 0 : -8;
+    if (phase === 'arrive') {
+      const u = easeOut(span(t, 0, ARRIVE_END));
+      glow(0, -30, 26 * u, 0.5 * u);
+      c.save();
+      c.globalAlpha *= Math.min(1, u * 2.5);
+      c.translate(0, pieceY + (1 - u) * 30 - 26);
+      c.rotate((1 - u) * -1.1);
+      c.scale(0.45 + 0.55 * u, 0.45 + 0.55 * u);
+      c.translate(0, 26);
+      gearPiece(gear, to);
+      c.restore();
+      return;
     }
-    staffPiece(staff);
+    if (phase === 'burst') {
+      const u = span(t, ARRIVE_END, BURST_END);
+      const e = easeOut(u);
+      glow(0, -30, 26 + 26 * e, 0.9 * (1 - u * 0.6));
+      for (let i = 0; i < BURST_SPARKS.length; i++) {
+        const sp = BURST_SPARKS[i]!;
+        const d = (14 + 30 * e) * sp[1];
+        c.save();
+        c.globalAlpha *= 1 - u * u;
+        spark4(Math.cos(sp[0]) * d, -30 + Math.sin(sp[0]) * d, 3.4 - u * 1.4);
+        c.restore();
+      }
+      const k = 1 + 0.1 * Math.sin(u * Math.PI);
+      c.save();
+      c.translate(0, pieceY - 26);
+      c.scale(k, k);
+      c.translate(0, 26);
+      gearPiece(gear, to);
+      c.restore();
+      return;
+    }
+    if (phase === 'wear') {
+      const u = span(t, BURST_END, WEAR_END);
+      const e = u * u * (3 - 2 * u);
+      glow(0, -28, 44, 0.35 * (1 - u));
+      // The traveller as they were, stepping in from the side as the piece comes to them.
+      c.save();
+      c.translate((1 - easeOut(u)) * -14, 0);
+      revealTraveller(gear, from, look, Math.min(1, u * 2.2), 0);
+      c.restore();
+      const at = WORN_AT[gear];
+      const k = 1 + (at[2] - 1) * e;
+      c.save();
+      c.globalAlpha *= 1 - span(u, 0.8, 1);
+      c.translate(at[0] * e, pieceY * (1 - e) + at[1] * e);
+      c.translate(0, -26 * (1 - e));
+      c.scale(k, k);
+      c.translate(0, 26 * (1 - e));
+      gearPiece(gear, to);
+      c.restore();
+      return;
+    }
+    // Worn: a flash where it went on, a small hop, then still in a soft warm light.
+    const u = Number.isFinite(t) ? span(t, WEAR_END, REVEAL_SECONDS) : 1;
+    glow(0, -28, 30 + 16 * u, 0.3 + 0.55 * (1 - u));
+    revealTraveller(gear, to, look, 1, Math.sin(Math.min(1, u * 1.6) * Math.PI) * 7);
+    if (u < 1) {
+      c.save();
+      c.globalAlpha *= 1 - u;
+      spark4(-24 - 8 * u, -44 - 10 * u, 3);
+      spark4(27 + 8 * u, -20 - 12 * u, 2.6);
+      spark4(-18 - 6 * u, -10 + 2 * u, 2.2);
+      c.restore();
+    }
   });
+  return phase;
 }

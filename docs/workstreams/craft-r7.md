@@ -37,7 +37,8 @@ New (this lane):
 - `games/hearthwild/scenes/hearth/gear/`: `words.ts`, `bench.ts`, `goal.ts`, `chip.ts`,
   `picture.ts`, `panel.ts`, `styles.ts`, `hearth-gear.ts`, `gear.test.ts`.
 - `games/hearthwild/scenes/hearth/moments.ts`: the shared helpers (`gearMoment`, `keeperMoment`,
-  `blessingMoment`, `buildingMoment`, `hearthMoment`) other lanes call.
+  `blessingMoment`, `buildingMoment`) other lanes call. (`hearthMoment` was removed after the
+  merge: space-r7's `showHearthLevel` shows the hearth level.)
 - `tests/e2e/gear.spec.ts`.
 
 Changed, in lane: `content/gear.ts`, `rules/hearth/{actions,types,keepers,sim,selectors,advice,
@@ -163,7 +164,6 @@ space-r7:
 - Remove the dead `helpGear` and `gearBeingMade` from `guide.ts` (the gear goal is
   `scenes/hearth/gear/goal.ts` now).
 - Set `gearShown` in `createHearth` so a new save has the field from the start.
-- Call `hearthMoment` (in `scenes/hearth/moments.ts`) from `rankRose` for the hearth level.
 - Make the workbench solid if the hearth's collision should include it (it is walked through now).
 - Look over the edits to `guide.test.ts` and `world.test.ts` listed above.
 
@@ -176,3 +176,79 @@ Homecoming lane: the keeper moment is a second beat after the homecoming page. I
 too many, the homecoming page could own the keeper's arrival and this lane's call can go.
 
 Moment lane: on touch, hide or cover the hearth's bottom bar while a moment is up.
+
+## After the merge of `pm/merge-hearth` (PM's two later messages)
+
+### The merge
+
+Local `pm/merge-hearth` was merged into `ws/craft-r7` (commit `693735c`). Resolutions:
+`scenes/hearth/index.ts` keeps space-r7's `waitingTotal` and this lane's `HearthGear` wiring (the
+workbench is one more spot: `this.spotN = this.gear.addSpot(...)`); `rules/hearth/room.test.ts`
+has one old-circle baseline moved (`before.spots` 64 → 59); `hearthMoment` and its two lines were
+removed here because space-r7's `showHearthLevel` owns the hearth level. `helpGear` still exists
+in `guide.ts` and the hearth scene; it cannot be reached now (request above stands).
+
+The story and campaign tables above were measured before the merge and were not measured again
+after it.
+
+### Moments in the whole-story run (`tests/e2e/play-steps.ts`, `tests/e2e/full-run.spec.ts`)
+
+- `takeMoments(page)`: for each `.hw-moment` it waits for `data-armed` (the guard is down), presses
+  the moment's own `[data-role="take"]` button, waits until it is gone, and counts it by kind in
+  `momentsSeen`. Small moments are counted once each as `<kind> (small)`. Nothing is closed early.
+- `settleWon(page)`: waits until no moment is up and none is owed. The hearth says what is owed:
+  `data-level-up` (space-r7) and `data-won` (this lane: a keeper welcome or a made piece not yet
+  shown), both on the hearth HUD root.
+- `walk` and `holdWhile` let go of the keys, take the moment and go on. After a moment `holdWhile`
+  asks again whether the hold is still wanted before pressing: a bench hold that had already
+  started the piece would otherwise press again and open the gear page.
+- `followChip` settles before reading the step, starts a piece at the bench by holding Use (the
+  `makeGear` step, prompt `bench-start`), and throws if the chores leave a page open.
+- `full-run.spec.ts` runs with `takeMoments: false` (so the fixture's auto-take is off and the
+  walker does it as a player would) and prints `moments taken: ...`.
+- `tests/e2e/fixtures.ts`: the auto-take script is skipped on `?scene=moment` (the moment lane's
+  own room reads its moments).
+
+### The reveal, and the traveller wears what was made
+
+- The gear moment's picture is an animation (`art/painters/gear.ts` `paintReveal`, driven by
+  `scenes/hearth/gear/picture.ts` `revealPicture`): the piece rises and turns upright (0–0.5 s), a
+  burst of gold with sparks (to 0.85 s), the traveller steps in as they were and the piece goes
+  onto them (to 1.35 s), then they stand wearing it with a small hop (to 1.8 s) and it rests. The
+  canvas says the beat in `data-reveal`. With "less motion" it is the resting picture at once.
+  The moment's own guard (0.7 s) and button are unchanged, so it can be taken before the reveal
+  ends. It comes up by itself as before: after half a second of safe standing at home, and at
+  homecoming after the keeper welcome.
+- Every level of staff, cloak and pack is drawn on the traveller sprite (`art/painters/worn.ts`,
+  called from the `hero` painter): staff 0 as before; 1 a pale cord grip and tassel; 2 taller,
+  dark shaft, iron collar and foot, bigger lit lantern; 3 taller again, gold shaft, large bright
+  lantern with sparks. Cloak 1 a rust capelet; 2 a moss half cloak; 3 a long deep green cloak with
+  a gold hem. Pack 0 only the belt pouch; 1 a satchel on the back; 2 a tall pack with a bedroll.
+  Level 0 of everything is the old drawing, call for call.
+- How it reaches every scene with no edit to them: every scene draws the atlas sprite `hero`. The
+  hero's frames are measured over every look (`SpriteDef.fit`) and live on their own atlas page;
+  `Art.wear(staff, cloak, pack)` sets the look, repaints those frames and uploads that one page
+  again. The hearth calls it when `gearShown` changes (`HearthGear.wear`, not per frame; the HUD
+  root says `data-wearing="s,c,p"`). So the road, meadow, map and combat show the look with no
+  call of their own. The gear page picture and the reveal pass levels to the painter directly.
+
+Shared art files touched for this (not this lane's; please look over):
+`art/ink.ts` (`PaintOpts.staff/cloak/pack`), `art/painters/characters.ts` (the hero calls
+`wornCape`, `wornPack`, `wornStaff`, `wornMantle`), `art/sprites.ts` (`SpriteDef.fit`, set on the
+hero), `art/atlas.ts` (`fit` when measuring; the live page; `Atlas.live`, `Atlas.repaint`),
+`art/stage.ts` (`Stage.repaint`), `art/index.ts` (`Art.wear`; the live page's canvas is kept in
+release builds).
+
+Known gaps (patches for the PM, not applied: other lanes' files):
+
+- A new story started in the same session as a geared one shows the old look until the hearth is
+  reached. One line before each call: `ctx.art?.wear(0, 0, 0);` ahead of `ctx.flow.newStory()` in
+  `scenes/title/title-scene.ts` (two places) and ahead of `ctx.flow.resetStory()` in
+  `ui/panels.ts`.
+- After a page load the title cover shows the bare traveller until the hearth is entered
+  (Continue always arrives home, so the road never shows a stale look).
+- Story plates that paint the hero directly use the look in force when they are painted.
+
+### Checks on the final tree
+
+See the hand-back for counts.

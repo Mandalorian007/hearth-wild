@@ -590,6 +590,8 @@ export class Stage {
   /** The wall clock, read once a frame in `begin`: the sprite cache's "last asked for" stamp. */
   private now = 0.5;
   private bankTex: Texture | null = null;
+  /** The texture of the atlas's live page (sprites that are painted again), if there is one. */
+  private liveTex: Texture | null = null;
   private readonly fxSprites = new SpriteList(MAX_FX_SPRITES);
   private readonly decals = new DecalList(MAX_DECALS);
   private readonly fxDecals = new DecalList(MAX_DECALS);
@@ -655,6 +657,7 @@ export class Stage {
     });
     for (let i = 0; i < pages.length; i++) this.spriteMat.setTexture(i, pages[i]!);
     if (atlas.bank) this.uploadBank();
+    if (atlas.live >= 0) this.liveTex = pages[atlas.live] ?? null;
     this.decalMat = renderer.createMaterial({
       label: 'hw-decal',
       wgsl: DECAL_WGSL,
@@ -857,6 +860,18 @@ export class Stage {
     const repainted = bank.load(this.wanted);
     this.wanted.length = 0;
     if (repainted) this.uploadBank();
+  }
+  /**
+   * Paint a sprite again as its painter draws it now (the traveller, when what they wear
+   * changed) and upload its page. Costs a few milliseconds: for a change, never per frame.
+   */
+  repaint(id: string): void {
+    const page = this.atlas.repaint(id);
+    if (page < 0) return;
+    const old = this.liveTex;
+    this.liveTex = this.renderer.textureFromSource(this.atlas.pages[page]!, `hw-atlas-${page}`);
+    this.spriteMat.setTexture(page, this.liveTex);
+    old?.destroy();
   }
   private uploadBank(): void {
     const bank = this.atlas.bank;

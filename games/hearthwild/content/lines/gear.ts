@@ -77,8 +77,6 @@ export const GEAR_LINES = {
   'moment.keeper.home': 'Lives at your hearth now',
   'moment.keeper.lends': 'Lends {blessing}',
   'moment.blessing.tier': 'Tier {n}',
-  'moment.hearth.level': 'Hearth level {n}',
-  'moment.hearth.reach': 'The light reaches further',
 } as const;
 
 export type GearLineId = keyof typeof GEAR_LINES;

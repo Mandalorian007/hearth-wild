@@ -98,6 +98,11 @@ export class HearthGear {
    * A hearth just loaded. One that never kept what was shown (an older save) is taken as seen,
    * so nothing made long ago is revealed again.
    */
+  private root: HTMLElement | null = null;
+  private wonShown = false;
+  /** The look last given to the art module (staff·100 + cloak·10 + pack), or -1. */
+  private wornKey = -1;
+
   adopt(state: HearthState): void {
     state.gearShown ??= { staff: state.gear.staff, cloak: state.gear.cloak, pack: state.gear.pack };
   }
@@ -106,6 +111,9 @@ export class HearthGear {
   attach(root: HTMLElement): void {
     ensureGearStyles();
     this.chip = new GearChip(root);
+    this.root = root;
+    this.wornKey = -1;
+    this.wonShown = false;
   }
 
   // ── The bench ─────────────────────────────────────────────────────────────────────────
@@ -149,7 +157,31 @@ export class HearthGear {
 
   /** At the HUD's cadence. `still`: the clock is not running (the opening). */
   hud(still: boolean): void {
-    this.chip?.update(this.host.state(), still);
+    const state = this.host.state();
+    this.chip?.update(state, still);
+    this.wear(state);
+    // `data-won`: something won is owed and not yet shown (it waits for a safe moment).
+    let won = this.welcome !== null;
+    for (let i = 0; i < GEAR.length && !won; i++) won = gearOwed(state, GEAR[i]!) >= 0;
+    if (won !== this.wonShown && this.root) {
+      this.wonShown = won;
+      if (won) this.root.dataset.won = '';
+      else delete this.root.dataset.won;
+    }
+  }
+
+  /**
+   * The traveller wears what has been handed over (not a piece still owed its moment), here and
+   * on every road after: the art module repaints the traveller when a level changed.
+   * `data-wearing` on the HUD says it: `staff,cloak,pack`.
+   */
+  private wear(state: HearthState): void {
+    const shown = state.gearShown ?? state.gear;
+    const key = shown.staff * 100 + shown.cloak * 10 + shown.pack;
+    if (key === this.wornKey) return;
+    this.wornKey = key;
+    this.ctx.art?.wear(shown.staff, shown.cloak, shown.pack);
+    if (this.root) this.root.dataset.wearing = `${shown.staff},${shown.cloak},${shown.pack}`;
   }
 
   /** The opening's staff step: gather the wood, then bind it at the workbench. */
@@ -317,7 +349,12 @@ export class HearthGear {
       // The first thing the bench ever made: say, once it is taken, how that came about.
       const first = !this.firstNote && gear === 'staff' && to === 1;
       markGearShown(state, gear);
-      const shown = gearMoment(this.ctx, gear, from, to);
+      const worn = state.gearShown ?? state.gear;
+      const shown = gearMoment(this.ctx, gear, from, to, {
+        staff: worn.staff,
+        cloak: worn.cloak,
+        pack: worn.pack,
+      });
       if (first) {
         this.firstNote = true;
         void shown.then(() => this.host.note('gear.note.first'));

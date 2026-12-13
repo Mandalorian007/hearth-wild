@@ -36,6 +36,7 @@ import {
 } from './painters/backdrops';
 import { BLESSING_ICON, moteIcon, RESOURCE_ICON } from './painters/icons';
 import { STORY_PLATES, storyPlateIds } from './painters/plates';
+import { setTravellerLook } from './painters/worn';
 import { ENEMIES, paintFrame, spriteDef } from './sprites';
 import { type BackdropSource, Stage } from './stage';
 
@@ -198,6 +199,12 @@ export interface Art {
   titleCover(): TitleCover;
   /** Every id `storyPlate` paints. */
   storyPlateIds(): string[];
+  /**
+   * What the traveller wears from now on, everywhere they are drawn: the levels of the staff,
+   * cloak and pack. Repaints the traveller's sprite when it changed (a few milliseconds, never
+   * per frame). True when it changed.
+   */
+  wear(staff: number, cloak: number, pack: number): boolean;
   /** Atlas facts for the dev gallery. */
   info: { pages: number; frames: number; bakeMs: number; pageSizes: string[] };
   /** @internal The atlas pages (the gallery shows them). */
@@ -259,7 +266,10 @@ export async function createArt(
   // The textures hold the pixels now. The page canvases are only looked at by the dev gallery,
   // so a release build gives their memory back.
   if (!import.meta.env.DEV) {
-    for (const p of atlas.pages) {
+    for (let i = 0; i < atlas.pages.length; i++) {
+      // The live page is painted again when the traveller's gear changes: it stays.
+      if (i === atlas.live) continue;
+      const p = atlas.pages[i]!;
       p.width = 0;
       p.height = 0;
     }
@@ -346,6 +356,17 @@ export async function createArt(
     icon,
     storyPlate,
     storyPlateIds,
+    wear(staff, cloak, pack) {
+      if (!setTravellerLook(staff, cloak, pack)) return false;
+      stage.repaint('hero');
+      // Icons of the traveller were drawn in the old look.
+      for (const key of icons.keys()) {
+        if (!key.startsWith('sprite:hero')) continue;
+        icons.delete(key);
+        urls.delete(key);
+      }
+      return true;
+    },
     titleCover: () => createTitleCover(stage, ctx.renderer),
     iconUrl(id, size = 64) {
       const key = `${id}@${size}`;

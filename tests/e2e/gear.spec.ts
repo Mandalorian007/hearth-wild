@@ -10,9 +10,22 @@
  * Dev server (the road is ended through the flow, and the touch test sets the hearth up).
  * Moments are kept here (`takeMoments: false`): this spec is the one that reads them.
  */
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, screen, shot, skipTutorial, startStory } from './helpers';
+import {
+  action,
+  boot,
+  DEV_URL,
+  panel,
+  SCREENS_DIR,
+  screen,
+  shot,
+  skipTutorial,
+  startStory,
+} from './helpers';
 import { clearStage, closeHomecoming, finishBefriend, readChapter } from './journey-steps';
 import { hearthFact, hearthPoint, playFirstVisit } from './play-steps';
 
@@ -40,6 +53,12 @@ interface Hook {
   changed(): void;
   panels: { gear(): void };
   scene: { hero: { x: number; y: number } };
+}
+
+/** Where a picture of the reveal in flight goes (no wait: `shot` settles first). */
+async function revealShot(name: string): Promise<string> {
+  mkdirSync(join(SCREENS_DIR, 'craft-r7'), { recursive: true });
+  return join(SCREENS_DIR, `${pic(name)}.png`);
 }
 
 /** Take the moment on screen with its own button, once it can be taken. */
@@ -242,15 +261,26 @@ test.describe('gear and the bench', () => {
       const job = (window as unknown as { __hwHearth: Hook }).__hwHearth.state().gearQueue[0];
       if (job) job.progress = 44.5;
     });
+    await expect(hud(page)).toHaveAttribute('data-wearing', '1,0,0');
     const won = moment(page, 'gear');
     await expect(won).toBeVisible();
     await expect(won.locator('.hw-moment-title')).toHaveText('Roomy pack');
+    // The reveal plays by itself: the piece arrives, a burst, and the traveller puts it on.
+    const reveal = won.locator('.hw-moment-pic canvas');
+    await expect(reveal).toHaveAttribute('data-reveal', /arrive|burst|wear|worn/);
+    await page.screenshot({ path: await revealShot('second-04a-reveal-early') });
+    await expect(reveal).toHaveAttribute('data-reveal', /wear|worn/);
+    await page.screenshot({ path: await revealShot('second-04b-reveal-wear') });
+    await expect(reveal).toHaveAttribute('data-reveal', 'worn');
     await expect(won).toHaveAttribute('data-armed', '');
     await expect(won.locator('.hw-moment-changes')).toContainText('6');
     await expect(won.locator('.hw-moment-changes')).toContainText('was 4');
     await shot(page, pic('second-04-pack'));
     await take(page, 'gear');
     await expect(chip(page)).toBeHidden();
+    // Handed over: the traveller in the world wears it from now on.
+    await expect(hud(page)).toHaveAttribute('data-wearing', '1,0,1');
+    await shot(page, pic('second-04c-wearing'));
 
     await page.evaluate(() => (window as unknown as { __hwHearth: Hook }).__hwHearth.panels.gear());
     await expect(row(page, 'pack')).toContainText('Pack holds 6');
@@ -392,6 +422,75 @@ test.describe('gear and the bench', () => {
         await shot(page, pic(`panel-${size.name}-making`));
         await expect(row(page, 'staff')).toContainText('The bench is working');
         await expect(page.locator('.tc-panel[data-more]')).toHaveCount(0);
+      });
+    });
+  }
+
+  for (const size of [
+    { name: '1280x720', width: 1280, height: 720, touch: false },
+    { name: '667x375', width: 667, height: 375, touch: true },
+  ]) {
+    test.describe(`the traveller's look at ${size.name}`, () => {
+      test.use({
+        viewport: { width: size.width, height: size.height },
+        hasTouch: size.touch,
+        isMobile: size.touch,
+      });
+
+      test('every level of staff, cloak and pack is worn in the world', async ({ page }) => {
+        test.setTimeout(120_000);
+        await boot(page, DEV_URL);
+        await action(page, 'new-story').click();
+        await action(page, 'skip-story').click();
+        await skipTutorial(page);
+        await expect(hud(page)).toHaveAttribute('data-lit', '1');
+        await expect(hud(page)).toHaveAttribute('data-wearing', '0,0,0');
+
+        /** The traveller as drawn on the game canvas: a hash of the pixels around them. */
+        const seen = new Map<string, string>();
+        const looks: [string, number, number, number][] = [
+          ['staff-0', 0, 0, 0],
+          ['staff-1', 1, 0, 0],
+          ['staff-2', 2, 0, 0],
+          ['staff-3', 3, 0, 0],
+          ['cloak-1', 0, 1, 0],
+          ['cloak-2', 0, 2, 0],
+          ['cloak-3', 0, 3, 0],
+          ['pack-1', 0, 0, 1],
+          ['pack-2', 0, 0, 2],
+          ['all-top', 3, 3, 2],
+        ];
+        for (const [name, staff, cloak, pack] of looks) {
+          await page.evaluate(
+            ([st, cl, pk]) => {
+              const hook = (window as unknown as { __hwHearth: Hook }).__hwHearth;
+              const s = hook.state();
+              s.gear = { staff: st, cloak: cl, pack: pk };
+              s.gearShown = { staff: st, cloak: cl, pack: pk };
+              hook.changed();
+            },
+            [staff, cloak, pack] as const,
+          );
+          await expect(hud(page)).toHaveAttribute('data-wearing', `${staff},${cloak},${pack}`);
+          // The gear page draws the same traveller.
+          const path = await shot(page, pic(`look-${size.name}-${name}`));
+          // The camera keeps the traveller at the middle of the screen: a close look at them.
+          const r = size.width / 1280;
+          const clip = {
+            x: size.width / 2 - 130 * r,
+            y: size.height * 0.47 - 150 * r,
+            width: 260 * r,
+            height: 260 * r,
+          };
+          const png = await page.screenshot({
+            path: path.replace(/\.png$/, '-close.png'),
+            clip,
+          });
+          const key = createHash('sha1').update(png).digest('hex');
+          expect(seen.get(key), `${name} looks like ${seen.get(key)}`).toBeUndefined();
+          seen.set(key, name);
+        }
+        expect(seen.size).toBe(looks.length);
       });
     });
   }
