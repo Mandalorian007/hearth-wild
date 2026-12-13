@@ -93,6 +93,21 @@ const CSS = /* css */ `
 .tc-overlay .hw-title[data-cover] .hw-where {
   background: rgba(30, 25, 38, 0.72); border-radius: 12px 16px 12px 18px; padding: 6px 14px; text-shadow: none;
 }
+/*
+ * A short screen (a phone on its side): four buttons one under another do not fit under the
+ * name, and the cover does not scroll. The main choice keeps its own row; the rest share one.
+ */
+@media (max-height: 520px) {
+  .tc-overlay .hw-title-head { margin-top: 84px; }
+  .tc-overlay .hw-title .hw-menu {
+    margin-top: 44px; width: min(1360px, 74%);
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 18px; align-items: stretch;
+  }
+  .tc-overlay .hw-title .hw-menu > .tc-button { grid-column: span 3; padding-left: 8px; padding-right: 8px; }
+  .tc-overlay .hw-title .hw-menu[data-save] > .tc-button { grid-column: span 2; }
+  .tc-overlay .hw-title .hw-menu > .tc-button:first-child { grid-column: 2 / span 4; }
+  .tc-overlay .hw-title .hw-menu > .hw-where { grid-column: 1 / -1; margin: -8px 0 0; justify-self: center; }
+}
 `;
 
 /** Where the saved story stands, for the line under Continue: "Chapter 3 · The Low Fens · Two keepers home". */
@@ -177,6 +192,7 @@ export class TitleScene implements GameScene {
       how,
       settings,
     );
+    if (canContinue) this.menu.dataset.save = '';
     const label = releaseLabel();
     const edition = editionMark(buildStamp());
     if (label) screen.element.dataset.release = label;

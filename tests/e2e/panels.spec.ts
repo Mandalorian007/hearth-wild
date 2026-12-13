@@ -35,6 +35,8 @@ type Dev = {
       flush(): void;
     };
     ui: { toasts: { show(m: string, o: { duration: number }): void } };
+    flow: { fall(): void };
+    panels: { pause(): void };
   };
   __hwHearth: {
     state(): {
@@ -46,6 +48,61 @@ type Dev = {
     panels: Record<string, (...a: unknown[]) => void>;
   };
 };
+
+/** Standard-mapping gamepad buttons. */
+const PAD_START = 9;
+const PAD_DOWN = 13;
+
+interface PadWindow {
+  __pad: { axes(x: number, y: number): void; button(i: number, on: boolean): void };
+}
+
+/**
+ * Plug a stand-in pad into the page before it loads (`navigator.getGamepads()`, standard
+ * mapping). As with a real one, the page cannot see it until a button or the stick is touched.
+ */
+async function plugPad(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const button = (on: boolean) => ({ pressed: on, touched: on, value: on ? 1 : 0 });
+    const pad = {
+      id: 'Stand-in pad (STANDARD GAMEPAD)',
+      index: 0,
+      connected: true,
+      mapping: 'standard',
+      timestamp: 0,
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => button(false)),
+    };
+    let seen = false;
+    (window as unknown as PadWindow).__pad = {
+      axes(x, y) {
+        pad.axes[0] = x;
+        pad.axes[1] = y;
+        pad.timestamp = performance.now();
+        seen = true;
+      },
+      button(i, on) {
+        pad.buttons[i] = button(on);
+        pad.timestamp = performance.now();
+        seen = true;
+      },
+    };
+    navigator.getGamepads = () =>
+      seen ? [pad as unknown as Gamepad, null, null, null] : [null, null, null, null];
+  });
+}
+
+const padButton = (page: Page, i: number, on: boolean): Promise<void> =>
+  page.evaluate(([b, down]) => (window as unknown as PadWindow).__pad.button(b, down), [
+    i,
+    on,
+  ] as const);
+
+const frames = (page: Page): Promise<unknown> =>
+  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+/** A stage of the first road, the same every time. */
+const ROAD = `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`;
 
 /** What is wrong with the top panel as it stands, as readable lines (empty: it fits). */
 async function misfits(page: Page, touch: boolean): Promise<string[]> {
@@ -266,14 +323,18 @@ for (const size of SIZES) {
         await press(size, pause.getByRole('button', { name: 'Walk home to the hearth' }));
         await fits(page, size, page.locator('.tc-panel[data-confirm="retreat"]'), `${tag}-walk`);
 
-        // Coming home, and coming home from a fall.
-        for (const [name, route] of [
-          ['homecoming', 'homecoming'],
-          ['fall', 'homecoming&woke'],
-        ] as const) {
-          await boot(page, `${DEV_URL}?scene=${route}`);
+        // Coming home, and coming home from a fall (a real one: the lantern gutters on the road).
+        for (const name of ['homecoming', 'fall'] as const) {
+          if (name === 'fall') {
+            await boot(page, ROAD);
+            await expect(screen(page, 'expedition')).toBeVisible();
+            await page.evaluate(() => (window as unknown as Dev).__hw.flow.fall());
+          } else await boot(page, `${DEV_URL}?scene=homecoming`);
           await setScale(page, scale);
           const home = panel(page, 'hw-homecoming-panel');
+          const kind = home.locator('.hw-home');
+          if (name === 'fall') await expect(kind).toHaveAttribute('data-kind', 'fell');
+          else await expect(kind).not.toHaveAttribute('data-kind', 'fell');
           await fits(page, size, home, `${tag}-${name}`);
           // What to do next is above the fold: in view with the body at its top.
           await expect(home.locator('[data-role="next"]')).toBeInViewport({ ratio: 1 });
@@ -403,4 +464,379 @@ test.describe('on a phone', () => {
       await shot(page, `panels-r5/844-toast-${route.split('&')[0]}`);
     }
   });
+});
+
+/** The fall page, opened under a stopped clock so "its first second" is exact, never a race. */
+async function fallUnderStoppedClock(page: Page, before: () => Promise<void>): Promise<Locator> {
+  await page.clock.install();
+  await boot(page, ROAD);
+  await expect(screen(page, 'expedition')).toBeVisible();
+  await before();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 200);
+  await page.evaluate(() => (window as unknown as Dev).__hw.flow.fall());
+  await page.clock.runFor(100);
+  const home = panel(page, 'hw-homecoming-panel');
+  await expect(home).toBeVisible();
+  await expect(home.locator('.hw-home')).toHaveAttribute('data-kind', 'fell');
+  return home;
+}
+
+test.describe('a page that opens after a fight', () => {
+  test('keys still in flight from the fight do not close the fall page', async ({ page }) => {
+    // Sidestep and Strike are down when the lantern gutters.
+    const home = await fallUnderStoppedClock(page, async () => {
+      await page.keyboard.down('Space');
+      await page.keyboard.down('KeyJ');
+    });
+    const close = action(page, 'close-homecoming');
+    const spot = await close.boundingBox();
+    if (!spot) throw new Error('no close button');
+    const mid = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
+
+    // Its first second: the button is off and looks it, and nothing closes the page.
+    await expect(home).toHaveAttribute('data-settling', '');
+    await expect(close).toBeDisabled();
+    for (const key of ['Enter', 'Escape', 'KeyQ', 'KeyE']) await page.keyboard.press(key);
+    await page.mouse.click(mid.x, mid.y);
+    await page.clock.runFor(800);
+    await expect(home).toHaveAttribute('data-settling', '');
+    await expect(home).toBeVisible();
+
+    // After it: the button is on and has the focus.
+    await page.clock.runFor(200);
+    await expect(home).not.toHaveAttribute('data-settling', '');
+    await expect(close).toBeEnabled();
+    await expect(close).toBeFocused();
+
+    // The keys held since the fight come up over the focused button: that is not a press.
+    await page.keyboard.up('Space');
+    await page.keyboard.up('KeyJ');
+    // Strike, Sidestep, Eat, Use and Esc never close it, nor does a click beside it.
+    for (const key of ['Space', 'KeyJ', 'KeyQ', 'KeyE', 'Escape']) await page.keyboard.press(key);
+    await page.mouse.click(6, 6);
+    await page.clock.runFor(100);
+    await expect(home).toBeVisible();
+
+    // Its own button does: Enter (the click beside the page took the focus; Enter still finds it).
+    await page.keyboard.press('Enter');
+    await page.clock.runFor(100);
+    await page.clock.resume();
+    await expect(home).toHaveCount(0);
+    await expect(screen(page, 'hearth')).toBeVisible();
+  });
+
+  test('a mouse button held since the fight does not click it; a new click does', async ({
+    page,
+  }) => {
+    let at = { x: 0, y: 0 };
+    const home = await fallUnderStoppedClock(page, async () => {
+      // Strike is the mouse too: the button is down, over where the page's button will be.
+      at = { x: 640, y: 600 };
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+    });
+    const close = action(page, 'close-homecoming');
+    await page.clock.runFor(1100);
+    await expect(close).toBeEnabled();
+    const spot = await close.boundingBox();
+    if (!spot) throw new Error('no close button');
+    await page.mouse.move(spot.x + spot.width / 2, spot.y + spot.height / 2);
+    await page.mouse.up();
+    await page.clock.runFor(100);
+    await expect(home).toBeVisible();
+
+    await close.click();
+    await page.clock.runFor(100);
+    await page.clock.resume();
+    await expect(home).toHaveCount(0);
+  });
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+    test('a thumb still tapping Strike does not close the fall page', async ({ page }) => {
+      const home = await fallUnderStoppedClock(page, async () => {
+        await page.touchscreen.tap(422, 120);
+        await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
+      });
+      const close = action(page, 'close-homecoming');
+      const spot = await close.boundingBox();
+      if (!spot) throw new Error('no close button');
+      const mid = { x: spot.x + spot.width / 2, y: spot.y + spot.height / 2 };
+
+      // Taps on the button itself in the first second do nothing.
+      await page.touchscreen.tap(mid.x, mid.y);
+      await page.clock.runFor(400);
+      await page.touchscreen.tap(mid.x, mid.y);
+      await page.clock.runFor(400);
+      await expect(home).toHaveAttribute('data-settling', '');
+      await expect(home).toBeVisible();
+
+      // Nor does a tap beside the page, at any time.
+      await page.clock.runFor(200);
+      await expect(close).toBeEnabled();
+      await page.touchscreen.tap(8, 8);
+      await page.clock.runFor(100);
+      await expect(home).toBeVisible();
+
+      await page.touchscreen.tap(mid.x, mid.y);
+      await page.clock.runFor(100);
+      await page.clock.resume();
+      await expect(home).toHaveCount(0);
+    });
+  });
+
+  test('any panel: a key held when it opens does nothing until it is let go', async ({ page }) => {
+    await boot(page, DEV_URL);
+    await action(page, 'how-to-play').focus();
+    // Enter goes down on How to play and stays down: its repeats must not press Close.
+    await page.keyboard.down('Enter');
+    const how = panel(page, 'hw-how-panel');
+    await expect(how).toBeVisible();
+    await expect(how.getByRole('button', { name: 'Close' })).toBeFocused();
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.keyboard.up('Enter');
+    await expect(how).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(how).toHaveCount(0);
+  });
+});
+
+test.describe('how to play', () => {
+  // A short window with a keyboard: the page is longer than the glass.
+  test.use({ viewport: { width: 844, height: 390 } });
+
+  const top = (page: Page): Promise<number> =>
+    panel(page, 'hw-how-panel')
+      .locator('.hw-panel-body')
+      .evaluate((b) => b.scrollTop);
+
+  test('Up and Down scroll the page, then Close keeps the focus', async ({ page }) => {
+    await boot(page, DEV_URL);
+    await action(page, 'how-to-play').click();
+    const how = panel(page, 'hw-how-panel');
+    const close = how.getByRole('button', { name: 'Close' });
+    await expect(close).toBeFocused();
+    await expect(how).toHaveAttribute('data-more', '');
+    expect(await top(page)).toBe(0);
+
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => top(page)).toBeGreaterThan(0);
+    await expect(close).toBeFocused();
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
+    // The end of the page: the cue goes.
+    await expect(how).not.toHaveAttribute('data-more', '');
+    for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowUp');
+    await expect.poll(() => top(page)).toBe(0);
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(how).toHaveCount(0);
+  });
+
+  test('the stick and the d-pad scroll it', async ({ page }) => {
+    await plugPad(page);
+    await boot(page, DEV_URL);
+    await action(page, 'how-to-play').click();
+    const how = panel(page, 'hw-how-panel');
+    await expect(how).toHaveAttribute('data-more', '');
+
+    await padButton(page, PAD_DOWN, true);
+    await expect(how).not.toHaveAttribute('data-more', '');
+    await padButton(page, PAD_DOWN, false);
+    const end = await top(page);
+    expect(end).toBeGreaterThan(0);
+
+    await page.evaluate(() => (window as unknown as PadWindow).__pad.axes(0, -1));
+    await expect.poll(() => top(page)).toBe(0);
+    await page.evaluate(() => (window as unknown as PadWindow).__pad.axes(0, 0));
+    await expect(how.getByRole('button', { name: 'Close' })).toBeFocused();
+  });
+
+  test('no key cap is empty: an action with no button here says so', async ({ page }) => {
+    await plugPad(page);
+    for (const route of ['hearth', 'expedition&dest=highDraught&stage=1&seed=3']) {
+      await boot(page, `${DEV_URL}?scene=${route}`);
+      await tap(page, 'Escape');
+      await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' }).click();
+      const table = panel(page, 'hw-how-panel').locator('.hw-controls');
+      await expect(table).toBeVisible();
+      const caps = await table.locator('kbd.hw-key').allTextContents();
+      expect(caps.length, route).toBeGreaterThan(8);
+      expect(
+        caps.filter((c) => c.trim() === ''),
+        route,
+      ).toEqual([]);
+      // No cell is empty either.
+      const cells = await table.locator('tbody td').allTextContents();
+      expect(
+        cells.filter((c) => c.trim() === ''),
+        route,
+      ).toEqual([]);
+      // Every gamepad glyph says which action it is for, so the pad's own names can reach it.
+      const padCaps = table.locator('tbody td[data-col="pad"] kbd.hw-key');
+      for (const cap of await padCaps.all()) await expect(cap).toHaveAttribute('data-pad-act');
+    }
+  });
+});
+
+test.describe('how to play on a phone', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('Use is described as the button reads on the glass', async ({ page }) => {
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await page.touchscreen.tap(422, 200);
+    await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
+    await page.evaluate(() => (window as unknown as Dev).__hw.panels.pause());
+    await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' }).tap();
+    const table = panel(page, 'hw-how-panel').locator('.hw-controls');
+    const use = table.locator('tbody tr').nth(1).locator('td[data-col="touch"]');
+    await expect(use).toBeVisible();
+    await expect(use).toHaveText(
+      'The gold button. It names what it does here: Gather, Talk, Open.',
+    );
+    await expect(use.locator('kbd')).toHaveCount(0);
+  });
+});
+
+test.describe('the pause menu on a gamepad', () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  /** Press Start the way a thumb does: down across two frames, then up. */
+  async function start(page: Page): Promise<void> {
+    await padButton(page, PAD_START, true);
+    await frames(page);
+    await padButton(page, PAD_START, false);
+    await frames(page);
+  }
+
+  test('Start opens it and Start closes it, one press each', async ({ page }) => {
+    await plugPad(page);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(screen(page, 'hearth')).toBeVisible();
+    const pause = panel(page, 'hw-pause-panel');
+
+    await start(page);
+    await expect(pause).toBeVisible();
+    await start(page);
+    await expect(pause).toHaveCount(0);
+    // The press that closed it did not open it again.
+    await frames(page);
+    await frames(page);
+    await expect(pause).toHaveCount(0);
+    await start(page);
+    await expect(pause).toBeVisible();
+
+    // A long press is one press: it opens the menu and leaves it open.
+    await start(page);
+    await expect(pause).toHaveCount(0);
+    await padButton(page, PAD_START, true);
+    await expect(pause).toBeVisible();
+    for (let i = 0; i < 5; i++) await frames(page);
+    await expect(pause).toBeVisible();
+    await padButton(page, PAD_START, false);
+    await frames(page);
+    await expect(pause).toBeVisible();
+
+    // Held as it closes: it stays closed until Start is let go and pressed again.
+    await padButton(page, PAD_START, true);
+    await expect(pause).toHaveCount(0);
+    for (let i = 0; i < 5; i++) await frames(page);
+    await expect(pause).toHaveCount(0);
+    await padButton(page, PAD_START, false);
+    await frames(page);
+    await expect(pause).toHaveCount(0);
+  });
+
+  test('over Settings, Start leaves the pages as they are', async ({ page }) => {
+    await plugPad(page);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await start(page);
+    const pause = panel(page, 'hw-pause-panel');
+    await expect(pause).toBeVisible();
+    await pause.getByRole('button', { name: 'Settings' }).click();
+    const settings = panel(page, 'hw-settings-panel');
+    await expect(settings).toBeVisible();
+    await start(page);
+    await frames(page);
+    await expect(settings).toBeVisible();
+    await expect(pause).toHaveCount(1);
+  });
+});
+
+test.describe('the title menu', () => {
+  for (const size of SIZES) {
+    for (const scale of [100, 150] as const) {
+      test.describe(`at ${size.width}×${size.height}, text ${scale}%`, () => {
+        test.use({
+          viewport: { width: size.width, height: size.height },
+          hasTouch: size.touch,
+          isMobile: size.mobile,
+        });
+
+        test('every button is on the glass, with and without a save', async ({ page }) => {
+          const offGlass = () =>
+            page.evaluate(() => {
+              const out: string[] = [];
+              const items = document.querySelectorAll<HTMLElement>(
+                '.hw-title .hw-menu button, .hw-title .hw-menu .hw-where',
+              );
+              for (const el of items) {
+                const r = el.getBoundingClientRect();
+                const name = (el.textContent ?? '').trim().slice(0, 24);
+                if (r.width === 0 || r.height === 0) continue;
+                if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth)
+                  out.push(`"${name}" ends at ${Math.round(r.bottom)} of ${innerHeight}`);
+                if (el.scrollWidth > el.clientWidth + 1) out.push(`"${name}" is cut short`);
+                const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                if (el.tagName === 'BUTTON' && !(hit && el.contains(hit)))
+                  out.push(`"${name}" is covered`);
+              }
+              return out;
+            });
+
+          // A finger, where no button is: touch makes every button at least 44 px tall.
+          const cornerTouch = async () => {
+            if (!size.touch) return;
+            await page.touchscreen.tap(6, 6);
+            await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
+          };
+
+          // No save: New story, How to play, Settings.
+          await boot(page, DEV_URL);
+          await setScale(page, scale);
+          await cornerTouch();
+          const menu = screen(page, 'title').locator('.hw-menu');
+          await expect(menu.getByRole('button')).toHaveText([
+            'New story',
+            'How to play',
+            'Settings',
+          ]);
+          expect(await offGlass(), 'no save').toEqual([]);
+
+          // A save: Continue first, and where the story stands.
+          await page.evaluate(() => {
+            const c = (window as unknown as Dev).__hw;
+            c.save.update((d) => {
+              d.progress.tutorialDone = true;
+            });
+            c.save.flush();
+          });
+          await boot(page, DEV_URL);
+          await setScale(page, scale);
+          await cornerTouch();
+          await expect(action(page, 'continue')).toBeVisible();
+          await expect(menu.getByRole('button')).toHaveCount(4);
+          expect(await offGlass(), 'with a save').toEqual([]);
+          mkdirSync(join(SCREENS_DIR, 'shell-r6'), { recursive: true });
+          await shot(page, `shell-r6/title-save-${size.name}${scale === 150 ? '-big' : ''}`);
+          // And each can be pressed: the last one opens.
+          const settings = action(page, 'settings');
+          if (size.touch) await settings.tap();
+          else await settings.click();
+          await expect(panel(page, 'hw-settings-panel')).toBeVisible();
+        });
+      });
+    }
+  }
 });

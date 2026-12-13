@@ -7,6 +7,7 @@
  */
 
 import { h, type PanelHandle } from '@thunderclap-engine/engine/ui';
+import { WARMTH } from '../../content/hearth';
 import { line } from '../../content/lines';
 import { hearthLine } from '../../content/lines/hearth';
 import { isJourneyLine, journeyLine } from '../../content/lines/journey';
@@ -14,6 +15,7 @@ import { blessingBlurb, keeperJoins } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { HomecomingResult, SceneParams } from '../../game/flow';
 import { ensureSceneCss } from '../../game/scene-css';
+import { warmthProgress } from '../../rules/hearth';
 import { isCleared, isFreed, stageCheckpoint, stageCount } from '../../rules/progress';
 import { KEEPER_OF_REGION } from '../../rules/types';
 import { button, chip, openPanel } from '../../ui/kit';
@@ -108,6 +110,30 @@ function days(ctx: GameCtx, r: HomecomingResult): string {
     from: Math.max(1, to - r.days),
     to,
   });
+}
+
+/**
+ * How warm the hearth is now, and what on this road warmed it: the Light carried in and a new
+ * keeper, in the numbers the hearth rules use (`WARMTH`). The chip beside the headline shows the
+ * level; this says what moves it.
+ */
+function warmthLine(ctx: GameCtx, r: HomecomingResult): string {
+  const { warmth, next } = warmthProgress(ctx.flow.hearth());
+  const now =
+    next === null
+      ? journeyLine('journey.home.warmth.top', { have: warmth })
+      : journeyLine('journey.home.warmth', { have: warmth, need: next, next: r.rank + 1 });
+  const light = r.brought.light * WARMTH.perLight;
+  const params = { light, keeper: r.keeper ?? '', n: WARMTH.perKeeper };
+  const why =
+    light > 0 && r.keeper
+      ? journeyLine('journey.home.warmth.both', params)
+      : light > 0
+        ? journeyLine('journey.home.warmth.light', params)
+        : r.keeper
+          ? journeyLine('journey.home.warmth.keeper', params)
+          : journeyLine('journey.home.warmth.how');
+  return `${now} ${why}`;
 }
 
 /** After a fall or an early walk home: where the road picks up, as `flow.embark` will have it. */
@@ -205,6 +231,7 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
   if (count(r.left) > 0) {
     root.append(h('p', { 'data-role': 'left' }, journeyLine('journey.home.left', { ...r.left })));
   }
+  root.append(h('p', { class: 'hw-home-note', 'data-role': 'warmth' }, warmthLine(ctx, r)));
 
   if (r.keeper && r.blessing) {
     const who = h('div', { class: 'hw-home-new' });
@@ -309,6 +336,8 @@ export const createScene = (_ctx: GameCtx, _params: SceneParams['homecoming']): 
         content: content(ctx, result, done),
         className: 'hw-homecoming-panel',
         initialFocus: done,
+        // It opens under hands that were fighting a moment ago: see `PanelSpec.afterFight`.
+        afterFight: true,
         onClose: () => {
           if (!left) ctx.flow.closeHomecoming();
         },

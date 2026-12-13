@@ -56,8 +56,14 @@ export const JOURNEY = {
   'journey.map.carry.pack': 'Pack: {goods}',
   'journey.map.carry.packEmpty': 'Pack empty. Fill it at the store first.',
   'journey.map.carry.noBlessing': 'No blessing yet. The first keeper lends one.',
-  'journey.map.carry.emptySlot': 'An empty slot. Set a blessing at the hearthstone.',
-  'journey.map.carry.emptySlots': '{n} empty slots. Set blessings at the hearthstone.',
+  // A slot with a blessing waiting for it at home: name the blessing.
+  'journey.map.carry.emptySlot': 'An empty slot. Set {blessing} in it at the hearthstone.',
+  'journey.map.carry.emptySlots': '{n} empty slots. Set blessings in them at the hearthstone.',
+  // A slot with nothing to put in it yet: say what will fill it.
+  'journey.map.carry.openSlot':
+    'An open slot. The next keeper you bring home lends a blessing for it.',
+  'journey.map.carry.openSlots':
+    '{n} open slots. Each keeper you bring home lends a blessing for one.',
   'journey.map.carry.dimmed': '{blessing} {tier}, dimmed',
   'journey.map.carry.dimmedFrom': '{blessing} {tier}, dimmed from {full}',
   // Under "You carry" when a carried blessing is dimmed: why, what it costs, what undoes it.
@@ -73,8 +79,9 @@ export const JOURNEY = {
     '{n} blessings are dimmed: their keepers went hungry or slept on the ground. Each casts one tier lower (never below I) until its keeper is cared for.',
   'journey.map.carry.blessing': '{blessing} {tier}',
   // `{back}` and `{fell}` are today plus the days away (`awayDays`), as the hearth will show them.
+  // A fall is not a quicker way home: it says what the fall costs.
   'journey.map.away':
-    'It is Day {today}. You come home on Day {back}, or Day {fell} if you fall. The hearth does not wait.',
+    'It is Day {today}. You come home on Day {back}, or Day {fell} if you fall. A fall starts its stage again.',
   // Shown until the first keeper is home: the two words the road is about, once each.
   'journey.map.gloss':
     'A keeper is a creature that lives and works at your hearth. Its blessing is a power you call in a fight.',
@@ -101,7 +108,7 @@ export const JOURNEY = {
   // The day numbers are the ones the hearth shows ("Day 6"); the report line below says how long.
   'journey.home.days': 'You left on Day {from}. It is the morning of Day {to}.',
   'journey.home.days.fell':
-    'You left on Day {from} and woke on the morning of Day {to}. A fall cuts the road short.',
+    'You left on Day {from} and woke on the morning of Day {to}. A fall ends the road a day early. You keep what you gathered.',
   'journey.home.kept': 'Everything you gathered came home with you.',
   'journey.home.resume':
     'Stages you cleared stay cleared. Stage {stage} of {total} starts again from its beginning.',
@@ -117,6 +124,14 @@ export const JOURNEY = {
   'journey.home.blessing': '{blessing}: {blurb}.',
   'journey.home.slot': 'A blessing slot opened at the hearthstone.',
   'journey.home.rank': 'Hearth level {rank}',
+  // Under the report's head: how warm the hearth is, and what on this road warmed it.
+  'journey.home.warmth': 'Warmth {have} of {need} for Hearth level {next}.',
+  'journey.home.warmth.top': 'Warmth {have}. The hearth is as warm as it gets.',
+  'journey.home.warmth.light': 'The Light you carried in added {light}.',
+  'journey.home.warmth.keeper': '{keeper} living here added {n}.',
+  'journey.home.warmth.both':
+    'The Light you carried in added {light}. {keeper} living here added {n}.',
+  'journey.home.warmth.how': 'Light you carry home, keepers, buildings and gear raise it.',
   'journey.home.nextTitle': 'What to do next',
 
   'journey.next.slot': 'Set {blessing} in the empty slot at the hearthstone.',

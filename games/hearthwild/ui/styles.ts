@@ -114,15 +114,6 @@ const CSS = /* css */ `
 }
 /* A panel that grows a nested scroller of its own (the hearth's) lets the body do the scrolling. */
 .tc-overlay .tc-panel.hw-panel .hw-live { max-height: none; overflow: visible; }
-/*
- * Homecoming and the fall page: "What to do next" comes straight after the headline and the
- * days, above the fold, before the news and the report (the scene builds it last).
- */
-.tc-overlay .tc-panel.hw-panel .hw-home > * { order: 2; }
-.tc-overlay .tc-panel.hw-panel .hw-home > .hw-home-head,
-.tc-overlay .tc-panel.hw-panel .hw-home > .hw-home-head + p { order: 0; }
-.tc-overlay .tc-panel.hw-panel .hw-home > [data-role="next"] { order: 1; }
-.tc-overlay .tc-panel.hw-panel .hw-home > .hw-row[data-end] { order: 3; }
 .tc-overlay .tc-panel.hw-panel .hw-settings > .hw-touch-settings:first-child h3:first-child { margin-top: 0; }
 .tc-overlay .hw-panel p { margin: 0 0 18px; }
 .tc-overlay .hw-panel h3 {
@@ -180,6 +171,7 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-controls tbody th { font-weight: 600; white-space: nowrap; }
 .tc-overlay .hw-controls tr > :last-child { padding-right: 0; }
+.tc-overlay .hw-controls .hw-key[data-pad-act] { border-radius: 999px; }
 .tc-overlay .hw-keys-words { display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .tc-overlay .hw-rule {
   background: rgba(242, 181, 74, 0.3); border-left: 8px solid var(--hw-lantern);

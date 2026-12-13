@@ -9,6 +9,7 @@
  */
 
 import {
+  focusableWithin,
   h,
   type PanelHandle,
   type PanelOptions,
@@ -18,6 +19,7 @@ import {
 import { line } from '../content/lines';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
+import { createPressGuard, type PressGuard, SETTLE_MS } from './press-guard';
 import { inputMode, touchLabel, touchWords } from './touch';
 
 export type ChipTone = 'parchment' | 'dusk' | 'lantern' | 'sage';
@@ -221,6 +223,13 @@ export interface PanelSpec {
    * or boxes in it), else up and down only.
    */
   arrowNav?: PanelOptions['arrowNav'];
+  /**
+   * A page that opens straight after a fight (a fall, a homecoming, a stage's summary), under
+   * hands that are still fighting. It takes no input for its first second (its buttons are
+   * dimmed until then), and after that it closes only by its own button: Enter, a click or a
+   * tap. Strike, Sidestep, Eat, Esc and a click outside do nothing.
+   */
+  afterFight?: boolean;
 }
 
 /** The footer a panel pins: its last end or split row that holds a button. */
@@ -288,9 +297,163 @@ function fitPanel(panel: HTMLElement, body: HTMLElement, cue: HTMLElement): void
   queue();
 }
 
+/** How far one press of Up or Down scrolls a panel's body, as a share of what is in view. */
+const SCROLL_STEP = 0.45;
+/** How fast a held stick or d-pad scrolls a panel's body, design px per second. */
+const PAD_SCROLL = 900;
+
+/** Whether the body has more to show that way (1 down, -1 up). */
+function canScroll(body: HTMLElement, dir: number): boolean {
+  return dir > 0 ? body.scrollTop + body.clientHeight < body.scrollHeight - 2 : body.scrollTop > 1;
+}
+
+/**
+ * Up and Down read the page before they leave it: when the next stop that way is the pinned
+ * foot (or there is none) and the body still has more to show, the arrow scrolls the body. So a
+ * page with one button (how to play, a homecoming) scrolls with the arrows, and a list still
+ * walks its rows. Returns true when it scrolled.
+ */
+function scrollBeforeFocus(panel: HTMLElement, body: HTMLElement, dir: number): boolean {
+  if (!canScroll(body, dir)) return false;
+  const items = focusableWithin(panel);
+  const at = items.indexOf(panel.ownerDocument.activeElement as HTMLElement);
+  const next = at < 0 ? undefined : items[at + dir];
+  if (next && !next.closest('[data-hw-foot]')) return false;
+  if (at < 0 && items.some((el) => !el.closest('[data-hw-foot]'))) return false;
+  body.scrollBy({ top: dir * Math.round(body.clientHeight * SCROLL_STEP), behavior: 'auto' });
+  return true;
+}
+
+/** The d-pad or left stick, up (-1) or down (1), on any gamepad; 0 when neither. */
+function padVertical(): number {
+  const pads =
+    typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) {
+    if (!p) continue;
+    const y = p.axes[1] ?? 0;
+    if (p.buttons[13]?.pressed || y >= 0.6) return 1;
+    if (p.buttons[12]?.pressed || y <= -0.6) return -1;
+  }
+  return 0;
+}
+
+/**
+ * What a panel hears, filtered by its press guard (`ui/press-guard.ts`) for as long as it is the
+ * top panel: keys and pointers that began before it opened do nothing, and Up and Down scroll
+ * its body. Listens in the capture phase on the document, ahead of the buttons and the panel
+ * stack. Returns the remover.
+ */
+function guardPanel(
+  ctx: GameCtx,
+  handle: PanelHandle,
+  body: HTMLElement,
+  guard: PressGuard,
+  after: boolean,
+): () => void {
+  const doc = handle.element.ownerDocument;
+  const top = (): boolean => handle.open && ctx.ui.stack.top === handle;
+  const now = (): number => performance.now();
+  const onKeyDown = (e: KeyboardEvent): void => {
+    if (!top()) return;
+    if (!guard.keyDown(e.code, e.repeat, now())) {
+      // Not stopped: the game's input map still tracks the key. The stack and the buttons skip
+      // a key whose default is prevented.
+      e.preventDefault();
+      return;
+    }
+    if (after && e.key === 'Enter' && !e.repeat) {
+      // Enter is this page's button even when a click beside the page took the focus off it.
+      const active = doc.activeElement;
+      if (!active || active === doc.body || active === handle.element) {
+        const own = handle.element.querySelector<HTMLButtonElement>(
+          '[data-hw-foot] button:not(:disabled)',
+        );
+        if (own) {
+          e.preventDefault();
+          own.focus({ preventScroll: true });
+          own.click();
+        }
+      }
+      return;
+    }
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Prevented, not stopped: the stack and the menu arrows (ui/panels.ts) skip it.
+    if (scrollBeforeFocus(handle.element, body, e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+  };
+  const onKeyUp = (e: KeyboardEvent): void => {
+    // A button clicks when Space comes up: not for a Space that was down before the panel.
+    if (top() && !guard.keyUp(e.code)) e.preventDefault();
+  };
+  const onPointerDown = (e: PointerEvent): void => {
+    if (top()) guard.pointerDown(e.pointerId, now());
+  };
+  const onClick = (e: MouseEvent): void => {
+    if (!top()) return;
+    // A click made by a key or by code (a gamepad's A) carries no press count.
+    if (guard.click(e.detail > 0, now())) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  doc.addEventListener('keydown', onKeyDown, true);
+  doc.addEventListener('keyup', onKeyUp, true);
+  doc.addEventListener('pointerdown', onPointerDown, true);
+  doc.addEventListener('click', onClick, true);
+
+  // A held stick or d-pad scrolls the body while the focus rests on the pinned foot (or on
+  // nothing): the pad's own navigation has nowhere else to go there. Runs only while this panel
+  // is on top.
+  let frame = 0;
+  let last = 0;
+  const tick = (t: number): void => {
+    frame = requestAnimationFrame(tick);
+    const dt = Math.min(0.05, (t - last) / 1000);
+    last = t;
+    if (!top() || guard.settling(now())) return;
+    const dir = padVertical();
+    if (dir === 0 || !canScroll(body, dir)) return;
+    const active = doc.activeElement;
+    if (active && active !== handle.element && !active.closest('[data-hw-foot]')) return;
+    body.scrollTop += dir * PAD_SCROLL * dt;
+  };
+  frame = requestAnimationFrame(tick);
+
+  return () => {
+    cancelAnimationFrame(frame);
+    doc.removeEventListener('keydown', onKeyDown, true);
+    doc.removeEventListener('keyup', onKeyUp, true);
+    doc.removeEventListener('pointerdown', onPointerDown, true);
+    doc.removeEventListener('click', onClick, true);
+  };
+}
+
+/**
+ * A page that follows a fight waits a moment: its buttons are off (and look it) until the
+ * settle time has passed, then the one meant to have the focus takes it.
+ */
+function settlePanel(handle: PanelHandle, focus: PanelSpec['initialFocus']): void {
+  const panel = handle.element;
+  const held = [...panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+  for (const b of held) b.disabled = true;
+  panel.dataset.settling = '';
+  panel.focus({ preventScroll: true });
+  setTimeout(() => {
+    for (const b of held) b.disabled = false;
+    delete panel.dataset.settling;
+    if (!handle.open) return;
+    const doc = panel.ownerDocument;
+    // Only if the focus is still where it was left: never pull it off a newer panel.
+    if (doc.activeElement !== panel && doc.activeElement !== doc.body) return;
+    const target =
+      typeof focus === 'string' ? panel.querySelector<HTMLElement>(focus) : (focus ?? held[0]);
+    target?.focus({ preventScroll: true });
+  }, SETTLE_MS);
+}
+
 /**
  * A modal parchment panel on `ui.stack`: blocks game input, Esc and the pad's back button close
- * it, arrows and the pad move between its controls.
+ * it, arrows and the pad move between its controls (and scroll it). A press that began before
+ * the panel opened does not count (`ui/press-guard.ts`).
  */
 export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
   ctx.sfx('chip');
@@ -300,17 +463,29 @@ export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
     { class: 'hw-panel-more', 'aria-hidden': 'true' },
     h('span', null, line('shell.panel.more')),
   );
+  const after = spec.afterFight === true;
+  const guard = createPressGuard({
+    openedAt: performance.now(),
+    settleMs: after ? SETTLE_MS : 0,
+    keys: after ? 'page' : 'all',
+  });
+  let release: (() => void) | null = null;
   const handle = ctx.ui.stack.push({
     title: spec.title,
     content: h('div', { class: 'hw-panel-frame' }, body, cue),
     modal: true,
-    dismissible: true,
-    closeOnBackdrop: true,
+    dismissible: !after,
+    closeOnBackdrop: !after,
     className: `hw-panel ${spec.className ?? ''}`.trim(),
     initialFocus: spec.initialFocus,
     arrowNav: spec.arrowNav ?? (isQuestion(body) ? 'both' : 'vertical'),
-    onClose: () => spec.onClose?.(),
+    onClose: () => {
+      release?.();
+      spec.onClose?.();
+    },
   });
+  release = guardPanel(ctx, handle, body, guard, after);
+  if (after) settlePanel(handle, spec.initialFocus);
   // A live status line ("Set down.", "Not enough wood.") is pinned under the body with the
   // footer, so what an action answers with is in view wherever the body is scrolled to.
   const status = body.querySelector<HTMLElement>(':scope > * > [role="status"]');
