@@ -1,0 +1,108 @@
+/**
+ * The save (contract C6): one slot, version 1, in localStorage through the engine save store.
+ * `{ progress, hearth, settings }`. `hearth` belongs to the hearth workstream and is kept as an
+ * opaque value here: the shell stores and returns it, never reads inside it.
+ */
+
+import {
+  createSaveStore,
+  type Migrations,
+  type SaveStore,
+  type SaveStoreOptions,
+} from '@thunderclap-engine/engine/save';
+import { hasStarted, newProgress, type ProgressState, repairProgress } from '../rules/progress';
+
+export const SAVE_GAME_ID = 'hearthwild';
+export const SAVE_SLOT = 'main';
+export const SAVE_VERSION = 1;
+
+export const TEXT_SCALES = [100, 115, 130, 150] as const;
+
+export interface Settings {
+  /** Text size, percent (one of TEXT_SCALES). */
+  textScale: number;
+  /** null follows the system setting; true/false is the player's own choice. */
+  reducedMotion: boolean | null;
+  screenShake: boolean;
+}
+
+export interface SaveData {
+  progress: ProgressState;
+  /** HearthState (hearth workstream), or null before the first hearth visit. Opaque here. */
+  hearth: unknown;
+  settings: Settings;
+}
+
+export const defaultSettings = (): Settings => ({
+  textScale: 100,
+  reducedMotion: null,
+  screenShake: true,
+});
+
+export const defaultSave = (): SaveData => ({
+  progress: newProgress(),
+  hearth: null,
+  settings: defaultSettings(),
+});
+
+/** Loose on purpose: `repairSave` does the real validation, field by field. */
+const isSaveShaped = (value: unknown): value is SaveData =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Version N's migration turns a version-N save into version N+1. None yet. */
+export const MIGRATIONS: Migrations = {};
+
+export function repairSettings(raw: unknown): Settings {
+  const d = defaultSettings();
+  if (typeof raw !== 'object' || raw === null) return d;
+  const r = raw as Record<string, unknown>;
+  const scale = typeof r.textScale === 'number' ? r.textScale : d.textScale;
+  const nearest = TEXT_SCALES.reduce((a, b) => (Math.abs(b - scale) < Math.abs(a - scale) ? b : a));
+  return {
+    textScale: nearest,
+    reducedMotion: typeof r.reducedMotion === 'boolean' ? r.reducedMotion : null,
+    screenShake: typeof r.screenShake === 'boolean' ? r.screenShake : d.screenShake,
+  };
+}
+
+/** Make any loaded value a valid SaveData (bad fields fall back to defaults, the rest is kept). */
+export function repairSave(raw: unknown): SaveData {
+  const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
+  return {
+    progress: repairProgress(r.progress),
+    hearth: r.hearth === undefined ? null : r.hearth,
+    settings: repairSettings(r.settings),
+  };
+}
+
+export type GameSave = SaveStore<SaveData>;
+
+export type GameSaveOptions = Pick<
+  SaveStoreOptions<SaveData>,
+  'host' | 'storage' | 'debounceMs' | 'autoFlush' | 'now'
+>;
+
+export function createGameSave(opts: GameSaveOptions = {}): GameSave {
+  const store = createSaveStore<SaveData>({
+    game: SAVE_GAME_ID,
+    slot: SAVE_SLOT,
+    version: SAVE_VERSION,
+    migrations: MIGRATIONS,
+    defaults: defaultSave,
+    schema: isSaveShaped,
+    ...opts,
+  });
+  const loaded = store.get();
+  const repaired = repairSave(loaded);
+  if (JSON.stringify(repaired) !== JSON.stringify(loaded)) store.set(repaired);
+  return store;
+}
+
+/** True when Continue has something to continue. */
+export const hasProgress = (data: SaveData): boolean => hasStarted(data.progress);
+
+/** A fresh story that keeps the player's settings. */
+export const newStoryData = (prev: SaveData): SaveData => ({
+  ...defaultSave(),
+  settings: { ...prev.settings },
+});
