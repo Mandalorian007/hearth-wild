@@ -60,7 +60,8 @@ export const HEARTH_SCENE = {
   'hearthScene.hint.supper': 'Supper stays in the store: {n} berries for the keepers',
   'hearthScene.hint.supperOne': 'Supper stays in the store: 1 berry for the keepers',
   'hearthScene.hint.handsFull': 'Your hands are full. Set the plan down or put it away first',
-  'hearthScene.hint.practice': 'Nothing you try at home is spent. Strike, sidestep, cast, eat',
+  'hearthScene.hint.practice':
+    'It never hits back. Strike, sidestep, cast. A bite here is a real one',
   'hearthScene.prompt.practice': 'A straw Hollow, for practice. Strike with {key}',
   'hearthScene.pack.ate': 'Eaten from the store',
 
@@ -176,6 +177,10 @@ export const HEARTH_SCENE = {
   'hearthScene.hud.stock': '{name}: {n} of {cap} in the store',
 
   // ── Panels ─────────────────────────────────────────────────────────────────────────
+  // The invitation to the straw Hollow: once in a story, then short after a change of kit.
+  'hearthScene.note.tryFirst':
+    'Try your kit on the straw Hollow by the south road. It never hits back.',
+  'hearthScene.note.tryKit': 'Try it on the straw Hollow by the south road.',
   'hearthScene.note.keeper':
     '{keeper} is a keeper now. It lives and works here, and lends you a blessing.',
   'hearthScene.plans.where':

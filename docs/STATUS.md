@@ -4,12 +4,13 @@ _Updated by the PM. Last brought up to date by `join-r7` on 2026-12-13, against 
 
 ## Now
 
-_PM, 2026-12-13, against `pm/merge-hearth` at `65a956d`._
+_PM, 2026-12-13, against `pm/merge-hearth` at `219510c`._
 
-- **Live on GitHub Pages:** round 5 (`8826ef4`). Nothing since is live: the player has not yet seen the fighting kit at home, the gear reveal, the new roads, Wardens or ending.
-- **Merged on `pm/merge-hearth`, not live:** rounds 6 and 7 (the whole fighting kit at the hearth, gamepad, the moment, Wardens as duels, room at the hearth), and of round 8: the ending with thanks and the Discord link (D-057, D-061), Stormwatch built switched off (D-058), roads with shape in all seven regions (D-056), telegraphed Wardens and Hollows to use (D-062), fast moves that stop at walls, the ring lesson, tap-to-walk round walls. `pnpm check`: 1694 unit tests pass. The browser suite has not passed whole on this branch yet.
-- **In flight:** the home train `ws/hearth-r8` (craft-r7's gear reveal and worn look, econ-r8's no-carry rules, menus-r8's book, the home screens); `ws/road-polish-r8`; `ws/befriend-r8` (befriending in the Warden's glade, D-064); `ws/tests-r8` (the tester: shared helpers, the gate, batch runs and small fixes, D-063).
-- **Order of shipping:** see "The road to the next live version" in [PLAN.md](PLAN.md).
+- **Live on GitHub Pages:** `0.1.0+5b94fde`: rounds 6 and 7 and the road train of round 8 (the whole fighting kit at the hearth, gamepad, roads with shape, telegraphed Wardens, the ending with thanks and the Discord link). Checked with: unit check on Linux CI and macOS; browser suite 298 passed, 1 failed (a befriending test whose scene the next build replaces). The whole-story walker has not passed on it.
+- **Merged on `pm/merge-hearth`, not live:** the home train (gear reveal and worn look, no carrying, the menu book, fixed HUD), road polish, befriending in the Warden's glade (D-064), the straw Hollow pointed out at home, the e2e kit, queue and gate. `pnpm check`: 1868 pass. Browser suite on this head: the tester's batch is running.
+- **In flight:** `ws/tests-r8` only (batch run, small fixes, then the walker once).
+- **Known gaps:** five regions' mended glades unseen in a browser; Warden guard packs not moved back (needs Warden retune); a rules sim gave a different number on Linux than on macOS (cause not found; bound held on the mean); `pnpm gate` never run end to end; quiet-machine suite time unmeasured (about 15 min on 5 workers, machine busy).
+- **Deploy note:** a Pages deployment that times out is keyed to its commit; reruns of that commit are cancelled. Push a new commit to redeploy.
 - **Decisions taken:** D-001 to D-065.
 
 _The tables below were last brought up to date by `join-r7` and describe that base; the tester's hand-back replaces them._

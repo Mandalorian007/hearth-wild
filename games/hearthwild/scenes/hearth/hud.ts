@@ -153,6 +153,20 @@ export class HearthHud {
   private arrowX = -1;
   private arrowY = -1;
   private arrowA = -99;
+  /** The gold arrowhead toward the straw Hollow, while a try is asked for and it is off the page. */
+  private readonly tryArrow = h(
+    'div',
+    {
+      class: 'hw-hearth-arrow',
+      'data-tone': 'gold',
+      'data-role': 'try-arrow',
+      'aria-hidden': 'true',
+    },
+    h('i'),
+  );
+  private tryX = -1;
+  private tryY = -1;
+  private tryA = -99;
   private hold = -1;
   private packKey = '';
   private packN = 0;
@@ -215,7 +229,8 @@ export class HearthHud {
       h('div', { class: 'hw-hearth-prompt', 'data-hud': 'prompt' }, this.hint, this.prompt),
     );
     this.arrow.hidden = true;
-    root.append(this.arrow);
+    this.tryArrow.hidden = true;
+    root.append(this.arrow, this.tryArrow);
 
     // The chip that asks for a page of the book opens it; the prompt that says "put it away"
     // puts it away (a finger has no Esc).
@@ -523,6 +538,24 @@ export class HearthHud {
     if (show) {
       this.arrow.dataset.edge = edge;
       this.arrow.style.transform = `translate(calc(${qx * 4} * var(--tc-unit, 1px)), calc(${qy * 4} * var(--tc-unit, 1px))) rotate(${(qa / 20).toFixed(2)}rad)`;
+    }
+  }
+
+  /**
+   * The gold arrow toward the straw Hollow when a try is asked for and the figure is off the
+   * page; frame px, or hidden. Gold because it is yours and safe. Quantised like `point`.
+   */
+  pointTry(show: boolean, x = 0, y = 0, angle = 0): void {
+    const qx = show ? Math.round(x / 4) : -1;
+    const qy = show ? Math.round(y / 4) : -1;
+    const qa = show ? Math.round(angle * 20) : -99;
+    if (qx === this.tryX && qy === this.tryY && qa === this.tryA) return;
+    this.tryX = qx;
+    this.tryY = qy;
+    this.tryA = qa;
+    this.tryArrow.hidden = !show;
+    if (show) {
+      this.tryArrow.style.transform = `translate(calc(${qx * 4} * var(--tc-unit, 1px)), calc(${qy * 4} * var(--tc-unit, 1px))) rotate(${(qa / 20).toFixed(2)}rad)`;
     }
   }
 
