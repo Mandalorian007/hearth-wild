@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_DEFS, STORE_CAP } from '../../content/buildings';
+import { GATHER } from '../../content/gather';
 import { GRID, HEARTH } from '../../content/hearth';
 import { FORAGE, JOB_DEFS, KEEPER_DEFS, RAISE_NEED, SKILL } from '../../content/keepers';
 import { hearthLine } from '../../content/lines/hearth';
@@ -561,7 +562,7 @@ describe('fetching loose goods from the meadow', () => {
 
   it('is slower than the traveller’s hands, by a wide margin', () => {
     const keeper = FORAGE.load / (2 * FORAGE.legSeconds);
-    const byHand = HEARTH.handGather / HEARTH.pickSeconds;
+    const byHand = HEARTH.handGather / GATHER.hold;
     expect(byHand / keeper).toBeGreaterThan(20);
     // And less wanted than any other work a hauler can choose.
     for (const job of JOBS_OF_KEEPER.twigjack) {
