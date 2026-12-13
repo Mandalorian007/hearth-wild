@@ -32,6 +32,12 @@ export const FX = {
   whiff: 11,
   /** A swing that bit: a gold cut across what it hit. */
   slash: 12,
+  /** A swing on a closed guard: a dull grey puff and a dark ring. No gold, no frost. */
+  knock: 13,
+  /** A guard opening: a gold ring thrown wide (the one time a Warden carries gold). */
+  open: 14,
+  /** A guard closing again: a dark ring drawing tight. */
+  shut: 15,
 } as const;
 
 interface Mark {
@@ -56,6 +62,8 @@ interface Mark {
 const U = UNIT;
 /** Air, not light: neither gold (yours) nor frost (harm). */
 const WHIFF = '#efe9da';
+/** Dust off a shut guard: plain grey. */
+const DUST = '#8b8494';
 const shatterOpts = { pose: 'broken', alpha: 1, flip: false, scale: 1, grey: 0, hop: 0 };
 
 export class FxPool {
@@ -215,6 +223,40 @@ export class FxPool {
               a,
             );
           }
+          break;
+        }
+        case FX.knock: {
+          // Shut: the swing stops dead on a dark ring and a little grey dust comes off it.
+          const a = 1 - u;
+          const r = m.r * (0.55 + 0.2 * u);
+          stage.fx.ring(m.x, m.y, r, r, PALETTE.ink, 5 * U, a);
+          stage.fx.ring(m.x, m.y, r + 7, r + 7, DUST, 1.6 * U, a * 0.9);
+          for (let k = 0; k < 4; k++) {
+            const ang = k * 1.5708 + 0.6;
+            const d = r + 10 + u * 34;
+            stage.fx.dab(
+              m.x + Math.cos(ang) * d,
+              m.y + Math.sin(ang) * d * 0.7 - u * 12,
+              (9 + u * 9) * U * 0.6,
+              (9 + u * 9) * U * 0.6,
+              DUST,
+              a * 0.7,
+              1,
+            );
+          }
+          break;
+        }
+        case FX.open: {
+          const a = 1 - u;
+          const r = m.r * (0.4 + 0.9 * u);
+          stage.fx.ring(m.x, m.y, r, r * 0.6, PALETTE.glow, 4 * U * a + 1, a);
+          stage.fx.ring(m.x, m.y, r * 0.6, r * 0.36, '#fff6d6', 2 * U, a * 0.8);
+          break;
+        }
+        case FX.shut: {
+          const a = 1 - u;
+          const r = m.r * (1.5 - 0.5 * u);
+          stage.ground.ring(m.x, m.y, r, r * 0.42, PALETTE.ink, 4 * U, 0, 0, 0, a * 0.9);
           break;
         }
         case FX.slash: {

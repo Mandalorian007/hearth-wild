@@ -3,7 +3,7 @@
  * and every outcome; this scene feeds them the player's hands, draws what they say, and answers
  * each thing that happens with something seen and something heard.
  *
- * Dev only: `?bot=1` lets the rules bot hold the controls (same input path), `?seed=` fixes the
+ * Dev only: `?bot=1` (or `?bot=careless`) lets the rules bot hold the controls (same input path), `?seed=` fixes the
  * stage's seed. Both read nothing in a production build.
  */
 import type { Camera } from '@thunderclap-engine/engine/render';
@@ -14,7 +14,6 @@ import { GATHER } from '../../content/gather';
 import { AWAY_DAYS } from '../../content/hearth';
 import { line } from '../../content/lines';
 import { RESOURCE_NAMES } from '../../content/lines/hearth';
-import { wardenLines } from '../../content/lines/story';
 import { regionName } from '../../content/lines/ui';
 import { STAGES } from '../../content/regions';
 import { WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
@@ -22,11 +21,13 @@ import type { Action } from '../../game/actions';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
 import {
+  BOT_PROFILES,
   type Bot,
   botInput,
   type CombatEvent,
   type CombatInput,
   type CombatState,
+  companionMood,
   createBot,
   createCombat,
   type Hollow,
@@ -51,6 +52,20 @@ const STRIKE_SFX = ['strike1', 'strike2', 'strike3'] as const;
 type Phase = 'play' | 'intro' | 'fall' | 'choice' | 'leave' | 'done';
 
 const INTRO_SECONDS = 2.2;
+/** The band a Warden's line stands in at the top of the page (frame px), and half its width. */
+const SAY_TOP = 225;
+const SAY_BOTTOM = 390;
+const SAY_HALF = 480;
+/** The band it takes at the foot of the page, over the prompt and the hands (taller on a phone). */
+const SAY_FOOT = 660;
+const SAY_FOOT_PHONE = 820;
+const SAY_FOOT_TALL = 140;
+/** Lessons the scene says of its own accord, and the one region each is said in. */
+const LESSON_HOME: Readonly<Record<string, string>> = {
+  'hint.warden': 'highDraught',
+  'hint.wick': 'lowFens',
+  'hint.shell': 'shalefall',
+};
 const FALL_SECONDS = 2.8;
 const LEAVE_SECONDS = 0.7;
 const CHOICE_HOLD = 0.9;
@@ -175,6 +190,14 @@ class ExpeditionScene implements GameScene {
   private struck = false;
   /** Blows landed in this glade (published on the root for tests: `data-hits`). */
   private hits = 0;
+  private knocks = 0;
+  private opens = 0;
+  /** The line that is up is a round's own: nothing else the Warden says may take its place. */
+  private sayHeld = false;
+  private sayAtTop = false;
+  private sayMoved = false;
+  private pDown = '';
+  private pRefuses = '';
   private stepped = false;
   /** Lessons already given in this glade, and the one waiting for the prompt to be free. */
   private taught = '';
@@ -232,14 +255,17 @@ class ExpeditionScene implements GameScene {
     const run = openRun(ctx, this.params.destination);
     let seed = (hash(stage.id) ^ Math.imul(++runs, 2654435761)) >>> 0;
     let bot = false;
+    let careless = false;
     if (import.meta.env.DEV) {
       const q = new URLSearchParams(location.search);
-      bot = q.get('bot') === '1';
+      // `bot=careless` holds Strike and never steps: it shows what a closed guard says back.
+      careless = q.get('bot') === 'careless';
+      bot = careless || q.get('bot') === '1';
       const fixed = Number(q.get('seed'));
       if (q.has('seed') && Number.isFinite(fixed)) seed = fixed >>> 0;
     }
     this.s = createCombat(stage, run.kit, seed, run.carry ?? {});
-    if (bot) this.bot = createBot(seed);
+    if (bot) this.bot = createBot(seed, careless ? BOT_PROFILES.careless : undefined);
     this.draw = new StageDraw(this.s);
     this.hud = new Hud(ctx, this.s, bankedSoFar(ctx, this.params.destination));
     this.hud.gathered(this.s.traveller.loot, false);
@@ -384,8 +410,12 @@ class ExpeditionScene implements GameScene {
       this.bannerT -= dt;
       if (this.bannerT <= 0) this.hud.banner(null);
     }
-    if (this.hintT > 0) this.hintT -= this.liveShown > 0 ? dt * HINT_FIGHT_PACE : dt;
-    else if (this.pendId) {
+    // A lesson never shares the page with a Warden's words: it waits, its time not running,
+    // until they clear (`promptNow` hides it meanwhile).
+    const spoken = this.hud.captionLeft > 0;
+    if (this.hintT > 0) {
+      if (!spoken) this.hintT -= this.liveShown > 0 ? dt * HINT_FIGHT_PACE : dt;
+    } else if (this.pendId && !spoken) {
       const id = this.pendId;
       this.pendId = this.pendNext;
       this.pendNext = '';
@@ -701,6 +731,8 @@ class ExpeditionScene implements GameScene {
           break;
         }
         this.struck = true;
+        // What the strike took, in gold, where it landed.
+        this.hud.number(e.amount, e.x - this.camX, e.y - this.camY - (big ? 190 : 120), e.heavy);
         this.hits += 1;
         this.hud.fact('hits', this.hits);
         fx.add(FX.spark, e.x, e.y - 40, e.heavy ? 0.4 : 0.3);
@@ -881,6 +913,37 @@ class ExpeditionScene implements GameScene {
         this.hud.gathered(t.loot);
         break;
       }
+      case 'wardenKnock': {
+        // A closed guard: the swing stops dead on it, every time, and says so at once. A dull
+        // knock, grey dust, the bar shudders; no spark, no number, no stop.
+        const h = this.hollow(e.id);
+        this.draw.flash(e.id, t.x, t.y, e.x, e.y, 4);
+        fx.add(FX.knock, e.x, e.y - (h ? drawnTall(h) * 0.4 : 60), 0.4, 46);
+        ctx.sfx('buildKnock', { pan: this.pan(e.x), rate: 0.62, gain: 1 });
+        this.hud.blocked();
+        this.knocks += 1;
+        this.hud.fact('knocks', this.knocks);
+        this.teachOnce('hint.warden');
+        break;
+      }
+      case 'wardenOpened': {
+        // Open: gold thrown wide from its feet, and a sound of its own. Tiring is only a breath.
+        fx.add(FX.open, e.x, e.y, 0.5, 150);
+        if (e.cause === 'tired') ctx.sfx('sidestep', { pan: this.pan(e.x), rate: 0.55, gain: 0.8 });
+        else ctx.sfx('trustUp', { pan: this.pan(e.x), rate: 1.25, gain: 0.8 });
+        this.opens += 1;
+        this.hud.fact('opens', this.opens);
+        this.hud.fact('opened', e.cause);
+        break;
+      }
+      case 'wardenClosed': {
+        const h = this.hollow(e.id);
+        if (h && h.state !== 'kneel') {
+          fx.add(FX.shut, h.x, h.y, 0.3, h.radius + 16);
+          ctx.sfx('move', { pan: this.pan(h.x), rate: 0.7, gain: 0.6 });
+        }
+        break;
+      }
       case 'wardenPhase': {
         const h = this.hollow(s.wardenId);
         // A round is won: warm light off the Warden, never a frost ring (frost is a blow coming,
@@ -890,6 +953,8 @@ class ExpeditionScene implements GameScene {
           fx.add(FX.motes, h.x, h.y - 80, 0.9, 8);
         }
         ctx.sfx('broken', { rate: 0.7 });
+        // A rising run marks the change: the ground and the light turn with it (`draw.arena`).
+        ctx.sfx('rankUp', { gain: 0.5 });
         this.stop(0.12);
         this.shake(0.6);
         break;
@@ -987,7 +1052,14 @@ class ExpeditionScene implements GameScene {
           // waits its turn, and not for long.
           this.pendId = e.id;
           if (this.hintT > DIMMED_HOLD) this.hintT = DIMMED_HOLD;
-        } else this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
+        } else if (this.hud.captionLeft > 0 && !this.pendId) {
+          // The Warden is speaking: the glade's lesson waits for its words to clear.
+          this.pendId = e.id;
+          if (!this.taught.includes(`${e.id} `)) this.taught += `${e.id} `;
+        } else {
+          if (!this.taught.includes(`${e.id} `)) this.taught += `${e.id} `;
+          this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
+        }
         break;
       case 'stageCleared': {
         ctx.sfx('stageClear');
@@ -1026,6 +1098,54 @@ class ExpeditionScene implements GameScene {
     }
   }
 
+  /**
+   * Where a Warden's line stands: the top third, under the strip, unless the Warden, the
+   * traveller or a frost mark of the Warden's is up there and the foot of the page is clear
+   * (or holds only the Warden, never the traveller).
+   */
+  private sayTop(): boolean {
+    // The banner of a region waking stands in the top third too.
+    const top = Math.max(this.sayBand(SAY_TOP, SAY_BOTTOM), this.bannerT > 0 ? 1 : 0);
+    if (top === 0) return true;
+    const k = this.hud.keep;
+    // With the hands on the page the line stands lower, between them.
+    const foot = k.lw > 0 || k.rw > 0 ? SAY_FOOT_PHONE : SAY_FOOT;
+    const low = this.sayBand(foot, foot + SAY_FOOT_TALL);
+    // Both taken: it covers the lesser thing (the Warden before its frost, never the traveller).
+    return top < low;
+  }
+
+  /**
+   * What stands in a band of the page a line could take: 0 nothing, 1 the Warden, 2 a frost
+   * mark, 3 the traveller.
+   */
+  private sayBand(y0: number, y1: number): number {
+    const t = this.s.traveller;
+    if (this.inBand(t.x, t.y - 60, 80, 90, y0, y1)) return 3;
+    for (let i = 0; i < this.tgN; i++) {
+      if (this.inBand(this.tgX[i]!, this.tgY[i]!, this.tgR[i]!, this.tgR[i]! * 0.6, y0, y1))
+        return 2;
+    }
+    const w = this.s.wardenId >= 0 ? this.hollow(this.s.wardenId) : null;
+    if (w) {
+      const tall = drawnTall(w);
+      if (this.inBand(w.x, w.y - tall / 2, w.radius + 40, tall / 2, y0, y1)) return 1;
+    }
+    return 0;
+  }
+
+  /** A world box (centre, half sizes) touches a band of the page a line could stand in. */
+  private inBand(x: number, y: number, hw: number, hh: number, y0: number, y1: number): boolean {
+    const sx = x - this.camX;
+    const sy = y - this.camY;
+    return (
+      sx + hw > VIEW_W / 2 - SAY_HALF &&
+      sx - hw < VIEW_W / 2 + SAY_HALF &&
+      sy + hh > y0 &&
+      sy - hh < y1
+    );
+  }
+
   /** Give a mark the way the swing went (the traveller's facing, as a unit vector). */
   private swept(m: { dx: number; dy: number }): void {
     const t = this.s.traveller;
@@ -1035,22 +1155,26 @@ class ExpeditionScene implements GameScene {
   }
 
   private say(id: string, warden: keyof typeof WARDEN_DEFS): void {
-    const region = WARDEN_DEFS[warden].region;
-    let text = line(id);
-    // The story's own words for meeting and freeing a Warden, where it has them.
-    if (region && id.endsWith('.before')) text = line(wardenLines(region).before);
-    else if (region && id.endsWith('.after')) text = line(wardenLines(region).after);
-    // A line said in the fight is up for a set time, and the rules start no move until it has
-    // gone (`WARDEN_RULES`: the opening is read with the fight held, then a second more).
-    let seconds = 6;
-    if (id.endsWith('.before')) seconds = INTRO_SECONDS + 1;
+    const hud = this.hud;
+    const round = id.includes('.phase') || id.includes('.ring.') || id.endsWith('.all');
+    // A round's line is never talked over; anything else gives way to a newer line.
+    if (!round && this.sayHeld && hud.captionLeft > 0 && !id.endsWith('.after')) return;
+    // A line said in the fight is short and is up for a set time (`WARDEN_RULES.lineSeconds`):
+    // it never stops the fight, and the rules start no move until a round's line has gone.
+    let seconds: number = WARDEN_RULES.lineSeconds;
+    if (id.endsWith('.before')) seconds = INTRO_SECONDS + 0.6;
     else if (id.includes('.ring.') || id.endsWith('.all')) seconds = WARDEN_RULES.ringLineSeconds;
-    else if (id.includes('.phase')) seconds = WARDEN_RULES.lineSeconds;
-    this.hud.caption(line(`warden.${warden}.name`), text, seconds);
+    else if (id.endsWith('.after') || id.endsWith('.returned')) seconds = 4;
+    this.sayHeld = round;
+    hud.caption(line(`warden.${warden}.name`), line(id), seconds, this.sayTop());
+    hud.fact('sayId', id);
+    this.sayAtTop = this.sayTop();
+    this.sayMoved = false;
     if (id.endsWith('.before')) {
-      this.hud.downName(
-        line('expedition.companion.down', { name: line(`companion.${warden}.name`) }),
-      );
+      const name = line(`companion.${warden}.name`);
+      this.pDown = line('expedition.companion.down', { name });
+      this.pRefuses = line('expedition.companion.refuses', { name });
+      this.hud.downName(this.pDown);
       // Its way of fighting, said once as the fight opens (where the glade has no words for it).
       const lesson = WARDEN_LESSON[warden];
       if (lesson) this.teachOnce(lesson);
@@ -1074,7 +1198,12 @@ class ExpeditionScene implements GameScene {
   private teachOnce(id: string): void {
     if (this.taught.includes(id)) return;
     this.taught += `${id} `;
-    if (this.hintT <= 0) this.hint(id, this.hintLine(id), HINT_SECONDS);
+    // A lesson is for the region that first shows its subject: on later roads the strip and
+    // the chip carry the reminder, and the words are not said again.
+    const home = LESSON_HOME[id];
+    if (home && home !== this.s.stage.destination) return;
+    if (this.hintT <= 0 && this.hud.captionLeft <= 0)
+      this.hint(id, this.hintLine(id), HINT_SECONDS);
     else if (!this.pendId) this.pendId = id;
     else this.pendNext = id;
   }
@@ -1145,6 +1274,17 @@ class ExpeditionScene implements GameScene {
         const highest = t.y + VIEW_H / 2 - HERO_CEILING;
         if (head < y - VIEW_H / 2) y = Math.max(lowest, head + VIEW_H / 2);
         else if (foot > y + VIEW_H / 2) y = Math.min(highest, foot - VIEW_H / 2);
+      }
+    }
+    if (s.status === 'cleared') {
+      // The ones given back stand clear of the hands at the foot of the page, as far as the
+      // traveller allows.
+      const highest = t.y + VIEW_H / 2 - HERO_CEILING;
+      for (const h of s.hollows) {
+        if (!h.boss && !h.companion) continue;
+        if (Math.abs(h.x - x) > VIEW_W / 2 || Math.abs(h.y - t.y) > VIEW_H * 0.6) continue;
+        const foot = h.y + FOE_FOOT_ROOM;
+        if (foot > y + VIEW_H / 2) y = Math.min(highest, foot - VIEW_H / 2);
       }
     }
     const maxX = Math.max(-160, s.stage.width - VIEW_W + 160);
@@ -1322,9 +1462,20 @@ class ExpeditionScene implements GameScene {
     // A stilled companion says it is out of the fight, for as long as the fight lasts.
     let down: Hollow | null = null;
     if (s.status === 'active' && this.phase === 'play') {
+      // The same plain grey word says a companion that will not strike: it is no threat either.
+      const refuses = companionMood(s) === 'refuses';
       for (const h of s.hollows) {
-        if (h.companion && h.state === 'still') down = h;
+        if (h.companion && (h.state === 'still' || (refuses && !h.broken))) {
+          down = h;
+          hud.downName(h.state === 'still' ? this.pDown : this.pRefuses);
+        }
       }
+    }
+    // A line gives way once if the fight comes under it (it does not go back and forth).
+    if (!this.sayMoved && hud.captionLeft > 0 && this.sayTop() !== this.sayAtTop) {
+      this.sayMoved = true;
+      this.sayAtTop = !this.sayAtTop;
+      hud.captionPlace(this.sayAtTop);
     }
     if (down) {
       const sx = down.x - this.camX;
@@ -1430,8 +1581,8 @@ class ExpeditionScene implements GameScene {
       hud.prompt('low.home', null, this.pLowHome, 'lantern');
     } else if (this.teach && !this.struck && live > 0 && !frost) {
       hud.prompt('lesson.strike', 'strike', this.pStrike, 'lantern');
-    } else if (this.hintT > 0) hud.prompt(this.hintId, null, this.hintText);
-    else if (s.status === 'cleared' && this.bannerT <= 0) {
+    } else if (this.hintT > 0 && hud.captionLeft <= 0) hud.prompt(this.hintId, null, this.hintText);
+    else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
       // Won, and nothing else to say: what to do next, for as long as it is true.
       hud.prompt('next', null, this.hasWarden ? this.pNextMeadow : this.pNextOn, 'lantern');
     } else hud.prompt(null);

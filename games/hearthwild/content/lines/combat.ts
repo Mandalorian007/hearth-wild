@@ -68,7 +68,6 @@ export const COMBAT_LINES = {
   'warden.cairn.after': 'It flinched. It never wanted to hurt anyone.',
   'companion.cairn.name': "Cairn's Hollow",
   'beat.hesitate': 'The Hollow flinches before it strikes.',
-  'beat.refuses': 'It will not strike. Leave it be.',
 
   'warden.ashmother.name': 'Warden Ashmother',
   'warden.ashmother.before': 'I am warm enough for both of us.',
@@ -127,9 +126,8 @@ export const COMBAT_LINES = {
   'hint.spitter': 'Spitters aim at where you stand. Keep moving.',
   'hint.wick': 'Frost-lit Hollows cannot be hurt. Snuff the cold wick first.',
   'hint.brute': 'Step out of the slam, then land all three swings to make it reel.',
-  'hint.shell': 'A stone shell. A full combo cracks a layer; a wave breaks it.',
+  'hint.shell': 'A stone shell. A full combo cracks a layer; Tide Wall breaks it.',
   'hint.chain': 'Frost lines join her Hollows. Break one to break the chain.',
-  'hint.round': 'Go round her, not away.',
   'prompt.returnRing': 'Hold {key} to give the ring back',
 
   // ---- blessings ----
