@@ -32,6 +32,7 @@ import { createScene as createHomecomingScene } from './scenes/homecoming';
 import { createScene as createMapScene } from './scenes/map';
 import { createStoryScene } from './scenes/story/story-scene';
 import { createTitleScene } from './scenes/title/title-scene';
+import { installTouch } from './ui/touch';
 
 /** Every scene the flow can open, by name: `(ctx, params) => scene`. */
 export const SCENES: Scenes = {
@@ -170,6 +171,9 @@ async function main(root: HTMLElement): Promise<void> {
   (window as unknown as { __hwOverflows: () => unknown }).__hwOverflows = () =>
     engine.ui.layout.overflows();
   if (dev) (window as unknown as { __hw: GameCtx }).__hw = ctx;
+
+  // Touch play: a stick, the hands and pause as DOM, pressed through the engine's input.
+  installTouch(ctx);
 
   await attachOptional(ctx);
   startGame(ctx);

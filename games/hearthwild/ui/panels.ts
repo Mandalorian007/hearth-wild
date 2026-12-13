@@ -16,7 +16,8 @@ import { line } from '../content/lines';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
 import { TEXT_SCALES } from '../game/save';
-import { button, confirmPanel, keyLabel, openPanel, padLabel, toast } from './kit';
+import { button, confirmPanel, keyboardLabel, openPanel, padLabel, toast } from './kit';
+import { touchLabel } from './touch';
 
 export interface Panels {
   /** Pause the game under a panel (resume, settings, how to play, walk home, title). */
@@ -118,34 +119,60 @@ const keys = (...labels: string[]): HTMLElement =>
   h('span', { class: 'hw-keys' }, ...labels.map(key));
 
 function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
-  const kb = (a: Action): string => keyLabel(ctx, a) ?? '';
+  const kb = (a: Action): string => keyboardLabel(ctx, a) ?? '';
   const pad = (a: Action): string => padLabel(ctx, a) ?? '';
-  const both = (label: string, a: Action): [string, Node, Node] => [
+  // On touch the button carries its name: the same round gold glyph the prompts use.
+  const touch = (a: Action): HTMLElement =>
+    h(
+      'span',
+      { class: 'hw-keys' },
+      h('kbd', { class: 'hw-key', 'data-for': 'touch' }, touchLabel(a) ?? ''),
+    );
+  type Cell = Node | string;
+  const both = (label: string, a: Action): [string, Cell, Cell, Cell] => [
     label,
     keys(kb(a)),
     keys(pad(a)),
+    touch(a),
   ];
   const withWords = (glyphs: HTMLElement, words: string): HTMLElement =>
     h('span', { class: 'hw-keys-words' }, glyphs, words);
   const blessings: Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 
   // What the hearth, the road and the meadow really read (game/actions.ts), in the order a
-  // new player meets them.
-  const rows: [string, Node | string, Node | string][] = [
-    [line('shell.how.move'), line('shell.how.move.keys'), line('shell.how.move.pad')],
+  // new player meets them. Columns: keys, gamepad, touch. Touch shows in place of the other
+  // two when a finger is the hand in use (CSS on `data-input`), so the table never grows.
+  const rows: [string, Cell, Cell, Cell][] = [
+    [
+      line('shell.how.move'),
+      line('shell.how.move.keys'),
+      line('shell.how.move.pad'),
+      line('touch.how.move'),
+    ],
     both(line('shell.how.interact'), 'interact'),
     [
       line('shell.how.strike'),
       withWords(keys(kb('strike')), line('shell.how.strike.keys')),
       keys(pad('strike')),
+      touch('strike'),
     ],
     both(line('shell.how.sidestep'), 'sidestep'),
-    [line('shell.how.blessings'), keys(...blessings.map(kb)), keys(...blessings.map(pad))],
+    [
+      line('shell.how.blessings'),
+      keys(...blessings.map(kb)),
+      keys(...blessings.map(pad)),
+      line('touch.how.blessings'),
+    ],
     both(line('shell.how.eat'), 'eat'),
-    [line('shell.how.build'), keys(kb('build')), line('shell.how.build.pad')],
+    both(line('shell.how.build'), 'build'),
     both(line('shell.how.ledger'), 'ledger'),
     both(line('shell.how.pause'), 'pause'),
-    [line('shell.how.menus'), line('shell.how.menus.keys'), line('shell.how.menus.pad')],
+    [
+      line('shell.how.menus'),
+      line('shell.how.menus.keys'),
+      line('shell.how.menus.pad'),
+      line('touch.how.menus'),
+    ],
   ];
 
   const place = (id: 'hearth' | 'road' | 'meadow'): HTMLElement[] => [
@@ -183,15 +210,23 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
             'tr',
             null,
             h('th', { scope: 'col' }, line('shell.how.colAction')),
-            h('th', { scope: 'col' }, line('shell.how.colKeys')),
-            h('th', { scope: 'col' }, line('shell.how.colPad')),
+            h('th', { scope: 'col', 'data-col': 'keys' }, line('shell.how.colKeys')),
+            h('th', { scope: 'col', 'data-col': 'pad' }, line('shell.how.colPad')),
+            h('th', { scope: 'col', 'data-col': 'touch' }, line('touch.how.col')),
           ),
         ),
         h(
           'tbody',
           null,
-          ...rows.map(([a, k, p]) =>
-            h('tr', null, h('th', { scope: 'row' }, a), h('td', null, k), h('td', null, p)),
+          ...rows.map(([a, k, p, t]) =>
+            h(
+              'tr',
+              null,
+              h('th', { scope: 'row' }, a),
+              h('td', { 'data-col': 'keys' }, k),
+              h('td', { 'data-col': 'pad' }, p),
+              h('td', { 'data-col': 'touch' }, t),
+            ),
           ),
         ),
       ),

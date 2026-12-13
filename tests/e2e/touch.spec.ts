@@ -1,0 +1,503 @@
+/**
+ * The game by touch only, on a landscape phone (844×390) and a tablet (1180×820): fingers on
+ * the screen, no key and no mouse. Start a story, walk with the left thumb, hold Use, strike,
+ * pause and resume, fight on the road, and turn the device.
+ *
+ * Fingers are real touch events (CDP `Input.dispatchTouchEvent`), so two can be down at once:
+ * the thumb on the stick while the other hand taps a button.
+ */
+import type { CDPSession, Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
+
+const PHONE = { width: 844, height: 390 };
+const TABLET = { width: 1180, height: 820 };
+
+test.use({ hasTouch: true, isMobile: true, viewport: PHONE });
+
+const overlay = (page: Page): Locator => page.locator('.tc-overlay');
+const hands = (page: Page): Locator => page.locator('.hw-touch');
+const hand = (page: Page, id: string): Locator => page.locator(`.hw-tb[data-touch="${id}"]`);
+const hearth = (page: Page): Locator => screen(page, 'hearth');
+const expedition = (page: Page): Locator => screen(page, 'expedition');
+
+const frames = (page: Page): Promise<unknown> =>
+  page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+/** Fingers on the glass. Each has an id; any number can be down together. */
+class Fingers {
+  private readonly down = new Map<number, { x: number; y: number }>();
+  private constructor(private readonly cdp: CDPSession) {}
+
+  static async on(page: Page): Promise<Fingers> {
+    return new Fingers(await page.context().newCDPSession(page));
+  }
+
+  private send(type: 'touchStart' | 'touchMove' | 'touchEnd'): Promise<unknown> {
+    const touchPoints = [...this.down].map(([id, p]) => ({ id, x: p.x, y: p.y }));
+    return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  }
+
+  async press(id: number, x: number, y: number): Promise<void> {
+    this.down.set(id, { x, y });
+    await this.send('touchStart');
+  }
+
+  async move(id: number, x: number, y: number): Promise<void> {
+    if (!this.down.has(id)) return;
+    this.down.set(id, { x, y });
+    await this.send('touchMove');
+  }
+
+  async lift(id: number): Promise<void> {
+    if (!this.down.delete(id)) return;
+    await this.send('touchEnd');
+  }
+
+  /** Put a finger on the middle of an element. */
+  async pressOn(id: number, target: Locator): Promise<void> {
+    const box = await target.boundingBox();
+    if (!box) throw new Error('nothing to press');
+    await this.press(id, box.x + box.width / 2, box.y + box.height / 2);
+  }
+}
+
+/** A quick tap on a play button with a second finger. */
+async function tapHand(page: Page, fingers: Fingers, id: string): Promise<void> {
+  await fingers.pressOn(9, hand(page, id));
+  await frames(page);
+  await fingers.lift(9);
+  await frames(page);
+}
+
+/** The whole panel is on the phone's screen (once its opening has settled). */
+async function expectOnPhone(el: Locator): Promise<void> {
+  await expect
+    .poll(async () => {
+      const b = await el.boundingBox();
+      return b !== null && b.x >= 0 && b.y >= 0 && b.x + b.width <= 844 && b.y + b.height <= 390;
+    })
+    .toBe(true);
+}
+
+async function data(root: Locator, key: string): Promise<string> {
+  return (await root.getAttribute(`data-${key}`)) ?? '';
+}
+
+async function point(root: Locator, key: string): Promise<[number, number] | null> {
+  const raw = await data(root, key);
+  if (!raw) return null;
+  const [x, y] = raw.split(',').map(Number);
+  return [x ?? 0, y ?? 0];
+}
+
+/**
+ * Walk the hearth with the left thumb toward a point (or the gold marker) until `done`. The
+ * thumb comes down in the lower left and leans the way to go, steering by where the scene says
+ * the hero is; when something solid is in the way it leans round it.
+ */
+async function walk(
+  page: Page,
+  fingers: Fingers,
+  target: [number, number] | 'goal',
+  done: () => Promise<boolean>,
+  seconds = 20,
+): Promise<void> {
+  const root = hearth(page);
+  const view = page.viewportSize() ?? PHONE;
+  const ox = Math.round(view.width * 0.16);
+  const oy = Math.round(view.height * 0.7);
+  await fingers.press(0, ox, oy);
+  const until = Date.now() + seconds * 1000;
+  let last = '';
+  let stuckSince = Date.now();
+  let aroundUntil = 0;
+  let ok = false;
+  try {
+    while (Date.now() < until) {
+      if (await done()) {
+        ok = true;
+        break;
+      }
+      const hero = await point(root, 'hero');
+      const to = target === 'goal' ? await point(root, 'goal') : target;
+      if (hero && to) {
+        let dx = to[0] - hero[0];
+        let dy = to[1] - hero[1];
+        const now = Date.now();
+        const at = `${hero[0]},${hero[1]}`;
+        if (at !== last) {
+          last = at;
+          stuckSince = now;
+        } else if (now - stuckSince > 500 && now > aroundUntil) {
+          aroundUntil = now + 700;
+        }
+        if (now < aroundUntil) [dx, dy] = Math.abs(dy) >= Math.abs(dx) ? [1, 0] : [0, 1];
+        const len = Math.hypot(dx, dy) || 1;
+        await fingers.move(0, ox + (dx / len) * 50, oy + (dy / len) * 50);
+      }
+      await page.waitForTimeout(60);
+    }
+  } finally {
+    await fingers.lift(0);
+  }
+  const where = `hero ${await data(root, 'hero')}, prompt "${await data(root, 'prompt')}"`;
+  expect(ok || (await done()), `walked to ${String(target)} (${where})`).toBe(true);
+}
+
+/** Title → New story → the prologue → the hearth, tapping. */
+async function startStoryByTouch(page: Page): Promise<void> {
+  await action(page, 'new-story').tap();
+  const story = screen(page, 'story');
+  await expect(story).toBeVisible();
+  for (let i = 0; i < 12 && (await story.count()) > 0; i++) {
+    const turn = action(page, 'turn-page');
+    const last = (await turn.textContent()) === 'Close the chapter';
+    await turn.tap();
+    if (last) break;
+  }
+  await expect(story).toHaveCount(0);
+  await expect(hearth(page)).toBeVisible();
+}
+
+/** Every visible play button is big enough for a thumb and inside the view. */
+async function expectThumbSized(page: Page): Promise<void> {
+  const view = page.viewportSize() ?? PHONE;
+  const boxes = await page
+    .locator('.hw-tb:visible')
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  expect(boxes.length).toBeGreaterThan(1);
+  for (const b of boxes) {
+    expect(b.width).toBeGreaterThanOrEqual(48);
+    expect(b.height).toBeGreaterThanOrEqual(48);
+    expect(b.left).toBeGreaterThanOrEqual(0);
+    expect(b.top).toBeGreaterThanOrEqual(0);
+    expect(b.right).toBeLessThanOrEqual(view.width);
+    expect(b.bottom).toBeLessThanOrEqual(view.height);
+  }
+}
+
+/** No play button lies over a HUD chip the player has to read. */
+async function expectHudClear(page: Page, chips: string): Promise<void> {
+  const hits = await page.evaluate((selector) => {
+    const out: string[] = [];
+    const buttons = [...document.querySelectorAll<HTMLElement>('.hw-tb')].filter(
+      (el) => el.offsetParent !== null,
+    );
+    for (const chip of document.querySelectorAll<HTMLElement>(selector)) {
+      if (chip.offsetParent === null) continue;
+      const c = chip.getBoundingClientRect();
+      if (c.width === 0) continue;
+      for (const b of buttons) {
+        const r = b.getBoundingClientRect();
+        if (r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top) {
+          out.push(`${b.dataset.touch} over ${chip.className}`);
+        }
+      }
+    }
+    return out;
+  }, chips);
+  expect(hits).toEqual([]);
+}
+
+test.describe('touch', () => {
+  test('the first visit by touch: start, walk, hold, tap, strike, pause', async ({ page }) => {
+    test.setTimeout(150_000);
+    await boot(page);
+    const fingers = await Fingers.on(page);
+
+    // A touch device starts in touch mode, and the title has no play buttons: it is tapped.
+    await expect(overlay(page)).toHaveAttribute('data-input', 'touch');
+    await expect(hands(page)).toBeHidden();
+    await shot(page, 'touch-844-title');
+    await startStoryByTouch(page);
+
+    // The hands are out, and the first prompt speaks of a thumb, not of keys.
+    const root = hearth(page);
+    await expect(hands(page)).toBeVisible();
+    await expect(root).toHaveAttribute('data-step', 'carryFlame');
+    await expect(root.locator('.hw-hearth-prompt')).toContainText('your left thumb');
+    await expect(root.locator('.hw-hearth-prompt .hw-key:visible')).toHaveCount(1);
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
+    await shot(page, 'touch-844-hearth-first');
+
+    // Walk to the hearthstone. The Use button wakes and says what it will do.
+    await walk(page, fingers, 'goal', async () => (await data(root, 'prompt')) === 'hearthstone');
+    await expect(root).toHaveAttribute('data-step', 'lightHearthstone');
+    const use = hand(page, 'interact');
+    await expect(use).toHaveAttribute('data-live', '');
+    await expect(use).toContainText('light');
+    await expect(use).toContainText('hold');
+    await expect(root.locator('.hw-hearth-prompt')).toContainText('Use');
+    await shot(page, 'touch-844-hearth-hold');
+
+    // Hold it to light the stone.
+    await fingers.pressOn(1, use);
+    await expect(root).toHaveAttribute('data-lit', '1');
+    await fingers.lift(1);
+    await expect(root).toHaveAttribute('data-step', 'pickBerries');
+
+    // Pick berries: a tap each.
+    for (let i = 0; i < 6 && (await data(root, 'step')) === 'pickBerries'; i++) {
+      await walk(
+        page,
+        fingers,
+        'goal',
+        async () =>
+          (await data(root, 'prompt')) === 'node' || (await data(root, 'step')) !== 'pickBerries',
+      );
+      if ((await data(root, 'step')) !== 'pickBerries') break;
+      await expect(root.locator('.hw-hearth-prompt')).toContainText('Tap');
+      await tapHand(page, fingers, 'interact');
+      await page.waitForTimeout(800);
+    }
+    await expect(root).toHaveAttribute('data-step', 'strikeHollow');
+
+    // Pause and resume, by touch, in the middle of it.
+    const pause = panel(page, 'hw-pause-panel');
+    await hand(page, 'pause').tap();
+    await expect(pause).toBeVisible();
+    await expect(hands(page)).toBeHidden();
+    await shot(page, 'touch-844-pause');
+    await pause.getByRole('button', { name: 'Resume' }).tap();
+    await expect(pause).toHaveCount(0);
+    await expect(hands(page)).toBeVisible();
+
+    // The first Hollow: walk up and strike it.
+    await page.waitForTimeout(600);
+    const foe = await point(root, 'goal');
+    expect(foe).not.toBeNull();
+    if (!foe) return;
+    await walk(page, fingers, foe, async () => {
+      const hero = await point(root, 'hero');
+      return hero !== null && Math.hypot(hero[0] - foe[0], hero[1] - foe[1]) < 190;
+    });
+    await shot(page, 'touch-844-hearth-strike');
+    for (let i = 0; i < 20 && (await data(root, 'step')) === 'strikeHollow'; i++) {
+      await tapHand(page, fingers, 'strike');
+      await page.waitForTimeout(330);
+    }
+    await expect(root).toHaveAttribute('data-step', 'takeRoad');
+
+    // The road sign opens the map, and the map is tapped: no play buttons there.
+    await walk(page, fingers, 'goal', async () => (await data(root, 'prompt')) === 'sign');
+    await tapHand(page, fingers, 'interact');
+    await expect(
+      page.locator('.hw-screen[data-screen="map"], .hw-screen[data-stub="map"]'),
+    ).toBeVisible();
+    await expect(hands(page)).toBeHidden();
+    await shot(page, 'touch-844-map');
+  });
+
+  test('on the road: the thumb walks, Step and Strike answer, the HUD stays clear', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(root).toBeVisible();
+    await expect(hands(page)).toBeVisible();
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-meter, .hwx-pack, .hwx-tr > *, .hwx-prompt');
+    // The scene's own key bar is put away: the buttons are the bar now.
+    await expect(root.locator('.hwx-bar')).toBeHidden();
+    // A first trip carries no blessing, so there is no blessing button.
+    await expect(page.locator('.hw-touch-blessings .hw-tb:visible')).toHaveCount(0);
+
+    const fingers = await Fingers.on(page);
+    const x0 = await fact('tx');
+    await fingers.press(0, 140, 280);
+    await fingers.move(0, 196, 280);
+    await expect.poll(() => fact('tx')).toBeGreaterThan(x0 + 150);
+
+    // With the thumb still down, the other hand sidesteps and strikes.
+    const x1 = await fact('tx');
+    await tapHand(page, fingers, 'sidestep');
+    await expect.poll(() => fact('tx')).toBeGreaterThan(x1 + 60);
+    await tapHand(page, fingers, 'strike');
+    await expect(root).toHaveAttribute('data-status', 'active');
+    await expect(root).toHaveAttribute('data-face', 'right');
+
+    // The first Hollow: the prompt names the button, and the button glows for it.
+    await expect.poll(() => fact('hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect(root).toHaveAttribute('data-prompt', 'lesson.strike');
+    await expect(root.locator('.hwx-prompt')).toContainText('Strike');
+    await expect(hands(page)).toHaveAttribute('data-want', 'strike');
+    await shot(page, 'touch-844-expedition');
+    await fingers.lift(0);
+
+    // A key puts the hands away and the keys back on the prompts; a finger brings them back.
+    await page.keyboard.press('KeyD');
+    await expect(overlay(page)).toHaveAttribute('data-input', 'keys');
+    await expect(hands(page)).toBeHidden();
+    await expect(root.locator('.hwx-bar')).toBeVisible();
+    await fingers.press(0, 140, 280);
+    await fingers.lift(0);
+    await expect(overlay(page)).toHaveAttribute('data-input', 'touch');
+    await expect(hands(page)).toBeVisible();
+  });
+
+  test('carried blessings are buttons, and a tap casts one', async ({ page }) => {
+    // The Greenwake dev route sets out with what the campaign expects there: Gale Step.
+    await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    const slot = root.locator('.hwx-slot[data-blessing="galeStep"]');
+    await expect(slot).toHaveCount(1);
+    const buttons = page.locator('.hw-touch-blessings .hw-tb:visible');
+    await expect(buttons).toHaveCount(1);
+    await expect(buttons.locator('img')).toHaveAttribute('src', /.+/);
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-meter, .hwx-pack, .hwx-tr > *, .hwx-prompt');
+    await shot(page, 'touch-844-expedition-blessings');
+
+    // A tap casts it: the scene's own slot starts its cooldown, and the button shows it too.
+    const fingers = await Fingers.on(page);
+    await expect(slot).toHaveAttribute('data-state', 'ready');
+    await tapHand(page, fingers, 'blessing1');
+    await expect(slot).not.toHaveAttribute('data-state', 'ready');
+    await expect(buttons.first()).not.toHaveAttribute('data-state', 'ready');
+  });
+
+  test('the tablet: the same hands, larger, clear of the page', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(TABLET);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(hearth(page)).toBeVisible();
+    await expect(hands(page)).toBeVisible();
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
+    await shot(page, 'touch-1180-hearth-first');
+
+    await page.evaluate(() => {
+      const { flow } = (
+        window as unknown as { __hw: { flow: { completeTutorial(): void; toHearth(): void } } }
+      ).__hw;
+      flow.completeTutorial();
+      flow.toHearth();
+    });
+    await expect(hearth(page)).not.toHaveAttribute('data-step', 'carryFlame');
+    await expectHudClear(
+      page,
+      '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+    );
+    await shot(page, 'touch-1180-hearth');
+
+    // The ledger and the plans are buttons on the page: a tap opens them, a tap closes them.
+    await action(page, 'ledger').tap();
+    await expect(page.locator('.tc-panel')).toBeVisible();
+    await expect(hands(page)).toBeHidden();
+    await shot(page, 'touch-1180-ledger');
+    await page.locator('.tc-panel').getByRole('button', { name: 'Close' }).tap();
+    await expect(page.locator('.tc-panel')).toBeHidden();
+
+    await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=7`);
+    await expect(expedition(page)).toBeVisible();
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-meter, .hwx-pack, .hwx-tr > *, .hwx-prompt');
+    await shot(page, 'touch-1180-expedition');
+    await hand(page, 'pause').tap();
+    await expect(panel(page, 'hw-pause-panel')).toBeVisible();
+    await shot(page, 'touch-1180-pause');
+  });
+
+  test('a plan by touch: Plans, the plan, Use sets it down', async ({ page }) => {
+    await boot(page, DEV_URL);
+    // A hearth with one keeper home, so a nest is a plan the player has.
+    await page.evaluate(() => {
+      type Save = { progress: { tutorialDone: boolean; freed: string[]; befriended: string[] } };
+      const { save } = (
+        window as unknown as {
+          __hw: { save: { update(fn: (d: Save) => void): void; flush(): void } };
+        }
+      ).__hw;
+      save.update((d) => {
+        d.progress.tutorialDone = true;
+        d.progress.freed = ['highDraught'];
+        d.progress.befriended = ['twigjack'];
+      });
+      save.flush();
+    });
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(hearth(page)).toBeVisible();
+    const built = () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __hwHearth: { state(): { buildings: { kind: string }[] } } }
+        ).__hwHearth
+          .state()
+          .buildings.map((b) => b.kind)
+          .join(),
+      );
+    expect(await built()).not.toContain('nest');
+
+    await action(page, 'plans').tap();
+    const plans = page.locator('.tc-panel');
+    await expect(plans).toBeVisible();
+    // The page fits the phone.
+    await expectOnPhone(plans);
+    await shot(page, 'touch-844-plans');
+    await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    await expect(plans).toBeHidden();
+
+    // With the plan in hand the Plans button puts it away, and Use sets it down.
+    await expect(hearth(page)).toHaveAttribute('data-placing', 'nest');
+    await expect(hands(page)).toBeVisible();
+    await action(page, 'plans').tap();
+    await expect(hearth(page)).not.toHaveAttribute('data-placing', 'nest');
+
+    await action(page, 'plans').tap();
+    await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    await expect(hearth(page)).toHaveAttribute('data-prompt', 'place');
+    await expect(hand(page, 'interact')).toHaveAttribute('data-live', '');
+    await shot(page, 'touch-844-plan-in-hand');
+    await tapHand(page, await Fingers.on(page), 'interact');
+    await expect.poll(built).toContain('nest');
+  });
+
+  test('how to play shows the touch column on touch', async ({ page }) => {
+    await boot(page);
+    await action(page, 'how-to-play').tap();
+    const how = panel(page, 'hw-how-panel');
+    await expect(how).toBeVisible();
+    await expect(how.locator('th[data-col="touch"]')).toBeVisible();
+    await expect(how.locator('th[data-col="keys"]')).toBeHidden();
+    await expect(how.locator('td[data-col="touch"]').first()).toContainText('Drag');
+    // The page fits the phone, and the rest of it comes up under a finger.
+    await expectOnPhone(how);
+    await shot(page, 'touch-844-how');
+    await how.getByRole('button', { name: 'Close' }).scrollIntoViewIfNeeded();
+    await how.getByRole('button', { name: 'Close' }).tap();
+    await expect(how).toBeHidden();
+  });
+
+  test('portrait asks for a turn, and landscape gives the game back', async ({ page }) => {
+    await boot(page);
+    const turn = page.locator('.hw-rotate');
+    await expect(turn).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(turn).toBeVisible();
+    await expect(turn).toContainText('Turn your device');
+    await shot(page, 'touch-portrait');
+    await page.setViewportSize(PHONE);
+    await expect(turn).toBeHidden();
+    await expect(action(page, 'new-story')).toBeVisible();
+  });
+
+  test('a mouse and keyboard player never sees the hands', async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 720 },
+      hasTouch: false,
+      isMobile: false,
+    });
+    const page = await context.newPage();
+    await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`);
+    await expect(expedition(page)).toBeVisible();
+    await expect(overlay(page)).toHaveAttribute('data-input', 'keys');
+    await expect(hands(page)).toBeHidden();
+    await expect(page.locator('.hw-key[data-for="touch"]:visible')).toHaveCount(0);
+    await context.close();
+  });
+});

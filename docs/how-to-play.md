@@ -13,27 +13,37 @@ Anything the pale frost colour will hurt you.
 
 ## Controls
 
-| To do this | Keys and mouse | Gamepad |
-|---|---|---|
-| Move | W A S D or arrows | Left stick or d-pad |
-| Use (hold to work) | E | A |
-| Lantern strike | J or left mouse | X |
-| Sidestep | Space | B |
-| Blessings | 1 2 3 4 | LB RB LT RT |
-| Eat on the road | Q | Y |
-| Plans, at the hearth | B | keyboard only |
-| Keeper ledger | Tab | Select |
-| Pause | Esc | Start |
-| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. |
+| To do this | Keys and mouse | Gamepad | Touch |
+|---|---|---|---|
+| Move | W A S D or arrows | Left stick or d-pad | Drag anywhere on the left |
+| Use (hold to work) | E | A | **Use** (hold it to work) |
+| Lantern strike | J or left mouse | X | **Strike** |
+| Sidestep | Space | B | **Step** |
+| Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
+| Eat on the road | Q | Y | **Eat** |
+| Plans, at the hearth | B | Y | **Plans** |
+| Keeper ledger | Tab | Select | **Ledger** |
+| Pause | Esc | Start | The pause button, top right |
+| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want |
 
-On the road the mouse aims your strike. With a gamepad or the keyboard alone you strike the way
-you face. Building plans are on the keyboard only for now: with a plan in hand, Enter or E sets it
-down and B or Backspace puts it away.
+On the road the mouse aims your strike. With a gamepad, the keyboard alone or touch you strike
+the way you face. With a plan in hand, Enter, E or A sets it down and B or Backspace puts it away.
+
+The game shows the buttons of whatever you used last: keys, a gamepad or touch. You can change
+at any time.
+
+### On a phone or tablet
+
+Hold the device sideways. Put your left thumb down anywhere on the left half of the screen and
+drag: the hero walks that way, and the stick follows your thumb. The buttons are under your right
+thumb. **Use** says what it will do ("open", "light", "gather") when you stand by something, and
+says "hold" when the work needs holding. Only the blessings you carry have a button. Touch the
+keyboard or a gamepad and the buttons step aside; touch the screen and they come back.
 
 ## At the hearth
 
 - Walk up to something gold and hold **Use** to work it: gather, haul, cook, build.
-- Press **B** to open your plans, pick one, and set it down where the ground shows gold.
+- Open your **plans** (B, Y on a gamepad, or the Plans button), pick one, and set it down where the ground shows gold.
 - Each keeper you bring home takes up a kind of work. The **keeper ledger** (Tab) lists who is
   home, what they do, and what each one still needs.
 - The **hearthstone** is where you choose which blessings to carry. You can only choose there.
