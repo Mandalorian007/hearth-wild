@@ -107,6 +107,9 @@ for (const size of SIZES) {
         await boot(page, DEV_URL);
         await textScale(page, scale);
         await expect(screen(page, 'title')).toBeVisible();
+        // The cover prints an edition at most: never a branch name or a commit hash.
+        const mark = screen(page, 'title').locator('.hw-release');
+        if ((await mark.count()) > 0) await expect(mark).toHaveText(/^Edition v\d+\.\d+(\.\d+)?$/);
         await shotAndCheck(page, `title-${tag}`);
 
         await action(page, 'how-to-play').click();
@@ -152,6 +155,16 @@ for (const size of SIZES) {
         await expect(panel(page, 'hw-pause-panel')).toHaveCount(0);
 
         await openMap(page);
+        // The map quotes the hearth's own day numbers.
+        const away = screen(page, 'map').locator('[data-role="away"]');
+        const [today, back] = ((await away.textContent()) ?? '').match(/Day (\d+)/g) ?? [];
+        const day0 = Number(today?.slice(4));
+        expect(day0).toBeGreaterThan(0);
+        expect(Number(back?.slice(4))).toBe(day0 + 2);
+        await expect(away).toContainText(`or Day ${day0 + 1} if you fall`);
+        await expect(screen(page, 'map').locator('[data-role="gloss"]')).toContainText(
+          'A keeper is a creature',
+        );
         await shotAndCheck(page, `map-first-${tag}`);
         await action(page, 'place-shalefall').click();
         await shotAndCheck(page, `map-locked-${tag}`);
@@ -174,7 +187,17 @@ for (const size of SIZES) {
         await page.keyboard.press('Escape');
         await expect(page.locator('.tc-panel')).toHaveCount(0);
         await fallInStage(page);
-        await expect(panel(page, 'hw-homecoming-panel')).toBeVisible();
+        const report = panel(page, 'hw-homecoming-panel');
+        await expect(report).toBeVisible();
+        // A fall is titled as a fall, a day sooner than the map's two, and says what starts again.
+        await expect(report).not.toContainText('When you come home');
+        await expect(report).toContainText('You fell on the road');
+        await expect(report.locator('[data-role="days"]')).toContainText(
+          `You left on Day ${day0} and woke on the morning of Day ${day0 + 1}.`,
+        );
+        await expect(report.locator('[data-role="resume"]')).toHaveText(
+          'Stages you cleared stay cleared. Stage 2 of 3 starts again from its beginning.',
+        );
         await shotAndCheck(page, `homecoming-fell-${tag}`);
         await action(page, 'close-homecoming').click();
 
@@ -183,7 +206,18 @@ for (const size of SIZES) {
         await clearStage(page);
         await clearStage(page);
         await finishBefriend(page);
-        await expect(panel(page, 'hw-homecoming-panel')).toBeVisible();
+        await expect(report).toBeVisible();
+        // The keeper is home: the page does not also say nobody lives here, and the next step
+        // is the one the hearth asks for first (a nest, then the blessing).
+        await expect(report).toContainText('When you come home');
+        await expect(report).not.toContainText('No keeper lives here yet');
+        await expect(report.locator('[data-role="days"]')).toContainText(
+          `You left on Day ${day0 + 1}. It is the morning of Day ${day0 + 3}.`,
+        );
+        await expect(report.locator('[data-role="next"] p')).toContainText(
+          'Twigjack needs a nest first. Then set Gale Step at the hearthstone.',
+        );
+        await expect(report.locator('[data-role="rank"]')).toContainText('Hearth level');
         await shotAndCheck(page, `homecoming-keeper-${tag}`);
         await action(page, 'close-homecoming').click();
         await expect(page.locator('.tc-panel')).toHaveCount(0);

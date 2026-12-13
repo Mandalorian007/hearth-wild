@@ -261,7 +261,7 @@ describe('story, tutorial and ui copy', () => {
       'Digs with shovel claws and hoards shiny pebbles under its bed.',
     );
     expect(UI['ui.blessing.kilnBreath.blurb']).toBe('A sweep of flame');
-    expect(UI['ui.hud.hearthRank']).toBe('Hearth Lv {rank}');
+    expect(UI['ui.hud.hearthRank']).toBe('Hearth level {rank}');
     expect(STORY['story.part.2']).toBe('Part two · what a ring costs');
     expect(fmt(TUTORIAL['tutorial.objective.takeRoad'], { region: 'the High Draught' })).toBe(
       'Take the road to the High Draught',
@@ -382,7 +382,7 @@ describe('typed lookups and fmt', () => {
   });
 
   it('fills params and leaves a missing one visible', () => {
-    expect(fmt('Hearth Lv {rank}', { rank: 4 })).toBe('Hearth Lv 4');
+    expect(fmt('Hearth level {rank}', { rank: 4 })).toBe('Hearth level 4');
     expect(fmt('{have} of {need}', { have: 2, need: 6 })).toBe('2 of 6');
     expect(fmt('Hold {key} to light', {})).toBe('Hold {key} to light');
     expect(fmt('No params')).toBe('No params');

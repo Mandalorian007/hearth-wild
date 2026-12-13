@@ -73,13 +73,24 @@ test.describe('map', () => {
     await tap(page, 'ArrowLeft');
     await tap(page, 'ArrowLeft');
     await expect(detail).toHaveAttribute('data-dest', 'highDraught');
-    // Enter on the stop moves to Set out; Enter again sets out.
-    await page.keyboard.press('Enter');
-    await expect(action(page, 'embark-highDraught')).toBeFocused();
     await tap(page, 'ArrowRight');
+    // Enter on a stop the road does not reach yet goes nowhere.
+    await page.keyboard.press('Enter');
+    await expect(detail).toHaveAttribute('data-dest', 'greenwake');
+    await expect(screen(page, 'map')).toBeVisible();
     await tap(page, 'Backspace');
     await expect(screen(page, 'map')).toHaveCount(0);
     await expect(screen(page, 'hearth')).toBeVisible();
+
+    // One Enter on an open stop sets out (no second press on "Set out").
+    await openMap(page);
+    await tap(page, 'ArrowRight');
+    await tap(page, 'ArrowLeft');
+    await expect(action(page, 'place-highDraught')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(
+      page.locator('.hw-screen[data-screen="story"][data-chapter="chapter.highDraught"]'),
+    ).toBeVisible();
   });
 
   test('a freed region is marked, the next opens, and its chapter page plays once', async ({

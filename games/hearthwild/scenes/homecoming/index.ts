@@ -14,6 +14,9 @@ import { blessingBlurb, keeperJoins } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { HomecomingResult, SceneParams } from '../../game/flow';
 import { ensureSceneCss } from '../../game/scene-css';
+import { hasNest } from '../../rules/hearth';
+import { isCleared, isFreed, stageCheckpoint, stageCount } from '../../rules/progress';
+import { KEEPER_OF_REGION } from '../../rules/types';
 import { button, chip, openPanel } from '../../ui/kit';
 
 const CSS = /* css */ `
@@ -39,6 +42,7 @@ const CSS = /* css */ `
 .tc-overlay .hw-home li[data-tone="care"] { font-weight: 600; }
 .tc-overlay .hw-home-new { display: flex; gap: 18px; align-items: center; }
 .tc-overlay .hw-home-new canvas { width: 112px; height: 112px; flex: none; }
+.tc-overlay .hw-home-note { font-size: 24px; color: rgba(42, 33, 48, 0.78); }
 .tc-overlay .hw-home-new small { display: block; font-size: 24px; color: rgba(42, 33, 48, 0.78); margin-top: 4px; }
 .tc-overlay .hw-home-next {
   background: rgba(242, 181, 74, 0.3); border: 3px solid var(--hw-ink);
@@ -49,7 +53,7 @@ const CSS = /* css */ `
 `;
 
 /** How many lines of the night's report fit on the page at the normal text size. */
-const REPORT_ROOM = 6;
+const REPORT_ROOM = 5;
 
 const count = (stock: Record<string, number | undefined>): number =>
   Object.values(stock).reduce<number>((n, v) => n + (v ?? 0), 0);
@@ -73,15 +77,80 @@ function brought(r: HomecomingResult): string {
   return journeyLine('journey.home.brought.nothing');
 }
 
+/** The panel's title says what happened: a fall is not "coming home". */
+const title = (r: HomecomingResult): string =>
+  r.kind === 'fell' ? journeyLine('journey.home.title.fell') : line('ui.homecoming.title');
+
+/**
+ * The day the traveller left and the day it is now, in the hearth's own numbers. The hearth
+ * rules ran exactly `r.days` whole days (`simulateAway`), so the day left is today less that.
+ */
+function days(ctx: GameCtx, r: HomecomingResult): string {
+  const to = ctx.flow.hearth().day;
+  return journeyLine(r.kind === 'fell' ? 'journey.home.days.fell' : 'journey.home.days', {
+    from: Math.max(1, to - r.days),
+    to,
+  });
+}
+
+/** After a fall or an early walk home: where the road picks up, as `flow.embark` will have it. */
+function resume(ctx: GameCtx, r: HomecomingResult): string {
+  if (r.kind !== 'fell' && r.kind !== 'retreat') return '';
+  const p = ctx.save.get().progress;
+  const dest = r.destination;
+  if (dest !== 'ringworks') {
+    // A freed region is walked again from its start whenever the traveller likes: nothing lost.
+    if (isFreed(p, dest)) return '';
+    if (isCleared(p, dest))
+      return journeyLine('journey.home.resume.keeper', { keeper: KEEPER_OF_REGION[dest] });
+  } else if (isCleared(p, dest)) return '';
+  return journeyLine('journey.home.resume', {
+    stage: stageCheckpoint(p, dest),
+    total: stageCount(dest),
+  });
+}
+
+/**
+ * The one thing to do next. The hearth's own guide asks for a nest before it asks for the
+ * blessing to be set, so a keeper with no nest is named first here too.
+ */
+function nextStep(ctx: GameCtx, r: HomecomingResult): { id: string; text: string } {
+  if (r.keeper && !hasNest(ctx.flow.hearth(), r.keeper)) {
+    const slot = r.next.id === 'journey.next.slot';
+    const id = slot ? 'journey.next.nestThenSlot' : 'journey.next.nest';
+    return { id, text: journeyLine(id, { ...r.next.params, keeper: r.keeper }) };
+  }
+  return {
+    id: r.next.id,
+    text: isJourneyLine(r.next.id) ? journeyLine(r.next.id, r.next.params) : '',
+  };
+}
+
 function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElement {
+  const hearth = ctx.flow.hearth();
+  // The words a new player has not met are said once, on the homecoming that brings them.
+  const early = hearth.keepers.length <= 1;
   const rank = chip(journeyLine('journey.home.rank', { rank: r.rank }), 'lantern');
   rank.dataset.role = 'rank';
   const root = h(
     'div',
     { class: 'hw-home', 'data-kind': r.kind },
     h('div', { class: 'hw-home-head' }, h('p', { 'data-role': 'headline' }, headline(r)), rank),
-    h('p', { 'data-role': 'brought' }, brought(r)),
+    h(
+      'p',
+      null,
+      h('span', { 'data-role': 'days' }, days(ctx, r)),
+      ' ',
+      h(
+        'span',
+        { 'data-role': 'brought' },
+        brought(r),
+        early && r.brought.light > 0 ? ` ${journeyLine('journey.home.lightGloss')}` : '',
+      ),
+    ),
   );
+  const again = resume(ctx, r);
+  if (again) root.append(h('p', { 'data-role': 'resume' }, again));
   if (count(r.left) > 0) {
     root.append(h('p', { 'data-role': 'left' }, journeyLine('journey.home.left', { ...r.left })));
   }
@@ -117,21 +186,32 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
         ),
       ),
     );
-    root.append(
-      h(
-        'section',
-        { 'data-role': 'new-keeper' },
-        h('h3', null, journeyLine('journey.home.newKeeper')),
-        who,
-      ),
+    const section = h(
+      'section',
+      { 'data-role': 'new-keeper' },
+      h('h3', null, journeyLine('journey.home.newKeeper')),
+      who,
     );
+    if (early) {
+      section.append(
+        h(
+          'p',
+          { class: 'hw-home-note', 'data-role': 'gloss' },
+          journeyLine('journey.home.firstKeeper'),
+        ),
+      );
+    }
+    root.append(section);
   }
 
-  if (r.lines.length > 0) {
+  // The report was written before the new keeper walked in: "no keeper lives here yet" was true
+  // of the days away, and is false of the hearth the traveller is looking at.
+  const lines = r.keeper ? r.lines.filter((l) => l.id !== 'home.nobody') : r.lines;
+  if (lines.length > 0) {
     // A long night's report stays on one page: the first lines in full, the rest counted, so
     // the way back to the hearth is never below the fold.
     const room = ctx.settings.textScale > 1.2 ? 3 : REPORT_ROOM;
-    const shown = r.lines.length > room ? r.lines.slice(0, room - 1) : r.lines;
+    const shown = lines.length > room ? lines.slice(0, room - 1) : lines;
     const list = h('ul', { 'data-role': 'report' });
     for (const l of shown) {
       const item = h('li', null, hearthLine(l.id, l.params));
@@ -139,25 +219,25 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
       item.dataset.line = l.id;
       list.append(item);
     }
-    if (shown.length < r.lines.length) {
+    if (shown.length < lines.length) {
       const more = h(
         'li',
         { 'data-role': 'more' },
-        journeyLine('journey.home.more', { n: r.lines.length - shown.length }),
+        journeyLine('journey.home.more', { n: lines.length - shown.length }),
       );
       list.append(more);
     }
     root.append(h('section', null, h('h3', null, journeyLine('journey.home.while')), list));
   }
 
-  const next = isJourneyLine(r.next.id) ? journeyLine(r.next.id, r.next.params) : '';
-  if (next) {
+  const next = nextStep(ctx, r);
+  if (next.text) {
     root.append(
       h(
         'div',
-        { class: 'hw-home-next', 'data-role': 'next', 'data-next': r.next.id },
+        { class: 'hw-home-next', 'data-role': 'next', 'data-next': next.id },
         h('h3', null, journeyLine('journey.home.nextTitle')),
-        h('p', null, next),
+        h('p', null, next.text),
       ),
     );
   }
@@ -185,7 +265,7 @@ export const createScene = (_ctx: GameCtx, _params: SceneParams['homecoming']): 
       });
       done.dataset.action = 'close-homecoming';
       handle = openPanel(ctx, {
-        title: line('ui.homecoming.title'),
+        title: title(result),
         content: content(ctx, result, done),
         className: 'hw-homecoming-panel',
         initialFocus: done,

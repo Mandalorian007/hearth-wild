@@ -22,6 +22,7 @@ export const UI = {
   'ui.title.howto': 'How to play',
   'ui.title.settings': 'Settings',
   'ui.title.turnBack': 'Turn back the page',
+  'ui.title.edition': 'Edition {edition}',
   'ui.title.newConfirm.title': 'Begin a new story?',
   'ui.title.newConfirm.body': 'Your hearth and everything in it will be put away for good.',
   'ui.title.newConfirm.yes': 'Begin again',
@@ -48,7 +49,7 @@ export const UI = {
   'ui.pause.howto': 'How to play',
   'ui.pause.settings': 'Settings',
   'ui.pause.toHearth': 'Walk home to the hearth',
-  'ui.pause.toHearth.confirm': 'Leave the blight and walk home? Cleared ground stays cleared.',
+  'ui.pause.toHearth.confirm': 'Leave the blight and walk home? Cleared stages stay cleared.',
   'ui.pause.toTitle': 'Close the book',
 
   'ui.settings.title': 'Settings',
@@ -87,7 +88,7 @@ export const UI = {
   'ui.hud.blessingCarried': 'One blessing carried',
   'ui.hud.blessingReady': 'Ready',
   'ui.hud.blessingDimmed': 'Dimmed',
-  'ui.hud.hearthRank': 'Hearth Lv {rank}',
+  'ui.hud.hearthRank': 'Hearth level {rank}',
   'ui.hud.day': 'Day',
   'ui.hud.dusk': 'Dusk',
   'ui.hud.night': 'Night',
@@ -95,7 +96,8 @@ export const UI = {
   'ui.hud.dayCount': 'Day {day}',
 
   'ui.fall.title': 'The lantern gutters…',
-  'ui.fall.body': 'You wake at your hearthstone at dawn. The ground you cleared stays cleared.',
+  'ui.fall.body':
+    'You wake at your hearthstone in the morning. Stages you cleared stay cleared. This one starts again.',
   'ui.stage.cleared': 'The blight lifts',
   'ui.stage.wardenBroken': 'The ring breaks',
   'ui.stage.regionFreed': '{region} wakes',
@@ -120,7 +122,7 @@ export const UI = {
   'ui.hearthstone.slot': 'Slot {slot}',
   'ui.hearthstone.slotEmpty': 'Empty. Choose a blessing from the bench.',
   'ui.hearthstone.unopened': 'Unopened',
-  'ui.hearthstone.opensAt': 'Rank {rank}',
+  'ui.hearthstone.opensAt': 'Hearth level {rank}',
   'ui.hearthstone.opensWithKeeper': 'Opens when a keeper comes home',
   'ui.hearthstone.lentBy': '{keeper} · Tier {tier}',
   'ui.hearthstone.dimmed': 'Dimmed until {keeper} is cared for',
@@ -203,14 +205,11 @@ export const UI = {
   'ui.map.freed': 'Freed',
   'ui.map.notYet': 'The road does not reach here yet',
   'ui.map.next': 'The road leads here',
-  'ui.map.stage': 'Glade {stage} of 3',
-  'ui.map.away': 'You will be away two days. The hearth does not wait.',
+  'ui.map.stage': 'Stage {stage} of 3',
   'ui.map.packEmpty': 'Your pack is empty. Fill it at the store first?',
 
   // ------------------------------------------------------------------ homecoming report
   'ui.homecoming.title': 'When you come home',
-  'ui.homecoming.awayDays': '{days} days away.',
-  'ui.homecoming.awayOne': 'One day away.',
   'ui.homecoming.close': 'Back to the hearth',
   'ui.homecoming.quiet': 'A quiet stretch. Nothing to tell.',
 
@@ -218,6 +217,7 @@ export const UI = {
   'ui.befriend.trust': 'Trust',
   'ui.befriend.calm': 'Calm',
   'ui.befriend.startled': 'Startled',
+  'ui.befriend.walkHome': 'Walk home together',
 
   // ------------------------------------------------------------------ elements
   'ui.element.wind': 'Wind',
@@ -345,8 +345,8 @@ export const UI_PARAMS: Partial<Record<UiLineId, Readonly<Record<string, string>
   'ui.ledger.pin.pinned': { job: 'job name, lower case' },
   'ui.store.packRoom': { count: 'items in the pack', max: 'pack size' },
   'ui.map.heldBy': { warden: 'Warden name ("Gale")' },
-  'ui.map.stage': { stage: 'glade number, 1 to 3' },
-  'ui.homecoming.awayDays': { days: 'days away, as a word ("Two")' },
+  'ui.map.stage': { stage: 'stage number, 1 to 3' },
+  'ui.title.edition': { edition: 'the edition number, as "v0.1.0"' },
 };
 
 // ---------------------------------------------------------------------- typed lookups

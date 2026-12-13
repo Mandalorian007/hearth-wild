@@ -27,9 +27,9 @@ export const STORY = {
   'story.prologue.2.b':
     'What is left is a Hollow. An empty husk, with a cold light where its heart was.',
 
-  'story.prologue.3.title': 'A hearth at dusk',
+  'story.prologue.3.title': 'The old hearthstone',
   'story.prologue.3.a':
-    'You keep an old hearthstone. It stood dark for a generation. Tonight you carry a flame back to it.',
+    'You keep an old hearthstone. It stood dark for a generation. Today, before dark, you carry a flame back to it.',
   'story.prologue.3.b':
     'Your lantern holds that flame. It is your weapon, and it is how a blessing reaches you far from home.',
   'story.prologue.3.rule': 'Warm light is home. Cold light is harm.',

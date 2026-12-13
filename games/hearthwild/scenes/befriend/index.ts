@@ -3,9 +3,15 @@
  * (`rules/befriend`) own the rhythm; this scene is the hand that offers the berry and the
  * picture of how the keeper takes it. One prompt at a time, and it cannot be failed for good.
  *
- * The berries offered are the ones in the pack (what the last stage left, or the kit's): each
- * attempt takes one, and the count is on the page. With none left the hand is held out empty
- * and nothing is taken, so the meadow can always be finished.
+ * The page shows a cost only when one is charged. While the flow does not take the berries
+ * offered out of the pack (`flow.chargesMeadowBerries`, see the Requests in the workstream log)
+ * the berry comes from the meadow's own bush: no pack count is shown and nothing is spent. When
+ * the flow charges, the berries are the ones in the pack (what the last stage left, or the
+ * kit's): each attempt takes one and the count is on the page; with none left the hand is held
+ * out empty, so the meadow can always be finished.
+ *
+ * When the keeper trusts you the naming plate and the hearts stay until the traveller says
+ * "Walk home together" (interact, confirm, or a click); nothing leaves the page on a timer.
  *
  * Dev only: `?bot=1` plays it with a steady hand; `?seed=` fixes the keeper's rhythm.
  */
@@ -16,8 +22,9 @@ import { line } from '../../content/lines';
 import { keeperName } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
+import { ensureSceneCss } from '../../game/scene-css';
 import { type BefriendState, createBefriend, stepBefriend } from '../../rules/befriend';
-import { chip, lanternMeter, mountScreen } from '../../ui/kit';
+import { button, chip, keyGlyph, lanternMeter, mountScreen } from '../../ui/kit';
 import { keyText } from '../expedition/hud';
 import { finishBefriend, guardRetreat, packBerries } from '../expedition/run-seam';
 import { ensureSceneStyles } from '../expedition/styles';
@@ -30,11 +37,21 @@ const HOME_X = 1210;
 const HOME_Y = 730;
 const WALK_SPEED = 300;
 const MAX_STEP = 1 / 20;
-const DONE_SECONDS = 3.6;
+/** The plate is read before the way home is offered (and before a press can take it). */
+const READ_SECONDS = 1.6;
+/** The dev bot stands by the plate this long after the way home is offered. */
+const BOT_READ_SECONDS = 1.4;
 const FADE_SECONDS = 0.7;
 const NOTE_SECONDS = 2.4;
 /** Drawn a little further off than the rules' distance, so two round bodies never overlap. */
 const BODY_GAP = 56;
+
+const CSS = /* css */ `
+.tc-overlay .hw-befriend .hwx-veil { pointer-events: none; }
+.tc-overlay .hwm-walk { display: flex; align-items: center; gap: 14px; font-size: 30px; padding: 12px 34px; }
+.tc-overlay .hwm-walk[hidden] { display: none; }
+.tc-overlay .hwm-walk .hw-key { min-width: 42px; height: 42px; font-size: 22px; }
+`;
 
 let visits = 0;
 
@@ -79,7 +96,11 @@ class BefriendScene implements GameScene {
   private noteT = 0;
   private captionT = 0;
   private doneT = -1;
+  private leaveT = -1;
   private left = false;
+  private walk: HTMLButtonElement | null = null;
+  /** Whether the flow takes the berries offered here out of the pack. */
+  private charges = false;
   private promptShown = '';
   private trustShown = -1;
   private moodShown = '';
@@ -106,14 +127,25 @@ class BefriendScene implements GameScene {
     }
     this.s = createBefriend(this.params.keeper, seed);
     ensureSceneStyles();
+    ensureSceneCss('befriend', CSS);
     const screen = mountScreen(ctx, 'befriend');
     this.root = screen.element;
     this.dispose = screen.dispose;
     this.root.dataset.keeper = this.params.keeper;
     this.root.dataset.region = this.params.region;
     this.mood.classList.add('hwm-mood');
-    this.berries = packBerries(ctx, this.params.region);
+    this.charges =
+      (ctx.flow as unknown as { chargesMeadowBerries?: boolean }).chargesMeadowBerries === true;
+    this.berries = this.charges ? packBerries(ctx, this.params.region) : 0;
     const art = ctx.art;
+    const walk = button(ctx, line('ui.befriend.walkHome'), () => this.leave(), {
+      variant: 'primary',
+    });
+    walk.classList.add('hwm-walk');
+    walk.dataset.action = 'walk-home';
+    walk.prepend(keyGlyph(ctx, 'interact'));
+    walk.hidden = true;
+    this.walk = walk;
     const pack = chip(
       h(
         'span',
@@ -125,7 +157,8 @@ class BefriendScene implements GameScene {
     );
     pack.classList.add('hwx-pack', 'hwm-pack');
     this.root.append(
-      h('div', { class: 'hwx-tl' }, pack),
+      // A pack count is a cost: it is on the page only when the berries really leave the pack.
+      ...(this.charges ? [h('div', { class: 'hwx-tl' }, pack)] : []),
       // The one prompt, and under it the two things it is about: trust and mood.
       h(
         'div',
@@ -139,7 +172,7 @@ class BefriendScene implements GameScene {
           this.mood,
         ),
       ),
-      h('div', { class: 'hwx-bottom' }, this.captionEl),
+      h('div', { class: 'hwx-bottom' }, this.captionEl, walk),
       this.bannerEl,
       this.veil,
     );
@@ -160,6 +193,7 @@ class BefriendScene implements GameScene {
     this.hum = null;
     this.dispose?.();
     this.dispose = null;
+    this.walk = null;
   }
 
   pause(): void {
@@ -189,11 +223,28 @@ class BefriendScene implements GameScene {
 
     if (this.doneT >= 0) {
       this.doneT += dt;
-      const u = (this.doneT - (DONE_SECONDS - FADE_SECONDS)) / FADE_SECONDS;
-      this.veil.style.opacity = u > 0 ? String(Math.min(1, u)) : '0';
-      if (this.doneT >= DONE_SECONDS && !this.left) {
-        this.left = true;
-        finishBefriend(ctx, this.spent);
+      if (this.leaveT >= 0) {
+        this.leaveT += dt;
+        this.veil.style.opacity = String(Math.min(1, this.leaveT / FADE_SECONDS));
+        if (this.leaveT >= FADE_SECONDS && !this.left) {
+          this.left = true;
+          finishBefriend(ctx, this.spent);
+        }
+      } else if (this.doneT >= READ_SECONDS) {
+        // The way home is offered once the plate has been up long enough to read; the press
+        // must be a new one (interact is still held from the last offer when trust fills).
+        if (this.walk?.hidden) {
+          this.walk.hidden = false;
+          this.root.dataset.prompt = 'ui.befriend.walkHome';
+        }
+        if (
+          ctx.input.pressed('interact') ||
+          ctx.input.pressed('confirm') ||
+          (this.bot && this.doneT >= READ_SECONDS + BOT_READ_SECONDS)
+        ) {
+          ctx.sfx('confirm');
+          this.leave();
+        }
       }
       return;
     }
@@ -238,7 +289,8 @@ class BefriendScene implements GameScene {
         switch (e.type) {
           case 'attemptStart':
             // A berry from the pack, while there is one.
-            if (this.berries > 0) {
+            if (!this.charges) ctx.sfx('eat', { gain: 0.5, rate: 1.3 });
+            else if (this.berries > 0) {
               this.berries -= 1;
               this.spent += 1;
               ctx.sfx('eat', { gain: 0.5, rate: 1.3 });
@@ -297,6 +349,13 @@ class BefriendScene implements GameScene {
     return true;
   }
 
+  /** "Walk home together": the page fades and the flow takes everyone home. Once. */
+  private leave(): void {
+    if (this.doneT < READ_SECONDS || this.leaveT >= 0) return;
+    this.leaveT = 0;
+    if (this.walk) this.walk.disabled = true;
+  }
+
   private note(id: string): void {
     this.noteId = id;
     this.noteT = NOTE_SECONDS;
@@ -327,7 +386,7 @@ class BefriendScene implements GameScene {
         s.mood === 'startled' ? 'ui.befriend.startled' : 'ui.befriend.calm',
       );
     }
-    if (this.berries !== this.berriesShown) {
+    if (this.charges && this.berries !== this.berriesShown) {
       this.berriesShown = this.berries;
       this.berriesN.textContent = String(this.berries);
       root.dataset.berries = String(this.berries);
@@ -359,7 +418,7 @@ class BefriendScene implements GameScene {
     }
     // The offer names what is in the hand: a berry, or nothing once the pack is empty (a
     // berry already on offer stays on offer).
-    let text = this.berries > 0 || s.offering ? this.pOffer : this.pOpenHand;
+    let text = !this.charges || this.berries > 0 || s.offering ? this.pOffer : this.pOpenHand;
     if (id === 'meadow.walk') text = line(id, { keeper: line(keeperName(s.keeper)) });
     else if (id === 'befriend.holding') text = this.pHolding;
     else if (id !== 'befriend.objective') text = line(id);

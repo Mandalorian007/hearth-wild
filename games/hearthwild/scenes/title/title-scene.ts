@@ -20,9 +20,19 @@ import { button, confirmPanel, flame, mountScreen, type Screen } from '../../ui/
 
 const NAV = { up: 'menuUp', down: 'menuDown', confirm: 'confirm' } as const;
 
-/** The release label shown on the cover (set by the Pages build); empty in local builds. */
+/** The build's release label (set by the Pages build); empty in local builds. */
 export const releaseLabel = (): string =>
   (import.meta.env.VITE_RELEASE_LABEL as string | undefined) ?? '';
+
+/**
+ * What the cover prints of the release label: the edition number alone ("v0.1.0"), the way a
+ * book prints its edition. A branch name or a commit hash is for whoever built it, not for the
+ * reader: it stays off the page (the whole label is on the screen's `data-release`).
+ */
+export function editionMark(label: string): string {
+  const m = /(?:^|[^0-9a-z.])v?(\d+\.\d+(?:\.\d+)?)(?![0-9a-z.])/i.exec(label);
+  return m ? `v${m[1]}` : '';
+}
 
 interface CoverArt {
   update?(dt: number): void;
@@ -64,6 +74,11 @@ const CSS = /* css */ `
     linear-gradient(180deg, rgba(30, 25, 38, 0.5) 0%, rgba(30, 25, 38, 0.1) 46%, rgba(30, 25, 38, 0.5) 100%);
 }
 .tc-overlay .hw-title[data-cover]::before { z-index: 1; }
+.tc-overlay .hw-title .hw-release {
+  left: 0; right: 0; bottom: 50px; text-align: center; pointer-events: none;
+  font-family: var(--tc-font-display); font-style: italic; font-size: 22px; letter-spacing: 1px;
+  color: rgba(246, 230, 189, 0.7); text-shadow: 0 1px 0 rgba(30, 25, 38, 0.8);
+}
 .tc-overlay .hw-where {
   margin: -6px 0 6px; text-align: center; font-size: 24px; line-height: 1.3; color: #f6e6bd;
   text-shadow: 0 2px 0 var(--hw-ink), 0 0 12px rgba(30, 25, 38, 0.9);
@@ -151,6 +166,8 @@ export class TitleScene implements GameScene {
       settings,
     );
     const label = releaseLabel();
+    const edition = editionMark(label);
+    if (label) screen.element.dataset.release = label;
     screen.element.append(
       h(
         'header',
@@ -160,7 +177,7 @@ export class TitleScene implements GameScene {
         h('p', { class: 'hw-tagline' }, line('shell.tagline')),
       ),
       this.menu,
-      ...(label ? [h('p', { class: 'hw-release' }, label)] : []),
+      ...(edition ? [h('p', { class: 'hw-release' }, line('ui.title.edition', { edition }))] : []),
     );
     this.primary.focus({ preventScroll: true });
   }
