@@ -153,3 +153,37 @@ startles it 3–10 times. In the browser, the attentive key script with a 4-berr
 - `docs/workstreams/playtest.md`: the "trust reads 100 before friends" note is fixed here.
 - The dev route starts with whatever `flow.berries()` holds outside a run (0), so the first
   thing seen there is the open hand; use `&berries=4`.
+
+### Blocking: `followChip`'s `fillPack` branch in `tests/e2e/play-steps.ts` (not this lane)
+
+`pnpm test:e2e` on this branch: 82 passed, 1 failed. The failure is `full-run.spec.ts`
+("the whole story"), twice in a row, at `play-steps.ts:508`. The same spec passes on `main`.
+
+Cause: the new meadow spends more of the pack's berries, so the pack can have room the morning
+after a rest while the store has food, and the chip then says `fillPack`. That branch of
+`followChip` taps E and expects the store panel. Outside the tutorial the hearth tops the pack
+up in one press instead (`scenes/hearth/index.ts`, `case 'store'`), so no panel opens. The
+failure page shows "Pack 6 of 6": the top-up worked, the helper is out of date.
+`fillPackAtStore` in the same file already handles the one press.
+
+Fix asked for (tried in a scratch copy of this branch, not committed here: the spec then
+passes, 1 passed in 17.5 min, with the chip going through `fillPack` after cinderSteps):
+
+```ts
+      await tap(page, 'e');
+      await page.waitForTimeout(300);
+      // One press tops the pack up when it has room and the store has food; otherwise it opens.
+      if ((await panel(page, 'hw-store-panel').count()) === 0) {
+        out.packed = true;
+      } else {
+        const fill = action(page, 'pack-fill');
+        if ((await fill.count()) > 0 && (await fill.isEnabled())) {
+          await fill.click();
+          out.packed = true;
+        }
+        await closePanel(page);
+      }
+```
+
+This replaces the lines from `await tap(page, 'e');` to `await closePanel(page);` in the
+`step === 'fillPack'` branch.
