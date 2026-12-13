@@ -357,6 +357,38 @@ test.describe('expedition', () => {
     await expect(root.locator('.hwx-prompt')).toContainText('is not ready yet');
   });
 
+  test('a dimmed blessing looks dimmed, still casts, and says why the first time', async ({
+    page,
+  }) => {
+    await boot(page, url('dest=shalefall&stage=1&seed=7&dim=1'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const slot = root.locator('.hwx-slot[data-slot="0"]');
+    // Dimmed is its own mark: the slot is still ready, its picture greyed, and the tag says so.
+    await expect(slot).toHaveAttribute('data-dimmed', '');
+    await expect(slot).toHaveAttribute('data-state', 'ready');
+    await expect(slot.locator('.hwx-slot-tag')).toHaveText('Dimmed');
+    await expect(slot.locator('.hwx-slot-tag')).toBeVisible();
+    await expect(root.locator('.hwx-slot[data-kind="blessing"][data-dimmed]')).toHaveCount(1);
+    await shot(page, 'road-r6-dimmed-slot');
+    // The first press casts it and says what dimmed means and what undoes it, with real names.
+    await tap(page, 'Digit1');
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.dimmed');
+    const said = root.locator('.hwx-prompt');
+    await expect(said).toContainText('is dimmed: a tier lower');
+    await expect(said).toContainText('is cared for');
+    await expect(said).not.toContainText('{');
+    await expect(slot).toHaveAttribute('data-state', 'cooling');
+    await expect(slot).toHaveAttribute('data-dimmed', '');
+    await shot(page, 'road-r6-dimmed-said');
+    // Said once: the next press, still cooling, only says it is not ready.
+    await tap(page, 'Digit1');
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.cooling');
+    // The step woke a brute. Its lesson waited for the note instead of wiping it, and is still
+    // said afterwards.
+    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 20_000 });
+  });
+
   test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {
     test.setTimeout(240_000);
     await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
@@ -442,5 +474,48 @@ test.describe('expedition', () => {
     await boot(page, `${PREVIEW_URL}?scene=expedition&dest=highDraught&stage=1&bot=1`);
     await expect(screen(page, 'title')).toBeVisible();
     await expect(expedition(page)).toHaveCount(0);
+  });
+});
+
+test.describe('expedition on a small phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
+
+  test('the arrow to the way on never hides under pause or a blessing', async ({ page }) => {
+    // Four blessings on the smallest phone: pause sits right on top of the buttons' corner, so
+    // no height on that edge is free and the arrow has to stand beside them.
+    await boot(page, url('dest=ringworks&stage=2&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const overlay = page.locator('.tc-overlay');
+    await expect(overlay.locator('.hw-tb[data-touch="pause"]')).toBeVisible();
+    await expect(overlay.locator('.hw-tb[data-touch="blessing4"]')).toBeVisible();
+    const arrow = root.locator('.hwx-arrow');
+    await expect(arrow).toBeVisible();
+    /** The controls the arrow's box touches, by name. */
+    const covered = () =>
+      page.evaluate(() => {
+        const a = document.querySelector('.hwx-arrow')?.getBoundingClientRect();
+        if (!a || a.width === 0) return ['no arrow'];
+        const hit: string[] = [];
+        for (const el of document.querySelectorAll<HTMLElement>('.hw-tb, .hw-touch-stick')) {
+          if (el.offsetParent === null) continue;
+          const b = el.getBoundingClientRect();
+          if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top)
+            hit.push(el.dataset.touch ?? 'stick');
+        }
+        return hit;
+      });
+    await expect.poll(covered).toEqual([]);
+    await shot(page, 'road-r6-arrow-667-right');
+    // The same with the buttons under the left thumb.
+    await page.evaluate(() =>
+      (
+        window as unknown as { __hw: { settings: { set(v: { touchLeft: boolean }): void } } }
+      ).__hw.settings.set({ touchLeft: true }),
+    );
+    await expect(overlay.locator('.hw-tb[data-touch="strike"]')).toBeVisible();
+    await expect.poll(covered).toEqual([]);
+    await expect(arrow).toBeVisible();
+    await shot(page, 'road-r6-arrow-667-left');
   });
 });

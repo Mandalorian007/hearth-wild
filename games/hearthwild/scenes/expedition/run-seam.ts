@@ -52,15 +52,35 @@ function defaultKit(destination: DestinationId): ExpeditionKit {
   return { maxFlame: 100, staffLevel: 0, loadout: [], berries: 0, tonics: 0 };
 }
 
+/**
+ * A kit with blessings dimmed the way a hungry or tired keeper dims them: one tier lower, never
+ * below I. `which` is `all` or a slot number from 1 (the dev route's `&dim=`); anything else
+ * returns the kit as it is. Dev routes only: in the story the hearth decides what is dimmed.
+ */
+export function dimKit(kit: ExpeditionKit, which: string | null): ExpeditionKit {
+  if (!which) return kit;
+  const one = Number(which);
+  if (which !== 'all' && !(Number.isInteger(one) && one >= 1)) return kit;
+  return {
+    ...kit,
+    loadout: kit.loadout.map((slot, i) =>
+      slot && !slot.dimmed && (which === 'all' || i === one - 1)
+        ? { ...slot, dimmed: true, tier: Math.max(1, slot.tier - 1) as typeof slot.tier }
+        : slot,
+    ),
+  };
+}
+
 /** The kit and carry-over for the stage about to start. */
 export function openRun(ctx: GameCtx, destination: DestinationId): ExpeditionRun {
   const flow = runFlow(ctx);
   // A stage opened straight from a dev route has no story behind it: give it the kit the
-  // campaign expects there (`&kit=save` keeps the saved hearth's kit).
+  // campaign expects there (`&kit=save` keeps the saved hearth's kit; `&dim=all` or `&dim=2`
+  // dims its blessings, so a dimmed slot can be seen without starving a keeper first).
   if (import.meta.env.DEV) {
     const q = new URLSearchParams(location.search);
     if (q.get('scene') === 'expedition' && q.get('kit') !== 'save') {
-      return { kit: defaultKit(destination), carry: null };
+      return { kit: dimKit(defaultKit(destination), q.get('dim')), carry: null };
     }
   }
   if (typeof flow.expeditionRun === 'function') {

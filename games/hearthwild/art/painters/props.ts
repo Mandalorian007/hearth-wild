@@ -350,6 +350,32 @@ export function looseStone(): void {
   poly([2, 2, 5, -7, 14, -8, 19, 1], '#7f7a88', 1.5, 0.6);
   blob(el(-14, 3, 4.5, 3, 6), '#8a8492', 1.2, 0.3);
 }
+/**
+ * A boulder in the way: one big dark rock, moss on its shoulder, sunk in the ground. Nothing like
+ * the pale loose stones that are gathered: it is terrain, and it stays where it is.
+ */
+export function boulder(): void {
+  dab(1, 2, 27, 6.5, INK, 0.32);
+  blob(
+    [-22, 1, -24, -11, -18, -25, -7, -33, 7, -32, 17, -24, 23, -10, 22, 1, 0, 3],
+    '#655d6b',
+    2,
+    0.8,
+  );
+  // The side away from the light, and the cracks that make it one old stone.
+  blob([8, -30, 17, -23, 22, -10, 21, 0, 10, 1, 13, -13], '#514a58', 0, 0.5);
+  dab(-9, -22, 7, 3.5, '#7b7382', 0.55, -0.5);
+  line([-3, -32, 1, -22, -4, -13, 0, -4], INK, 1.2, 0, 0.5);
+  line([1, -22, 9, -18], INK, 1, 0, 0.4);
+  line([-16, -9, -10, -6, -4, -13], INK, 1, 0, 0.4);
+  // Moss on the shoulder and grass round the foot.
+  blob([-19, -22, -14, -29, -6, -33, 2, -32, -4, -27, -13, -22], '#56684a', 1.2, 0.5);
+  dab(-11, -28, 4, 1.8, '#6a7d58', 0.7, -0.4);
+  line([-21, 2, -24, -5], '#4d5b42', 1.3, 0, 0.4);
+  line([-18, 3, -18, -4], '#4d5b42', 1.3, 0, 0.4);
+  line([17, 3, 20, -4], '#4d5b42', 1.3, 0, 0.4);
+  line([21, 2, 25, -3], '#4d5b42', 1.3, 0, 0.4);
+}
 export function ore(): void {
   dab(2, 3, 26, 6, INK, 0.3);
   poly([-22, 0, -18, -16, -6, -24, 8, -20, 18, -10, 21, 0], '#7f7a88', 1.8, 0.7);
@@ -472,6 +498,7 @@ export const PROP_PAINTERS: Record<string, Painter> = {
   berryBush: (_t, o) => berryBush(o.kind === 1),
   deadwood: () => deadwood(),
   looseStone: () => looseStone(),
+  boulder: () => boulder(),
   ore: () => ore(),
   reeds: () => reeds(),
   roadSign: () => roadSign(),

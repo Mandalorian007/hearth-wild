@@ -55,6 +55,8 @@ const CHOICE_HOLD = 0.9;
 const HINT_SECONDS = 8;
 /** A lesson's clock runs this slow while Hollows stand, so it can be read between blows. */
 const HINT_FIGHT_PACE = 0.5;
+/** Hint-clock seconds the dimmed note keeps when a fight lesson arrives over it (twice that in a fight). */
+const DIMMED_HOLD = 2;
 /** Wardens whose glade has no hint of its own: what to watch for, in the scene's words. */
 const WARDEN_LESSON: Partial<Record<keyof typeof WARDEN_DEFS, string>> = {
   briar: 'expedition.lesson.briar',
@@ -171,6 +173,8 @@ class ExpeditionScene implements GameScene {
   /** Lessons already given in this glade, and the one waiting for the prompt to be free. */
   private taught = '';
   private pendId = '';
+  /** A second lesson waiting behind `pendId`, so two arriving together are both said. */
+  private pendNext = '';
   // Low flame: said once when it happens (and again on a blow), heard as a slow beat.
   private low = false;
   private lowT = 0;
@@ -375,7 +379,8 @@ class ExpeditionScene implements GameScene {
     if (this.hintT > 0) this.hintT -= this.liveShown > 0 ? dt * HINT_FIGHT_PACE : dt;
     else if (this.pendId) {
       const id = this.pendId;
-      this.pendId = '';
+      this.pendId = this.pendNext;
+      this.pendNext = '';
       this.hint(id, this.hintLine(id), HINT_SECONDS);
     }
     if (this.focusT > 0) this.focusT -= dt;
@@ -513,7 +518,7 @@ class ExpeditionScene implements GameScene {
     const blessing = line(`blessing.${slot.blessing}.name`);
     if (note === 'expedition.slot.cooling') {
       this.hint(note, line(note, { blessing }), 1.6);
-      this.ctx.sfx('deny', { gain: 0.3, rate: 1.3 });
+      this.ctx.sfx('deny', { gain: 0.4, rate: 1.3 });
       return;
     }
     this.taught += `${note} `;
@@ -524,7 +529,7 @@ class ExpeditionScene implements GameScene {
   /** A word beside the pack, with a soft "no" (the key did nothing, and this is why). */
   private packNote(id: string): void {
     this.hud.packNote(line(id));
-    this.ctx.sfx('deny', { gain: 0.3, rate: 1.3 });
+    this.ctx.sfx('deny', { gain: 0.4, rate: 1.3 });
   }
 
   /** The Warden's cracked ring comes to the traveller's hand: seen, heard and said. */
@@ -927,7 +932,12 @@ class ExpeditionScene implements GameScene {
         // "Eat a berry" waits until eating one would not waste it.
         if (e.id === 'hint.eat' && t.flame > t.maxFlame - TRAVELLER.berry.flame)
           this.eatOwed = true;
-        else this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
+        else if (this.hintT > 0 && this.hintId === 'expedition.slot.dimmed' && !this.pendId) {
+          // A dimmed blessing has just said why (said once a stage): a lesson from the fight
+          // waits its turn, and not for long.
+          this.pendId = e.id;
+          if (this.hintT > DIMMED_HOLD) this.hintT = DIMMED_HOLD;
+        } else this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
         break;
       case 'stageCleared': {
         ctx.sfx('stageClear');
@@ -1005,8 +1015,9 @@ class ExpeditionScene implements GameScene {
   private teachOnce(id: string): void {
     if (this.taught.includes(id)) return;
     this.taught += `${id} `;
-    if (this.hintT > 0) this.pendId = id;
-    else this.hint(id, this.hintLine(id), HINT_SECONDS);
+    if (this.hintT <= 0) this.hint(id, this.hintLine(id), HINT_SECONDS);
+    else if (!this.pendId) this.pendId = id;
+    else this.pendNext = id;
   }
 
   private hint(id: string, text: string, seconds: number): void {
@@ -1213,7 +1224,10 @@ class ExpeditionScene implements GameScene {
           (VIEW_H / 2 - 250) / Math.max(0.001, Math.abs(Math.sin(a))),
         );
         const px = cx + Math.cos(a) * k;
-        hud.point(true, px, this.overThumb(px, cy + Math.sin(a) * k), a);
+        const py = this.overThumb(px, cy + Math.sin(a) * k);
+        const ax = this.besideThumb(px, py);
+        // Moved off the edge, it still points at the marker from where it now stands.
+        hud.point(true, ax, py, ax === px ? a : Math.atan2(sy - py, sx - ax));
         arrow = true;
       } else if (s.objective.id === 'followPath' || s.objective.id === 'wayOpen') {
         // On the page but a walk away: the arrow stands by the traveller and points the way.
@@ -1223,7 +1237,9 @@ class ExpeditionScene implements GameScene {
         if (d > ARROW_FAR) {
           const a = Math.atan2(dy, dx);
           const px = t.x - this.camX + (dx / d) * 130;
-          hud.point(true, px, this.overThumb(px, t.y - this.camY - 50 + (dy / d) * 130), a);
+          const py = this.overThumb(px, t.y - this.camY - 50 + (dy / d) * 130);
+          const ax = this.besideThumb(px, py);
+          hud.point(true, ax, py, ax === px ? a : Math.atan2(sy - py, sx - ax));
           arrow = true;
         }
       }
@@ -1348,19 +1364,42 @@ class ExpeditionScene implements GameScene {
     else hud.prompt(null);
   }
 
-  /** A frame point lies under the touch controls in a bottom corner (within `margin`). */
+  /** A frame point lies under the touch controls (a bottom corner, or pause) within `margin`. */
   private underThumb(x: number, y: number, margin: number): boolean {
     const k = this.hud.keep;
     if (k.lw > 0 && x < k.lw + margin && y > VIEW_H - k.lh - margin) return true;
-    return k.rw > 0 && x > VIEW_W - k.rw - margin && y > VIEW_H - k.rh - margin;
+    if (k.rw > 0 && x > VIEW_W - k.rw - margin && y > VIEW_H - k.rh - margin) return true;
+    return (
+      k.pr > 0 && x > k.pl - margin && x < k.pr + margin && y > k.pt - margin && y < k.pb + margin
+    );
   }
 
-  /** The arrow's height at `x`, lifted clear of the touch controls when it would sit on them. */
+  /**
+   * The arrow's height at `x`, moved clear of the touch controls when it would sit on them:
+   * lifted above a bottom corner, and dropped below the pause button.
+   */
   private overThumb(x: number, y: number): number {
     const k = this.hud.keep;
-    if (k.lw > 0 && x < k.lw + 50) return Math.min(y, VIEW_H - k.lh - 50);
-    if (k.rw > 0 && x > VIEW_W - k.rw - 50) return Math.min(y, VIEW_H - k.rh - 50);
-    return y;
+    let at = y;
+    if (k.pr > 0 && x > k.pl - 60 && x < k.pr + 60 && at > k.pt - 60 && at < k.pb + 60) {
+      at = k.pb + 60;
+    }
+    if (k.lw > 0 && x < k.lw + 50) return Math.min(at, VIEW_H - k.lh - 50);
+    if (k.rw > 0 && x > VIEW_W - k.rw - 50) return Math.min(at, VIEW_H - k.rh - 50);
+    return at;
+  }
+
+  /**
+   * The arrow's place across the page at height `y`: where it was, unless the controls still
+   * cover it there (a small phone with blessings: pause sits right on top of the corner, so no
+   * height on that edge is free). Then it stands just inside them.
+   */
+  private besideThumb(x: number, y: number): number {
+    if (!this.underThumb(x, y, 30)) return x;
+    const k = this.hud.keep;
+    if (x < VIEW_W / 2) return k.lw + 70;
+    const edge = VIEW_W - k.rw;
+    return (k.pr > 0 ? Math.min(edge, k.pl) : edge) - 70;
   }
 
   private get hasWarden(): boolean {

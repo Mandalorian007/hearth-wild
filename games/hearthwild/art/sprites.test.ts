@@ -95,6 +95,21 @@ describe('sprites', () => {
     expect(ids.size).toBe(spriteIds().length);
   });
 
+  it('has a boulder of its own: a rock in the way is never the stone that is gathered', () => {
+    const paint = (id: string): number => {
+      const d = spriteDef(id);
+      expect(d, id).toBeDefined();
+      const rec = recorder();
+      setCtx(rec.ctx);
+      setSeed(boilSeed(0));
+      paintFrame(d!, d!.poses.idle!, 0);
+      expect(rec.calls(), id).toBeGreaterThan(0);
+      return rec.hash();
+    };
+    expect(paint('boulder')).not.toBe(paint('looseStone'));
+    expect(spriteDef('boulder')!.paint).not.toBe(spriteDef('looseStone')!.paint);
+  });
+
   it('gives each kind the poses the scenes ask for', () => {
     const missing: string[] = [];
     const need = (id: string, poses: string[]) => {

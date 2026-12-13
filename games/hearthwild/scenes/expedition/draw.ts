@@ -171,8 +171,10 @@ export interface View {
   ringY: number;
 }
 
-/** How grey a boulder in the way is drawn, so it never reads as stone to gather. */
-const OBSTACLE_GREY = 0.75;
+/** A rock in the way has its own picture: never the pale loose stone that is gathered. */
+const BOULDER = 'boulder';
+/** The boulder is painted 46 units wide and an obstacle is `r / 62` of full size: this fills its circle. */
+const BOULDER_SCALE = 0.92;
 
 const NODE_SPRITE: Record<ResourceId, string> = {
   berries: 'berryBush',
@@ -198,6 +200,26 @@ const POSE_OF: Record<Hollow['state'], string> = {
   kneel: 'broken',
   warmed: 'happy',
 };
+
+/** How long a struck Hollow's white flash lasts, seconds (it fades over this). */
+export const HIT_FLASH = 0.22;
+/** A struck Hollow flinches (its hurt pose) while its flash is brighter than this. */
+const FLINCH = 0.3;
+/**
+ * A Hollow that was just hit shows it: it flinches for a moment, as well as flashing and rocking
+ * back. Never while it winds up, strikes or channels: that pose is the warning, and the warning
+ * is not to be covered. A Hollow out of the fight does not flinch either.
+ */
+export function flinches(state: Hollow['state'], flash: number): boolean {
+  if (flash <= FLINCH) return false;
+  return (
+    state === 'approach' ||
+    state === 'circle' ||
+    state === 'recover' ||
+    state === 'hesitate' ||
+    state === 'stagger'
+  );
+}
 
 /** The sprite a Hollow is drawn with. */
 export function spriteOf(h: Hollow): string {
@@ -244,7 +266,7 @@ export class StageDraw {
     this.gold = dest === 'ringworks' ? 'ringworks' : `${dest}:gold`;
     const stones = s.stage.ground === 'finale' || dest === 'shalefall' || dest === 'cinderSteps';
     for (let i = 0; i < s.stage.obstacles.length; i++) {
-      const sprite = stones || i % 3 === 2 ? 'looseStone' : 'deadTree';
+      const sprite = stones || i % 3 === 2 ? BOULDER : 'deadTree';
       this.obstacleSprite.push(sprite);
       this.obstacleWarm.push(sprite === 'deadTree' ? LIVING[i % LIVING.length]! : sprite);
     }
@@ -309,7 +331,7 @@ export class StageDraw {
 
   private fadeDt = 0;
   private readonly fade = (m: Mark): void => {
-    if (m.flash > 0) m.flash = Math.max(0, m.flash - this.fadeDt * 7);
+    if (m.flash > 0) m.flash = Math.max(0, m.flash - this.fadeDt / HIT_FLASH);
     if (m.kx !== 0 || m.ky !== 0) {
       const k = Math.max(0, 1 - this.fadeDt * 11);
       m.kx = Math.abs(m.kx) < 0.3 ? 0 : m.kx * k;
@@ -367,8 +389,8 @@ export class StageDraw {
       so.scale = o.r / 62;
       so.flip = i % 2 === 1;
       let sprite = this.obstacleSprite[i]!;
-      // A rock in the way is grey and dull: only stone to gather sits on a gold mark with a glow.
-      if (sprite === 'looseStone') so.grey = OBSTACLE_GREY;
+      // A rock in the way is one dark boulder: only stone to gather sits on a gold mark with a glow.
+      if (sprite === BOULDER) so.scale *= BOULDER_SCALE;
       if (v.freed && this.obstacleWarm[i] !== sprite) {
         sprite = this.obstacleWarm[i]!;
         so.scale *= LIVING_SCALE;
@@ -560,6 +582,7 @@ export class StageDraw {
     if (h.state === 'warmed' && h.kin) sprite = h.kin;
     else if (h.state === 'warmed') pose = 'idle';
     if (h.kind === 'wick') pose = m.flash > 0.2 ? 'hurt' : 'idle';
+    else if (flinches(h.state, m.flash)) pose = 'hurt';
     if (h.state === 'still') {
       // Stilled: down, grey and small, with no light of its own. Plainly out of the fight for
       // good, and plainly not the goal.

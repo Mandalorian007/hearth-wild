@@ -30,6 +30,7 @@ import {
   padLabel,
   promptChip,
 } from '../../ui/kit';
+import { touchKeepOut } from '../../ui/touch';
 import { lootLine } from './carry';
 import type { Banked } from './run-seam';
 import { ensureSceneStyles } from './styles';
@@ -49,6 +50,11 @@ function companionStands(s: CombatState): boolean {
     if (h.companion && !h.broken && h.state !== 'still' && h.state !== 'warmed') return true;
   }
   return false;
+}
+
+/** A px length the touch layer set on the overlay root, or 0. */
+function cssLength(el: HTMLElement | null, name: string): number {
+  return el ? Number.parseFloat(el.style.getPropertyValue(name)) || 0 : 0;
 }
 
 function setAttr(el: HTMLElement, name: string, on: boolean): void {
@@ -732,25 +738,41 @@ export class Hud {
 
   /**
    * How far the touch controls reach into the frame from its bottom corners, in design px (zero
-   * when the hands are hidden). Read from the touch layer's CSS lengths twice a second: things
-   * the scene places itself (the arrow) keep out of these.
+   * when the hands are hidden), and the pause button's box where it sits on the page (`pr` 0 when
+   * it is hidden or out in a side bar). Read from the touch layer twice a second: things the
+   * scene places itself (the arrow, the Warden's name) keep out of these.
    */
-  readonly keep = { lw: 0, lh: 0, rw: 0, rh: 0 };
+  readonly keep = { lw: 0, lh: 0, rw: 0, rh: 0, pl: 0, pt: 0, pr: 0, pb: 0 };
   private keepT = 0;
+  private overlay: HTMLElement | null = null;
 
   touchKeep(dt: number): void {
     this.keepT -= dt;
     if (this.keepT > 0) return;
     this.keepT = 0.5;
-    const ov = this.root.closest<HTMLElement>('.tc-overlay');
-    const w = this.ctx.surface.canvas.getBoundingClientRect().width;
-    const k = w > 0 ? 1920 / w : 0;
-    const px = (name: string): number =>
-      ov ? (Number.parseFloat(ov.style.getPropertyValue(name)) || 0) * k : 0;
-    this.keep.lw = px('--hw-touch-left-w');
-    this.keep.lh = px('--hw-touch-left-h');
-    this.keep.rw = px('--hw-touch-right-w');
-    this.keep.rh = px('--hw-touch-right-h');
+    this.overlay ??= this.root.closest<HTMLElement>('.tc-overlay');
+    const ov = this.overlay;
+    const keep = this.keep;
+    const box = this.ctx.surface.canvas.getBoundingClientRect();
+    const k = box.width > 0 ? 1920 / box.width : 0;
+    keep.lw = cssLength(ov, '--hw-touch-left-w') * k;
+    keep.lh = cssLength(ov, '--hw-touch-left-h') * k;
+    keep.rw = cssLength(ov, '--hw-touch-right-w') * k;
+    keep.rh = cssLength(ov, '--hw-touch-right-h') * k;
+    const out = ov ? touchKeepOut(ov) : null;
+    const pause = out?.shown ? out.pause : null;
+    // Only where it lies on the picture: in a letterbox bar it covers nothing of the scene's.
+    if (pause && pause.right > pause.left && pause.left < box.right && pause.right > box.left) {
+      keep.pl = (pause.left - box.left) * k;
+      keep.pt = (pause.top - box.top) * k;
+      keep.pr = (pause.right - box.left) * k;
+      keep.pb = (pause.bottom - box.top) * k;
+    } else {
+      keep.pl = 0;
+      keep.pt = 0;
+      keep.pr = 0;
+      keep.pb = 0;
+    }
   }
 
   /** The gold arrow toward the way on when it is off the page; frame px, or hidden. */

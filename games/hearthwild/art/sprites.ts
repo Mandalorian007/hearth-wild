@@ -207,6 +207,7 @@ for (const k of [
   'chest',
   'deadwood',
   'looseStone',
+  'boulder',
   'ore',
   'reeds',
   'roadSign',
