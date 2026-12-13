@@ -76,11 +76,57 @@ export function keyGlyph(ctx: GameCtx, action: Action): HTMLElement {
   const el = glyphPair(keyboardLabel(ctx, action), padLabel(ctx, action), tapped);
   const touch = el.querySelector<HTMLElement>('[data-for="touch"]');
   if (touch) touch.dataset.act = action;
+  // The pad's name for a button depends on the pad in hand (A, Cross), which is only known
+  // once it has been touched: `followPad` writes it in again then.
+  const pad = el.querySelector<HTMLElement>('[data-for="pad"]');
+  if (pad) pad.dataset.padAct = action;
+  followPad(ctx);
   return el;
 }
 
-/** Standard-layout gamepad button names, by button index. */
-const PAD_NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Select', 'Start'];
+/**
+ * Standard-layout gamepad button names, by button index, for a pad whose family is not known
+ * (most such pads are laid out as an Xbox pad). A known family (Xbox, PlayStation, Nintendo)
+ * comes named from the engine.
+ */
+const PAD_NAMES = [
+  'A',
+  'B',
+  'X',
+  'Y',
+  'LB',
+  'RB',
+  'LT',
+  'RT',
+  'Select',
+  'Start',
+  'L3',
+  'R3',
+  '↑',
+  '↓',
+  '←',
+  '→',
+];
+
+const followed = new WeakSet<object>();
+
+/**
+ * Keep every pad glyph on the page true to the pad in hand. A glyph is made once, often before
+ * any pad has been touched, when its family cannot be known; when the pad becomes the device in
+ * use, each one is named again from the bindings in force. Set up once per game.
+ */
+function followPad(ctx: GameCtx): void {
+  if (followed.has(ctx.input)) return;
+  followed.add(ctx.input);
+  ctx.input.on('device', (device) => {
+    if (device !== 'gamepad') return;
+    const glyphs = ctx.ui.root.querySelectorAll<HTMLElement>('.hw-key[data-pad-act]');
+    for (const el of glyphs) {
+      const label = padLabel(ctx, el.dataset.padAct as Action);
+      if (label && el.textContent !== label) el.textContent = label;
+    }
+  });
+}
 
 /** The keyboard key bound to an action, as the player reads it ("E", "Space"), or null. */
 export function keyboardLabel(ctx: GameCtx, action: Action): string | null {
@@ -98,12 +144,17 @@ export function keyLabel(ctx: GameCtx, action: Action): string | null {
   return touchWords(action) ?? keyboardLabel(ctx, action);
 }
 
-/** The gamepad button bound to an action, by its usual name ("A", "LB", "Start"), or null. */
+/**
+ * The gamepad button bound to an action, by the name the pad in hand gives it ("A", "LB",
+ * "Start"; "Cross" on a PlayStation pad), or null when no pad button does it here.
+ */
 export function padLabel(ctx: GameCtx, action: Action): string | null {
-  const label = ctx.input.glyphFor(action, 'gamepad')?.label;
-  if (!label) return null;
-  const index = /^Button (\d+)$/.exec(label)?.[1];
-  return (index !== undefined && PAD_NAMES[Number(index)]) || label;
+  const glyph = ctx.input.glyphFor(action, 'gamepad');
+  // With no pad binding the engine answers with the action's first binding (a key): that is
+  // not a pad button, and "Q" on a pad glyph would be a lie.
+  if (!glyph || (glyph.kind !== 'button' && glyph.kind !== 'axis')) return null;
+  const index = /^Button (\d+)$/.exec(glyph.label)?.[1];
+  return (index !== undefined && PAD_NAMES[Number(index)]) || glyph.label;
 }
 
 /**
