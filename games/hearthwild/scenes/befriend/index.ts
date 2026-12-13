@@ -3,6 +3,10 @@
  * (`rules/befriend`) own the rhythm; this scene is the hand that offers the berry and the
  * picture of how the keeper takes it. One prompt at a time, and it cannot be failed for good.
  *
+ * The berries offered are the ones in the pack (what the last stage left, or the kit's): each
+ * attempt takes one, and the count is on the page. With none left the hand is held out empty
+ * and nothing is taken, so the meadow can always be finished.
+ *
  * Dev only: `?bot=1` plays it with a steady hand; `?seed=` fixes the keeper's rhythm.
  */
 import { h } from '@thunderclap-engine/engine/ui';
@@ -15,6 +19,7 @@ import type { SceneParams } from '../../game/flow';
 import { type BefriendState, createBefriend, stepBefriend } from '../../rules/befriend';
 import { chip, lanternMeter, mountScreen } from '../../ui/kit';
 import { keyText } from '../expedition/hud';
+import { finishBefriend, guardRetreat, packBerries } from '../expedition/run-seam';
 import { ensureSceneStyles } from '../expedition/styles';
 
 const VIEW_W = 1920;
@@ -80,6 +85,13 @@ class BefriendScene implements GameScene {
   private moodShown = '';
   private device = '';
   private pOffer = '';
+  private pOpenHand = '';
+  private readonly pHolding = line('meadow.holding');
+  private readonly berriesN = h('span', null, '0');
+  private berries = 0;
+  private berriesShown = -1;
+  private spent = 0;
+  private release: (() => void) | null = null;
 
   constructor(private readonly params: SceneParams['befriend']) {}
 
@@ -100,10 +112,25 @@ class BefriendScene implements GameScene {
     this.root.dataset.keeper = this.params.keeper;
     this.root.dataset.region = this.params.region;
     this.mood.classList.add('hwm-mood');
+    this.berries = packBerries(ctx, this.params.region);
+    const art = ctx.art;
+    const pack = chip(
+      h(
+        'span',
+        { class: 'hwx-row' },
+        line('meadow.berries'),
+        art ? h('img', { src: art.iconUrl('resource:berries', 80), alt: '' }) : h('span'),
+        this.berriesN,
+      ),
+    );
+    pack.classList.add('hwx-pack', 'hwm-pack');
     this.root.append(
+      h('div', { class: 'hwx-tl' }, pack),
+      // The one prompt, and under it the two things it is about: trust and mood.
       h(
         'div',
-        { class: 'hwx-tl' },
+        { class: 'hwx-tc' },
+        this.promptBox,
         h(
           'div',
           { class: 'hwm-trust' },
@@ -112,7 +139,6 @@ class BefriendScene implements GameScene {
           this.mood,
         ),
       ),
-      h('div', { class: 'hwx-tc' }, this.promptBox),
       h('div', { class: 'hwx-bottom' }, this.captionEl),
       this.bannerEl,
       this.veil,
@@ -120,10 +146,16 @@ class BefriendScene implements GameScene {
     ctx.post?.set(PICTURE_BOOK_POST);
     ctx.music('meadow');
     ctx.sound?.ambience(null);
+    // Walking home from the meadow asks first, as it does from a stage.
+    this.release = guardRetreat(ctx, {
+      body: line('meadow.retreat.body', { keeper: line(keeperName(this.params.keeper)) }),
+    });
     this.sync();
   }
 
   exit(): void {
+    this.release?.();
+    this.release = null;
     this.hum?.stop(0.2);
     this.hum = null;
     this.dispose?.();
@@ -161,7 +193,7 @@ class BefriendScene implements GameScene {
       this.veil.style.opacity = u > 0 ? String(Math.min(1, u)) : '0';
       if (this.doneT >= DONE_SECONDS && !this.left) {
         this.left = true;
-        ctx.flow.finishBefriend();
+        finishBefriend(ctx, this.spent);
       }
       return;
     }
@@ -205,7 +237,12 @@ class BefriendScene implements GameScene {
       for (const e of stepBefriend(s, want, step)) {
         switch (e.type) {
           case 'attemptStart':
-            ctx.sfx('eat', { gain: 0.5, rate: 1.3 });
+            // A berry from the pack, while there is one.
+            if (this.berries > 0) {
+              this.berries -= 1;
+              this.spent += 1;
+              ctx.sfx('eat', { gain: 0.5, rate: 1.3 });
+            } else ctx.sfx('chip', { gain: 0.4 });
             break;
           case 'startle':
             // The tell: it hops back, the ring pales, the hum drops away.
@@ -290,6 +327,12 @@ class BefriendScene implements GameScene {
         s.mood === 'startled' ? 'ui.befriend.startled' : 'ui.befriend.calm',
       );
     }
+    if (this.berries !== this.berriesShown) {
+      this.berriesShown = this.berries;
+      this.berriesN.textContent = String(this.berries);
+      root.dataset.berries = String(this.berries);
+      this.promptShown = '';
+    }
     setAttr(root, 'data-near', this.near);
     setAttr(root, 'data-holding', s.holding && !s.done);
 
@@ -297,6 +340,7 @@ class BefriendScene implements GameScene {
     if (device !== this.device) {
       this.device = device;
       this.pOffer = line('befriend.objective', { key: keyText(this.ctx, 'interact') });
+      this.pOpenHand = line('meadow.offer.none', { key: keyText(this.ctx, 'interact') });
       this.promptShown = '';
     }
     let id = 'befriend.objective';
@@ -313,8 +357,11 @@ class BefriendScene implements GameScene {
       delete root.dataset.prompt;
       return;
     }
-    let text = this.pOffer;
+    // The offer names what is in the hand: a berry, or nothing once the pack is empty (a
+    // berry already on offer stays on offer).
+    let text = this.berries > 0 || s.offering ? this.pOffer : this.pOpenHand;
     if (id === 'meadow.walk') text = line(id, { keeper: line(keeperName(s.keeper)) });
+    else if (id === 'befriend.holding') text = this.pHolding;
     else if (id !== 'befriend.objective') text = line(id);
     const el = chip(text, id === 'befriend.objective' ? 'lantern' : 'parchment');
     el.setAttribute('role', 'status');

@@ -95,7 +95,9 @@ export class FxPool {
   }
 
   update(dt: number): void {
-    for (const m of this.marks) {
+    const marks = this.marks;
+    for (let i = 0; i < marks.length; i++) {
+      const m = marks[i]!;
       if (!m.live) continue;
       if (m.delay > 0) {
         m.delay -= dt;
@@ -108,7 +110,9 @@ export class FxPool {
 
   /** Draw every live mark. Motes fly to the lantern at (lx, ly). */
   draw(stage: Stage, lx: number, ly: number): void {
-    for (const m of this.marks) {
+    const marks = this.marks;
+    for (let i = 0; i < marks.length; i++) {
+      const m = marks[i]!;
       if (!m.live || m.delay > 0) continue;
       const u = m.t / m.duration;
       switch (m.kind) {

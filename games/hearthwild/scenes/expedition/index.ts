@@ -46,6 +46,17 @@ const FALL_SECONDS = 2.8;
 const LEAVE_SECONDS = 0.7;
 const CHOICE_HOLD = 0.9;
 const HINT_SECONDS = 8;
+/** Wardens whose glade has no hint of its own: what to watch for, in the scene's words. */
+const WARDEN_LESSON: Partial<Record<keyof typeof WARDEN_DEFS, string>> = {
+  briar: 'expedition.lesson.briar',
+  sluice: 'expedition.lesson.sluice',
+  ashmother: 'expedition.lesson.ashmother',
+  ringwright: 'expedition.lesson.ringwright',
+};
+/** The flame is low at or under this share of the lantern. */
+const LOW_FLAME = 0.25;
+const LOW_SECONDS = 8;
+const LOW_BEAT = 1.8;
 const VIEW_W = 1920;
 const VIEW_H = 1080;
 
@@ -104,8 +115,28 @@ class ExpeditionScene implements GameScene {
   private pGather = '';
   private pShut = '';
   private pWait = '';
+  private pStrike = '';
+  private pLowEat = '';
+  private pLowHome = '';
   private choiceHold = 0;
   private warmTo = 0;
+  // The first glade teaches the two hands in its one prompt, each until it has been used once.
+  private teach = false;
+  private struck = false;
+  /** Blows landed in this glade (published on the root for tests: `data-hits`). */
+  private hits = 0;
+  private stepped = false;
+  /** Lessons already given in this glade, and the one waiting for the prompt to be free. */
+  private taught = '';
+  private pendId = '';
+  // Low flame: said once when it happens (and again on a blow), heard as a slow beat.
+  private low = false;
+  private lowT = 0;
+  private lowBeat = 0;
+  // Presses made during a hit stop, kept for the step after it.
+  private keptStep = false;
+  private keptEat = false;
+  private keptBlessing = -1;
   // Camera: where it was, where it is (render interpolates), and what it was before we came.
   private camX = 0;
   private camY = 0;
@@ -152,7 +183,11 @@ class ExpeditionScene implements GameScene {
     this.hud.fact('bot', bot ? '1' : '0');
     this.hud.fact('stage', index + 1);
     this.hud.fact('destination', this.params.destination);
-    this.restoreRetreat = guardRetreat(ctx, () => resultOf(this.s));
+    this.teach = stage.destination === 'highDraught' && index === 0;
+    this.restoreRetreat = guardRetreat(ctx, {
+      body: line('expedition.retreat.body'),
+      result: () => resultOf(this.s),
+    });
     this.prepare(stage.destination === 'ringworks');
     ctx.post?.set(PICTURE_BOOK_POST);
     ctx.music(stage.ground === 'finale' ? 'finale' : 'blight');
@@ -255,6 +290,11 @@ class ExpeditionScene implements GameScene {
       if (this.bannerT <= 0) this.hud.banner(null);
     }
     if (this.hintT > 0) this.hintT -= dt;
+    else if (this.pendId) {
+      const id = this.pendId;
+      this.pendId = '';
+      this.hint(id, this.hintLine(id), HINT_SECONDS);
+    }
     if (this.focusT > 0) this.focusT -= dt;
 
     switch (this.phase) {
@@ -308,13 +348,50 @@ class ExpeditionScene implements GameScene {
     const input = this.readInput();
     this.draw.remember();
     if (this.hitStop > 0) {
-      // A beat of stillness on a blow that matters: the sim simply waits.
+      // A beat of stillness on a blow that matters: the sim simply waits. A press made in
+      // that beat is kept, so a sidestep is never eaten by a hit.
       this.hitStop -= dt;
+      if (!this.bot) {
+        if (input.sidestep) this.keptStep = true;
+        if (input.eat) this.keptEat = true;
+        if (input.blessing >= 0) this.keptBlessing = input.blessing;
+      }
       return;
+    }
+    if (this.keptStep || this.keptEat || this.keptBlessing >= 0) {
+      if (this.keptStep) input.sidestep = true;
+      if (this.keptEat) input.eat = true;
+      if (input.blessing < 0) input.blessing = this.keptBlessing;
+      this.keptStep = false;
+      this.keptEat = false;
+      this.keptBlessing = -1;
     }
     this.snapshotTelegraphs();
     stepCombat(s, input, Math.min(dt, MAX_STEP));
     for (const e of s.events) this.on(e);
+    this.lowFlame(dt);
+  }
+
+  /** The flame is low: say what to do about it, and keep a slow beat while it lasts. */
+  private lowFlame(dt: number): void {
+    const t = this.s.traveller;
+    const low = this.s.status === 'active' && t.flame > 0 && t.flame <= t.maxFlame * LOW_FLAME;
+    if (this.lowT > 0) this.lowT -= dt;
+    if (low !== this.low) {
+      this.low = low;
+      this.hud.low(low);
+      if (low) {
+        this.lowT = LOW_SECONDS;
+        this.lowBeat = LOW_BEAT;
+        this.ctx.sfx('trustDown', { gain: 0.7, rate: 0.75 });
+      } else this.lowT = 0;
+    }
+    if (!low) return;
+    this.lowBeat -= dt;
+    if (this.lowBeat <= 0) {
+      this.lowBeat = LOW_BEAT;
+      this.ctx.sfx('telegraphLand', { gain: 0.16, rate: 0.5 });
+    }
   }
 
   /** The Ringwright's ring is broken and the ember is in your hands: say so, then ask. */
@@ -406,6 +483,9 @@ class ExpeditionScene implements GameScene {
         break;
       case 'sidestep':
         ctx.sfx('sidestep');
+        this.stepped = true;
+        // The lesson is learnt: its words can go.
+        if (this.hintId === 'hint.sidestep' && this.hintT > 1.5) this.hintT = 1.5;
         break;
       case 'hit': {
         this.draw.flash(e.id);
@@ -413,6 +493,9 @@ class ExpeditionScene implements GameScene {
           fx.add(FX.spark, e.x, e.y - 40, 0.2);
           break;
         }
+        this.struck = true;
+        this.hits += 1;
+        this.hud.fact('hits', this.hits);
         fx.add(FX.spark, e.x, e.y - 40, e.heavy ? 0.34 : 0.26);
         ctx.sfx('hit', { pan: this.pan(e.x), rate: e.heavy ? 0.8 : 1, gain: e.heavy ? 1 : 0.8 });
         this.stop(e.heavy ? 0.08 : 0.045);
@@ -427,6 +510,7 @@ class ExpeditionScene implements GameScene {
         const m = fx.add(FX.shatter, e.x, e.y, 0.55);
         m.sprite = this.draw.forget(e.id) || e.kind;
         ctx.sfx('broken', { pan: this.pan(e.x) });
+        if (s.twist === 'discharge' && s.stage.index === 0) this.teachOnce('twist.discharge');
         this.stop(0.07);
         this.shake(0.25);
         break;
@@ -437,11 +521,24 @@ class ExpeditionScene implements GameScene {
         this.hud.pulse();
         break;
       case 'spawn':
+        if (s.stage.index === 0) {
+          if (e.kind === 'spitter' && s.stage.destination === 'greenwake') {
+            this.teachOnce('hint.spitter');
+          } else if (s.twist === 'plated' && this.hollow(e.id)?.plated) {
+            this.teachOnce('twist.plated');
+          }
+        }
         fx.add(FX.rise, e.x, e.y, 0.6, 70);
         ctx.sfx('telegraph', { pan: this.pan(e.x), gain: 0.25, rate: 0.6 });
         break;
       case 'telegraphStart':
         ctx.sfx('telegraph', { gain: e.heavy ? 0.9 : 0.5, rate: e.heavy ? 0.8 : 1 });
+        // The first frost the player ever sees: say what it is while it is on the ground.
+        if (this.teach && !this.stepped && this.hintId !== 'hint.sidestep') {
+          this.hint('hint.sidestep', this.hintLine('hint.sidestep'), 12);
+        } else if (s.twist === 'gusts' && s.stage.index === 0 && e.attack === 'gust') {
+          this.teachOnce('twist.gusts');
+        }
         break;
       case 'telegraphLand': {
         const i = this.telegraphAt(e.id);
@@ -470,6 +567,7 @@ class ExpeditionScene implements GameScene {
         this.stop(0.06);
         this.shake(e.source === 'burning' ? 0.15 : 0.55);
         this.hurtFlash = e.source === 'burning' ? 0.4 : 1;
+        if (this.low) this.lowT = Math.max(this.lowT, 4);
         break;
       case 'evaded':
         fx.add(FX.warm, t.x, t.y - 44, 0.3, 60);
@@ -538,6 +636,11 @@ class ExpeditionScene implements GameScene {
         ctx.sfx('chip');
         break;
       case 'hazard':
+        if (s.stage.index === 0) {
+          if (e.kind === 'thorns') this.teachOnce('twist.thorns');
+          else if (e.kind === 'puddle') this.teachOnce('twist.puddles');
+          else if (e.kind === 'burning') this.teachOnce('twist.cinders');
+        }
         ctx.sfx('telegraph', { gain: 0.3, rate: 1.3 });
         break;
       case 'gathered': {
@@ -642,6 +745,13 @@ class ExpeditionScene implements GameScene {
         ctx.sfx('stageClear');
         ctx.sound?.ambience(null);
         this.warmTo = 1;
+        if (!this.view.freed && this.freeIn <= 0) {
+          // A glade with no Warden: the colour comes back here too, under a wash of light.
+          fx.add(FX.wash, t.x, t.y - 60, 1.2);
+          fx.add(FX.motes, t.x, t.y - 80, 1, 8);
+          ctx.music('meadow');
+          this.freeIn = ctx.settings.reducedMotion ? 0.01 : 0.45;
+        }
         const region = s.wardenId >= 0 && s.stage.destination !== 'ringworks';
         this.banner(
           region
@@ -676,6 +786,9 @@ class ExpeditionScene implements GameScene {
     else if (region && id.endsWith('.after')) text = line(wardenLines(region).after);
     this.hud.caption(line(`warden.${warden}.name`), text, 6);
     if (id.endsWith('.before')) {
+      // Its way of fighting, said once as the fight opens (where the glade has no words for it).
+      const lesson = WARDEN_LESSON[warden];
+      if (lesson) this.teachOnce(lesson);
       const h = this.hollow(this.s.wardenId);
       this.ctx.music(this.s.stage.ground === 'finale' ? 'finale' : 'warden');
       if (h) {
@@ -686,6 +799,18 @@ class ExpeditionScene implements GameScene {
       this.phase = 'intro';
       this.phaseT = INTRO_SECONDS;
     }
+  }
+
+  /**
+   * A thing met for the first time says what it is, once, as it appears: a region's twist, a
+   * new kind of Hollow, a Warden's way of fighting. Only where the journey first shows it (a
+   * region's first glade, a Warden's own), and after whatever the prompt is saying now.
+   */
+  private teachOnce(id: string): void {
+    if (this.taught.includes(id)) return;
+    this.taught += `${id} `;
+    if (this.hintT > 0) this.pendId = id;
+    else this.hint(id, this.hintLine(id), HINT_SECONDS);
   }
 
   private hint(id: string, text: string, seconds: number): void {
@@ -821,6 +946,15 @@ class ExpeditionScene implements GameScene {
       this.pGather = line('prompt.gather', { key });
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
       this.pWait = line('expedition.exit.gather');
+      this.pStrike = line(
+        device === 'gamepad' ? 'expedition.lesson.strike' : 'expedition.lesson.strike.mouse',
+      );
+      this.pLowEat = line('expedition.low.eat', { key: keyText(this.ctx, 'eat') });
+      this.pLowHome = line('expedition.low.home', { key: keyText(this.ctx, 'pause') });
+      // A lesson on the page names a key too.
+      if (this.hintT > 0 && this.hintId.startsWith('hint.')) {
+        this.hintText = this.hintLine(this.hintId);
+      }
     }
     // One prompt: what your hands can do here, then why the way is shut, then a lesson.
     if (this.phase === 'choice') {
@@ -853,7 +987,14 @@ class ExpeditionScene implements GameScene {
         return;
       }
     }
-    if (this.hintT > 0) hud.prompt(this.hintId, null, this.hintText);
+    // Frost on the ground comes first; then a low flame; then how to strike; then a lesson.
+    const frost = shown > 0 && this.hintT > 0 && this.hintId === 'hint.sidestep';
+    if (this.lowT > 0 && !frost) {
+      if (t.nextEat) hud.prompt('low.eat', null, this.pLowEat, 'lantern');
+      else hud.prompt('low.home', null, this.pLowHome, 'lantern');
+    } else if (this.teach && !this.struck && live > 0 && !frost) {
+      hud.prompt('lesson.strike', 'strike', this.pStrike, 'lantern');
+    } else if (this.hintT > 0) hud.prompt(this.hintId, null, this.hintText);
     else hud.prompt(null);
   }
 
@@ -898,7 +1039,10 @@ class ExpeditionScene implements GameScene {
     );
     this.draw.draw(stage, a, this.view);
     this.fx.draw(stage, this.draw.tx + this.s.traveller.fx * 18, this.draw.ty - 58);
-    if (this.hurtFlash > 0) stage.fx.wash(PALETTE.frost, this.hurtFlash * 0.16);
+    // A blow is a breath of frost over the page: brief, thin, and the traveller shows through.
+    if (this.hurtFlash > 0) {
+      stage.fx.wash(PALETTE.frost, this.hurtFlash * (stage.reducedMotion ? 0.07 : 0.14));
+    }
     stage.end(frame);
   }
 }

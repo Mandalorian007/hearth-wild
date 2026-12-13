@@ -16,6 +16,13 @@ const U = UNIT;
 const FROST = PALETTE.frost;
 const GOLD = PALETTE.glow;
 const INK = PALETTE.ink;
+const STRIKE_POSE = ['strike1', 'strike2', 'strike3'] as const;
+/** The trees a glade's dead ones become when its light is back. */
+const LIVING = ['tree.sage', 'tree.olive', 'tree.amber', 'tree.deep'] as const;
+/** Sizes a living tree to stand where a dead one stood. */
+const LIVING_SCALE = 0.62;
+/** Cold lights spent on frost marks per frame (the light map holds 32 in all). */
+const FROST_LIGHTS = 6;
 
 /** What the renderer remembers about one Hollow between frames. */
 interface Mark {
@@ -91,6 +98,9 @@ export class StageDraw {
   private readonly blight: string;
   private readonly gold: string;
   private readonly obstacleSprite: string[] = [];
+  /** What each obstacle is once the colour is back: the dead trees are in leaf. */
+  private readonly obstacleWarm: string[] = [];
+  private frostLights = 0;
 
   constructor(private readonly s: CombatState) {
     const dest = s.stage.destination;
@@ -98,7 +108,9 @@ export class StageDraw {
     this.gold = dest === 'ringworks' ? 'ringworks' : `${dest}:gold`;
     const stones = s.stage.ground === 'finale' || dest === 'shalefall' || dest === 'cinderSteps';
     for (let i = 0; i < s.stage.obstacles.length; i++) {
-      this.obstacleSprite.push(stones || i % 3 === 2 ? 'looseStone' : 'deadTree');
+      const sprite = stones || i % 3 === 2 ? 'looseStone' : 'deadTree';
+      this.obstacleSprite.push(sprite);
+      this.obstacleWarm.push(sprite === 'deadTree' ? LIVING[i % LIVING.length]! : sprite);
     }
     this.tpx = this.tx = s.traveller.x;
     this.tpy = this.ty = s.traveller.y;
@@ -140,8 +152,14 @@ export class StageDraw {
   }
 
   update(dt: number): void {
-    for (const m of this.marks.values()) if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 7);
+    this.fadeDt = dt;
+    this.marks.forEach(this.fade);
   }
+
+  private fadeDt = 0;
+  private readonly fade = (m: Mark): void => {
+    if (m.flash > 0) m.flash = Math.max(0, m.flash - this.fadeDt * 7);
+  };
 
   draw(stage: Stage, alpha: number, v: View): void {
     const s = this.s;
@@ -159,8 +177,12 @@ export class StageDraw {
     for (const hz of s.hazards) this.hazard(stage, hz, time);
     this.exit(stage, v);
     if (s.pathMarker && s.status === 'active') {
+      // The way on is gold wherever it lies: it carries its own light through the dark.
       stage.ground.pathMarker(s.pathMarker.x, s.pathMarker.y, 16 * U);
+      stage.light(s.pathMarker.x, s.pathMarker.y, 150, 'warm', 0.7, 0.5);
+      stage.fx.ring(s.pathMarker.x, s.pathMarker.y, 50, 18, GOLD, 1.6 * U, 0.55);
     }
+    this.frostLights = 0;
     for (const tg of s.telegraphs) {
       if (tg.t < 0) continue;
       this.telegraph(stage, tg.shape, Math.min(1, tg.t / tg.duration));
@@ -176,7 +198,12 @@ export class StageDraw {
       reset(so);
       so.scale = o.r / 62;
       so.flip = i % 2 === 1;
-      stage.sprite(this.obstacleSprite[i]!, o.x, o.y + o.r * 0.35, so);
+      let sprite = this.obstacleSprite[i]!;
+      if (v.freed && this.obstacleWarm[i] !== sprite) {
+        sprite = this.obstacleWarm[i]!;
+        so.scale *= LIVING_SCALE;
+      }
+      stage.sprite(sprite, o.x, o.y + o.r * 0.35, so);
     }
     for (let i = 0; i < s.nodes.length; i++) {
       const n = s.nodes[i]!;
@@ -211,13 +238,14 @@ export class StageDraw {
       so.pose = 'sidestep';
       so.progress = t.dashT > 0 ? 0.5 : 1 - Math.min(1, t.sidestepT / TRAVELLER.sidestep.duration);
     } else if (t.swing >= 0) {
-      so.pose = `strike${t.swing + 1}`;
+      so.pose = STRIKE_POSE[t.swing] ?? 'strike1';
       so.progress = Math.min(0.999, t.swingT / t.swingDuration);
     } else if (t.hurtT > 0) so.pose = 'hurt';
     else if (t.moving) so.pose = 'walk';
     else so.pose = 'idle';
     if (t.hurtT > 0) so.flash = Math.min(1, t.hurtT * 3);
-    if (t.invulnerable > 0 && t.hurtT > 0 && !calm) so.alpha = 0.6 + 0.4 * Math.sin(time * 40);
+    // Hurt: a flicker, never less than half there, so the traveller is not lost in a crowd.
+    if (t.invulnerable > 0 && t.hurtT > 0 && !calm) so.alpha = 0.78 + 0.22 * Math.sin(time * 40);
     if (t.sidestepT > 0) so.alpha = 0.75;
     const k = t.slots;
     stage.ground.bands(tx, ty, bandOf(k[0]), bandOf(k[1]), bandOf(k[2]), bandOf(k[3]), 1);
@@ -365,11 +393,65 @@ export class StageDraw {
     }
   }
 
+  /**
+   * A frost mark. The fill lies on the ground and takes the light like the ground does, so
+   * inside the lantern's circle it would read warm: the edge is drawn over the light and a
+   * cold light sits on it, and frost stays frost wherever it falls.
+   */
   private telegraph(stage: Stage, shape: Shape, u: number): void {
-    if (shape.kind === 'circle') stage.ground.telegraphCircle(shape.x, shape.y, shape.r, u, 1);
-    else if (shape.kind === 'cone') {
+    const a = 0.55 + 0.4 * u;
+    const w = 2 * U;
+    let lx = shape.x;
+    let ly = shape.y;
+    let lr = 0;
+    if (shape.kind === 'circle') {
+      stage.ground.telegraphCircle(shape.x, shape.y, shape.r, u, 1);
+      stage.fx.ring(shape.x, shape.y, shape.r, shape.r, FROST, w, a);
+      stage.fx.dab(shape.x, shape.y, shape.r, shape.r, FROST, 0.1 + 0.08 * u);
+      lr = shape.r;
+    } else if (shape.kind === 'cone') {
       stage.ground.telegraphCone(shape.x, shape.y, shape.r, shape.dir, shape.half, u, 1);
+      const a0 = shape.dir - shape.half;
+      const a1 = shape.dir + shape.half;
+      const x0 = shape.x + Math.cos(a0) * shape.r;
+      const y0 = shape.y + Math.sin(a0) * shape.r;
+      const x1 = shape.x + Math.cos(a1) * shape.r;
+      const y1 = shape.y + Math.sin(a1) * shape.r;
+      stage.fx.streak(shape.x, shape.y, x0, y0, w, FROST, a);
+      stage.fx.streak(shape.x, shape.y, x1, y1, w, FROST, a);
+      // The far edge, as short chords along the arc.
+      const steps = Math.max(2, Math.ceil(shape.half * 5));
+      let px = x0;
+      let py = y0;
+      for (let i = 1; i <= steps; i++) {
+        const ai = a0 + ((a1 - a0) * i) / steps;
+        const qx = shape.x + Math.cos(ai) * shape.r;
+        const qy = shape.y + Math.sin(ai) * shape.r;
+        stage.fx.streak(px, py, qx, qy, w, FROST, a);
+        px = qx;
+        py = qy;
+      }
+      lx = shape.x + Math.cos(shape.dir) * shape.r * 0.6;
+      ly = shape.y + Math.sin(shape.dir) * shape.r * 0.6;
+      lr = shape.r * 0.6;
     } else {
+      const nx = -shape.dy * shape.half;
+      const ny = shape.dx * shape.half;
+      const ex = shape.x + shape.dx * shape.len;
+      const ey = shape.y + shape.dy * shape.len;
+      stage.fx.streak(shape.x + nx, shape.y + ny, ex + nx, ey + ny, w, FROST, a);
+      stage.fx.streak(shape.x - nx, shape.y - ny, ex - nx, ey - ny, w, FROST, a);
+      stage.fx.streak(shape.x + nx, shape.y + ny, shape.x - nx, shape.y - ny, w, FROST, a);
+      stage.fx.streak(ex + nx, ey + ny, ex - nx, ey - ny, w, FROST, a);
+      lx = shape.x + shape.dx * shape.len * 0.5;
+      ly = shape.y + shape.dy * shape.len * 0.5;
+      lr = Math.max(shape.half, shape.len * 0.5);
+    }
+    if (this.frostLights < FROST_LIGHTS) {
+      this.frostLights++;
+      stage.light(lx, ly, Math.min(420, lr * 1.5 + 60), 'cold', 0.55 + 0.35 * u, 0.6);
+    }
+    if (shape.kind === 'band') {
       // The stage draws a line `width` longer than its ends: pull them in so the mark is the
       // band, no more.
       const h = Math.min(shape.half, shape.len / 2);
