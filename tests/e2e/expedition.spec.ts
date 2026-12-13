@@ -4,9 +4,11 @@
  * The long fights are played by the rules bot (`?bot=1`, dev only), which holds the same
  * controls a player does; the fall, the walk home and the first steps use the real keyboard.
  */
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
+import { GATHER } from '../../games/hearthwild/content/gather';
 import { expect, test } from './fixtures';
-import { boot, DEV_URL, PREVIEW_URL, panel, screen, shot, tap } from './helpers';
+import { boot, DEV_URL, PREVIEW_URL, panel, SCREENS_DIR, screen, shot, tap } from './helpers';
 
 const expedition = (page: Page) => screen(page, 'expedition');
 const url = (query: string) => `${DEV_URL}?scene=expedition&${query}`;
@@ -186,14 +188,13 @@ test.describe('expedition', () => {
     expect(await fact(page, 'hits')).toBeGreaterThan(0);
   });
 
-  test('a warm glow in a glade is gathered with one press', async ({ page }) => {
-    test.setTimeout(60_000);
+  test('a warm glow in a glade is gathered by holding: a tap picks nothing', async ({ page }) => {
+    test.setTimeout(90_000);
     await boot(page, url('dest=highDraught&stage=1&seed=3'));
     const root = expedition(page);
     await expect(root).toBeVisible();
     const nodes = await fact(page, 'nodes');
-    expect(nodes).toBeGreaterThan(0);
-    // Walk to the nearest one.
+    expect(nodes).toBeGreaterThan(1);
     const keys = { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS' } as const;
     const held = new Set<string>();
     const hold = async (key: string, on: boolean) => {
@@ -202,23 +203,46 @@ test.describe('expedition', () => {
       else held.delete(key);
       await (on ? page.keyboard.down(key) : page.keyboard.up(key));
     };
-    await expect(async () => {
-      const dx = (await fact(page, 'nodex')) - (await fact(page, 'tx'));
-      const dy = (await fact(page, 'nodey')) - (await fact(page, 'ty'));
-      await hold(keys.left, dx < -50);
-      await hold(keys.right, dx > 50);
-      await hold(keys.up, dy < -50);
-      await hold(keys.down, dy > 50);
-      expect(Math.abs(dx)).toBeLessThanOrEqual(50);
-      expect(Math.abs(dy)).toBeLessThanOrEqual(50);
-    }).toPass({ timeout: 30_000, intervals: [50] });
-    for (const key of [...held]) await hold(key, false);
-    // The prompt says the key and the thing; one press picks it.
+    /** Walk toward the nearest thing left to gather until `done` (or we stand on it). */
+    const toNode = async (done: () => Promise<boolean>) => {
+      await expect(async () => {
+        if (!(await done())) {
+          const dx = (await fact(page, 'nodex')) - (await fact(page, 'tx'));
+          const dy = (await fact(page, 'nodey')) - (await fact(page, 'ty'));
+          await hold(keys.left, dx < -50);
+          await hold(keys.right, dx > 50);
+          await hold(keys.up, dy < -50);
+          await hold(keys.down, dy > 50);
+          expect(Math.abs(dx)).toBeLessThanOrEqual(50);
+          expect(Math.abs(dy)).toBeLessThanOrEqual(50);
+        }
+      }).toPass({ timeout: 30_000, intervals: [50] });
+      for (const key of [...held]) await hold(key, false);
+    };
+    await toNode(async () => false);
+    // The prompt says the key and the thing, and that it is a hold.
     await expect(root).toHaveAttribute('data-prompt', 'gather');
-    await expect(root.locator('.hwx-prompt')).toContainText(/Press .+ to gather \w+/);
+    await expect(root.locator('.hwx-prompt')).toContainText(/Hold .+ to gather \w+/);
     await shot(page, 'expedition-gather');
+
+    // A tap alone picks nothing: the ring starts, then drains away.
     await tap(page, 'KeyE');
-    await expect.poll(() => fact(page, 'nodes')).toBe(nodes - 1);
+    await page.waitForTimeout(700);
+    expect(await fact(page, 'nodes')).toBe(nodes);
+    await expect(root).toHaveAttribute('data-hold', '0');
+
+    // Holding fills the ring, and no sooner than the one hold time (the hearth's) it is picked.
+    const t0 = Date.now();
+    await page.keyboard.down('KeyE');
+    await expect.poll(() => fact(page, 'hold'), { intervals: [20] }).toBeGreaterThan(0.1);
+    await page.screenshot({ path: join(SCREENS_DIR, 'expedition-gather-hold.png') });
+    await expect.poll(() => fact(page, 'nodes'), { intervals: [30] }).toBe(nodes - 1);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(GATHER.hold * 1000 * 0.8);
+
+    // Keep holding and walk on: the next one in reach is picked without letting go.
+    await toNode(async () => (await fact(page, 'nodes')) <= nodes - 2);
+    await expect.poll(() => fact(page, 'nodes')).toBe(nodes - 2);
+    await page.keyboard.up('KeyE');
   });
 
   test('High Draught glade 1 is cleared and the way leads on', async ({ page }) => {

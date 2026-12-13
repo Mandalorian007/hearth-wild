@@ -238,7 +238,7 @@ test.describe('touch', () => {
     await fingers.lift(1);
     await expect(root).toHaveAttribute('data-step', 'pickBerries');
 
-    // Pick berries: a tap each.
+    // Pick berries: hold Use, as everywhere.
     for (let i = 0; i < 6 && (await data(root, 'step')) === 'pickBerries'; i++) {
       await walk(
         page,
@@ -248,9 +248,11 @@ test.describe('touch', () => {
           (await data(root, 'prompt')) === 'node' || (await data(root, 'step')) !== 'pickBerries',
       );
       if ((await data(root, 'step')) !== 'pickBerries') break;
-      await expect(root.locator('.hw-hearth-prompt')).toContainText('Tap');
-      await tapHand(page, fingers, 'interact');
-      await page.waitForTimeout(800);
+      await expect(root.locator('.hw-hearth-prompt')).toContainText('Hold');
+      await expect(use).toContainText('hold');
+      await fingers.pressOn(1, use);
+      await page.waitForTimeout(900);
+      await fingers.lift(1);
     }
     await expect(root).toHaveAttribute('data-step', 'strikeHollow');
 

@@ -12,6 +12,7 @@ import {
   TIDE_WALL,
   TRAVELLER,
 } from '../../content/blessings';
+import { GATHER } from '../../content/gather';
 import { STAGES, type StageDef } from '../../content/regions';
 import { chance, createRng } from '../rng';
 import type { BlessingId, DestinationId, ExpeditionKit, ResourceId, Rng } from '../types';
@@ -319,7 +320,7 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
     if (node >= 0) {
       gx = s.nodes[node]!.x;
       gy = s.nodes[node]!.y;
-      stopAt = TRAVELLER.gather.reach - 25;
+      stopAt = Math.min(65, GATHER.reach - 25);
       if (nodeD <= stopAt) {
         input.interact = true;
         return;

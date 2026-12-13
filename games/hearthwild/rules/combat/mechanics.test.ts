@@ -9,9 +9,10 @@ import {
   isFirstGlade,
   TWIST_RULES,
 } from '../../content/enemies';
+import { GATHER } from '../../content/gather';
 import { STAGES } from '../../content/regions';
 import { MOVE_RULES, WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
-import { addTelegraph, damageHollow, spawnWarden } from './core';
+import { addTelegraph, damageHollow, damageTraveller, spawnWarden } from './core';
 import { pointInShape } from './geom';
 import { createCombat, NO_INPUT, stepCombat } from './sim';
 import { arena, carry, DT, dummy, foe, kit, ofType, run, runUntil, setup } from './testkit';
@@ -267,23 +268,49 @@ describe('the traveller', () => {
     expect(s.traveller.x).toBe(x);
   });
 
-  it('gathers at a node on a press, and keeps picking while interact is held', () => {
+  it('gathers at a node by holding interact: a tap picks nothing, holding on keeps picking', () => {
     const stage = arena('ringworks', {
       nodes: [
         { x: 1100, y: 850, resource: 'wood', amount: 2 },
-        { x: 1500, y: 850, resource: 'stone', amount: 1 },
+        { x: 1120, y: 880, resource: 'stone', amount: 1 },
       ],
     });
     const s = createCombat(stage, kit(), 1);
-    // One short press from a comfortable distance picks it.
-    const ev = run(s, DT, { interact: true });
+    // A tap from a comfortable distance starts the ring and picks nothing; it drains.
+    const tap = run(s, 3 * DT, { interact: true });
+    expect(ofType(tap, 'gathered')).toHaveLength(0);
+    expect(s.traveller.holdNode).toBe(0);
+    expect(s.traveller.holdProgress).toBeGreaterThan(0);
+    run(s, DT);
+    expect(s.traveller.holdProgress).toBeGreaterThan(0);
+    run(s, GATHER.drain);
+    expect(s.traveller.holdProgress).toBe(0);
+    expect(s.nodes[0]!.taken).toBe(false);
+    // Holding for the shared time picks the nearest one, and only that one.
+    const ev = run(s, GATHER.hold + 2 * DT, { interact: true });
+    expect(ofType(ev, 'gathered')).toHaveLength(1);
     expect(ofType(ev, 'gathered')[0]).toMatchObject({ resource: 'wood', amount: 2 });
     expect(s.traveller.loot.wood).toBe(2);
     expect(s.nodes[0]!.taken).toBe(true);
     expect(s.nodes[1]!.taken).toBe(false);
-    // Holding it while walking picks the next one on the way past.
-    run(s, 1.5, { interact: true, moveX: 1 });
+    // Holding on picks the next one in reach.
+    run(s, GATHER.hold + 2 * DT, { interact: true });
     expect(s.traveller.loot.stone).toBe(1);
+  });
+
+  it('a strike, a sidestep or a blow empties the gather ring', () => {
+    const stage = arena('ringworks', { nodes: [{ x: 1100, y: 850, resource: 'wood', amount: 2 }] });
+    const s = createCombat(stage, kit(), 1);
+    run(s, GATHER.hold * 0.6, { interact: true });
+    expect(s.traveller.holdProgress).toBeGreaterThan(0.4);
+    run(s, 2 * DT, { interact: true, strike: true });
+    expect(s.traveller.holdProgress).toBe(0);
+    run(s, 1);
+    run(s, GATHER.hold * 0.6, { interact: true });
+    expect(s.traveller.holdProgress).toBeGreaterThan(0.4);
+    damageTraveller(s, 5, 'lunge');
+    expect(s.traveller.holdProgress).toBe(0);
+    expect(s.nodes[0]!.taken).toBe(false);
   });
 
   it('crawls through brambles, and is told so', () => {

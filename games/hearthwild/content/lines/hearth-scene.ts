@@ -8,8 +8,8 @@ export const HEARTH_SCENE = {
   'hearthScene.thing.reeds': 'Reeds',
 
   // ── Prompts beside the thing they are about ────────────────────────────────────────
-  'hearthScene.prompt.gather': 'Press {key} to gather {what}. Hold to keep gathering',
-  'hearthScene.prompt.packFull': 'Pack full. Press {key} to pick for the store',
+  'hearthScene.prompt.gather': 'Hold {key} to gather {what}',
+  'hearthScene.prompt.packFull': 'Pack full. Hold {key} to pick for the store',
   'hearthScene.prompt.topUp': 'Press {key} to fill your pack from the store',
   'hearthScene.prompt.craft': 'Hold {key} to help {keeper} make your gear',
   'hearthScene.prompt.haul': 'Press {key} to carry {goods} to the store',

@@ -8,9 +8,11 @@
 import { effects, PALETTE, type SpriteOpts, type Stage, UNIT } from '../../art';
 import { EL } from '../../art/ink';
 import { BLESSING_META, ECHO_SECONDS, TIDE_WALL, TRAVELLER } from '../../content/blessings';
+import { GATHER } from '../../content/gather';
 import { WARDEN_DEFS } from '../../content/wardens';
 import type { CombatState, Hazard, Hollow, Shape, Telegraph } from '../../rules/combat';
 import type { ResourceId } from '../../rules/types';
+import { GATHER_RING, holdRing } from '../hold-ring';
 
 const U = UNIT;
 const FROST = PALETTE.frost;
@@ -257,7 +259,7 @@ export class StageDraw {
     this.exit(stage, v);
     if (s.pathMarker && s.status === 'active') {
       // The way on is a gold beacon: a standing beam and a chevron, nothing like the low warm
-      // glow of something to gather (that glow always means "press to pick this up").
+      // glow of something to gather (that glow always means "hold to pick this up").
       const px = s.pathMarker.x;
       const py = s.pathMarker.y;
       const bob = calm ? 0 : Math.sin(time * 3) * 8;
@@ -300,12 +302,18 @@ export class StageDraw {
       reset(so);
       stage.sprite(NODE_SPRITE[n.resource], n.x, n.y + 14, so);
       stage.light(n.x, n.y - 20, 120, 'warm', 0.45);
-      // In reach: a gold ring says "this one, now".
-      if (s.status !== 'fell' && Math.hypot(n.x - t.x, n.y - t.y) <= TRAVELLER.stageGather.reach) {
-        stage.fx.ring(n.x, n.y, 58, 22, GOLD, 1.8 * U, 0.85);
-      }
-      if (t.holdNode === i && t.holdProgress > 0) {
-        stage.ground.ring(n.x, n.y, 62, 62, GOLD, 3 * U, 0, 0, 0, 1, t.holdProgress);
+      // In reach: a gold ring says "this one, now", and fills while Use is held (the hearth's
+      // ring, drawn by the same painter).
+      const held = t.holdNode === i && t.holdProgress > 0;
+      if (held || (s.status !== 'fell' && Math.hypot(n.x - t.x, n.y - t.y) <= GATHER.reach)) {
+        holdRing(
+          stage.ground,
+          n.x,
+          n.y + 8,
+          GATHER_RING.rx,
+          GATHER_RING.ry,
+          held ? t.holdProgress : 0,
+        );
       }
     }
 

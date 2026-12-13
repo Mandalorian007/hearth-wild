@@ -11,6 +11,8 @@ import {
   TIDE_WALL,
   TRAVELLER,
 } from '../../content/blessings';
+import { GATHER } from '../../content/gather';
+import { dropGatherHold, stepGatherHold } from '../gather-hold';
 import type { Tier } from '../types';
 import {
   addHazard,
@@ -680,15 +682,17 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   }
 }
 
-/** Press (or hold) to gather at a node; hold to give the cracked ring back (Cinder Steps). */
+/**
+ * Hold to gather at a node (the one gesture of content/gather.ts, the hearth's too); hold to
+ * give the cracked ring back (Cinder Steps). A swing, a sidestep or a blow empties the ring.
+ */
 function stepHold(s: CombatState, input: CombatInput, dt: number): void {
   const t = s.traveller;
-  if (!input.interact || t.swing >= 0) {
-    t.holdProgress = 0;
-    t.holdNode = -1;
+  if (t.swing >= 0) {
+    dropGatherHold(t);
     return;
   }
-  if (s.status === 'ringReturn') {
+  if (input.interact && s.status === 'ringReturn') {
     for (const h of s.hollows) {
       if (!h.companion || h.state !== 'still') continue;
       if (Math.hypot(h.x - t.x, h.y - t.y) - h.radius > TRAVELLER.returnRing.reach) continue;
@@ -709,7 +713,7 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
     }
   }
   let near = -1;
-  let nearD: number = TRAVELLER.stageGather.reach;
+  let nearD: number = GATHER.reach;
   for (let i = 0; i < s.nodes.length; i++) {
     const n = s.nodes[i]!;
     if (n.taken) continue;
@@ -719,10 +723,8 @@ function stepHold(s: CombatState, input: CombatInput, dt: number): void {
       nearD = d;
     }
   }
-  t.holdProgress = 0;
-  t.holdNode = -1;
-  if (near < 0) return;
-  // A press picks; holding keeps picking as you walk from one to the next.
+  // The ring fills while the key is held in reach; full, the goods pop and the next pick starts.
+  if (!stepGatherHold(t, input.interact, near, dt)) return;
   const n = s.nodes[near]!;
   n.taken = true;
   t.loot[n.resource] = (t.loot[n.resource] ?? 0) + n.amount;

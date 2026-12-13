@@ -29,7 +29,7 @@ export const TUTORIAL = {
   'tutorial.note.hearthLit': 'The hearthstone holds a circle of warm light. This is home.',
 
   'tutorial.objective.pickBerries': 'Pick berries. They heal you in the blight',
-  'tutorial.prompt.gather': 'Press {key} to pick berries. Hold to keep picking',
+  'tutorial.prompt.gather': 'Hold {key} to pick berries',
   'tutorial.progress.count': '{have} of {need}',
 
   'tutorial.objective.strikeHollow': 'Something cold is at the edge. Strike it',
