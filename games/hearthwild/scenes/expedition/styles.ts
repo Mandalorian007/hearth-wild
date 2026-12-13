@@ -99,7 +99,14 @@ const CSS = `
   box-shadow: 3px 4px 0 var(--hw-ink-soft); --cd: 0;
   display: flex; align-items: center; justify-content: center;
 }
-.tc-overlay .hwx-slot[data-kind="act"] { width: 92px; height: 92px; }
+/* Strike and Sidestep: the word on one line, the key under it in the flow, so neither is ever
+   clipped or covered: at small sizes and large text the slot grows to fit them. */
+.tc-overlay .hwx-slot[data-kind="act"] {
+  width: max-content; min-width: 92px; height: auto; min-height: 92px;
+  flex-direction: column; justify-content: flex-end; gap: 6px; padding: 10px 10px 0;
+}
+.tc-overlay .hwx-slot[data-kind="act"] .hwx-slot-word { white-space: nowrap; padding: 0; margin: auto 0; }
+.tc-overlay .hwx-slot[data-kind="act"] .hw-keys { position: relative; left: auto; bottom: auto; transform: none; margin-bottom: -16px; }
 .tc-overlay .hwx-slot img { width: 76px; height: 76px; display: block; }
 .tc-overlay .hwx-slot-word { font-size: 20px; font-weight: 700; color: var(--hw-ink); text-align: center; line-height: 1.05; padding: 0 4px 12px; }
 .tc-overlay .hwx-slot .hw-keys { position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%); }
