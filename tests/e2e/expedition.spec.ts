@@ -418,7 +418,12 @@ test.describe('expedition', () => {
     await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 150_000 });
     await expect(root.locator('.hwx-warden')).toBeHidden();
     await expect(name).toBeHidden();
-    await expect(root).toHaveAttribute('data-prompt', 'expedition.ring.taken', { timeout: 20_000 });
+    // The glade mends where you stand (D-064), and the words for the ring come with the page
+    // that follows on the same ground: the befriending's caption.
+    await expect(root).toHaveAttribute('data-prompt', 'glade.mending');
+    await expect(screen(page, 'befriend')).toContainText('You take the cracked ring', {
+      timeout: 30_000,
+    });
     await shot(page, 'expedition-ring-taken');
   });
 

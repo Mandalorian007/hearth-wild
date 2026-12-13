@@ -635,7 +635,7 @@ test.describe('gamepad', () => {
     expect(cells.map(([, pad]) => pad)).toContain('Start');
   });
 
-  test('the whole fighting kit at the hearth, by pad: the road buttons, and nothing is spent', async ({
+  test('the whole fighting kit at the hearth, by pad: the road buttons, and a real bite', async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -657,7 +657,17 @@ test.describe('gamepad', () => {
       hook.changed();
     });
     const fact = async (name: string): Promise<number> => Number(await data(root, name)) || 0;
-    const pack = () => hearthState(page, (hook) => hook.state().pack.berries);
+    // Every berry the hearth has, in the pack or the store: a bite at home takes one (D-055).
+    const berries = () =>
+      page.evaluate(() => {
+        const s = (
+          window as unknown as {
+            __hwHearth: { state(): { pack: { berries: number }; stock: { berries?: number } } };
+          }
+        ).__hwHearth.state();
+        return s.pack.berries + (s.stock.berries ?? 0);
+      });
+    const had = await berries();
     await press(page, LEFT);
     await expect(overlay(page)).toHaveAttribute('data-device', 'gamepad');
     await expect(root).toHaveAttribute('data-fight', '');
@@ -696,15 +706,19 @@ test.describe('gamepad', () => {
     await expect(root).toHaveAttribute('data-cast', 'galeStep');
     // Y eats.
     const bites = await fact('bites');
+    const bites2 = () => fact('bites');
     await expect(async () => {
       await press(page, Y);
       await expect.poll(() => fact('bites'), { timeout: 1500 }).toBeGreaterThan(bites);
     }).toPass({ timeout: 20_000 });
     await expect(root).toHaveAttribute('data-eating', '1');
-    // No fighting button opened a panel or took up a plan, and the berry is still in the pack.
+    // No fighting button opened a panel or took up a plan. The bite was a real one: one berry
+    // fewer at the hearth, as by keys. (Whether it left the pack or the store is the rules'
+    // business: the pack is drawn from first and the two are one count at home.)
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await expect(root).toHaveAttribute('data-placing', '');
-    expect(await pack()).toBe(2);
+    expect(await bites2()).toBeGreaterThan(bites);
+    await expect.poll(berries).toBe(had - (await bites2()) + bites);
   });
 
   test('a road fight: strike, sidestep, a blessing and a berry', async ({ page }) => {
