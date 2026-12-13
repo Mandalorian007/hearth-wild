@@ -122,9 +122,22 @@ function sky(W: number, o: GroundPalette): void {
     o.hill,
     0,
   );
+  // A picture wider than the artifact's 640 units gets the hills again, mirrored, and a longer
+  // treeline; at 640 this paints exactly what the artifact does.
+  if (W > 660) {
+    blob(
+      [
+        1340, 110, 1340, 72, 1250, 56, 1160, 74, 1070, 58, 970, 76, 870, 56, 775, 72, 660, 58, 640,
+        62, 640, 110,
+      ],
+      o.hill,
+      0,
+    );
+  }
   const tl = [-10, 104];
-  for (let i = 0; i <= 26; i++) tl.push(i * 25, i % 2 ? 74 + R() * 6 : 84 + R() * 5);
-  tl.push(650, 104);
+  const tn = Math.max(26, Math.ceil(W / 25));
+  for (let i = 0; i <= tn; i++) tl.push(i * 25, i % 2 ? 74 + R() * 6 : 84 + R() * 5);
+  tl.push(tn * 25, 104);
   blob(tl, o.wood, 0, 1.5);
 }
 const GROUND_EDGE = [
@@ -490,6 +503,11 @@ export interface PlateSpec {
   draw(t: number, LS: PlateLight[]): void;
   /** Unlit marks drawn over the light map. */
   fx?(t: number, W: number, H: number): void;
+  /**
+   * Width of the picture in units (default 640). A wider picture paints its ground over the
+   * whole width and centres the 640-unit composition (`draw`, `fx` and the lights) in it.
+   */
+  W?: number;
 }
 const rgbs = (k: readonly [number, number, number]) => `${k[0]},${k[1]},${k[2]}`;
 
@@ -747,10 +765,14 @@ function light2d(
  * `width` is in pixels; the plate is 640×360 units.
  */
 export function renderPlate(id: PlateId, width = 1280, t = 1): HTMLCanvasElement {
-  const S = width / 640;
-  const W = 640;
+  return renderSpec(PLATES[id], width, t);
+}
+/** `renderPlate` for any spec (the story plates in `plates.ts` use it). */
+export function renderSpec(P: PlateSpec, width = 1280, t = 1): HTMLCanvasElement {
+  const W = P.W ?? 640;
+  const S = width / W;
   const H = 360;
-  const P = PLATES[id];
+  const dx = (W - 640) / 2;
   const mk = () => {
     const k = document.createElement('canvas');
     k.width = Math.round(W * S);
@@ -767,7 +789,10 @@ export function renderPlate(id: PlateId, width = 1280, t = 1): HTMLCanvasElement
   P.paint(W, H);
   setSeed(boilSeed(Math.floor(t / 0.32)));
   const LS: PlateLight[] = [];
+  x.translate(dx, 0);
   P.draw(t, LS);
+  x.setTransform(S, 0, 0, S, 0, 0);
+  for (const l of LS) l[0] += dx;
   L.setTransform(S, 0, 0, S, 0, 0);
   const g = L.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, P.amb[0]);
@@ -784,7 +809,11 @@ export function renderPlate(id: PlateId, width = 1280, t = 1): HTMLCanvasElement
   x.globalCompositeOperation = 'lighter';
   for (const l of LS) if (l[5] === 1) light2d(x, l[0], l[1], l[2] * 0.5, l[3], l[4] * 0.3, 1);
   x.globalCompositeOperation = 'source-over';
-  if (P.fx) P.fx(t, W, H);
+  if (P.fx) {
+    x.translate(dx, 0);
+    P.fx(t, W, H);
+    x.setTransform(S, 0, 0, S, 0, 0);
+  }
   x.globalCompositeOperation = 'overlay';
   x.globalAlpha = 0.3;
   x.drawImage(grain(), 0, 0, W, H);

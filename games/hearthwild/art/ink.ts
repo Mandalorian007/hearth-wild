@@ -240,6 +240,12 @@ export interface PaintOpts {
   lean?: number;
   /** Time, when the opts object carries it (pose tables). */
   t?: number;
+  /** A Hollow with its ember back: its cold light is painted gold (story plates only). */
+  warm?: number;
+  /** The traveller's lantern burning frost (the cold ending only). */
+  cold?: number;
+  /** The traveller's hand held out, empty (the plate draws what it holds). */
+  offer?: number;
 }
 export type Painter = (t: number, o: PaintOpts) => void;
 

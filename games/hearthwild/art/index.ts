@@ -26,6 +26,7 @@ import {
   type PlateId,
   parchmentMap,
   renderPlate,
+  renderSpec,
   setPaintScale,
   skyBand,
   TILE_H,
@@ -33,12 +34,14 @@ import {
   tintPalette,
 } from './painters/backdrops';
 import { BLESSING_ICON, moteIcon, RESOURCE_ICON } from './painters/icons';
+import { STORY_PLATES, storyPlateIds } from './painters/plates';
 import { ENEMIES, paintFrame, spriteDef } from './sprites';
 import { type BackdropSource, Stage } from './stage';
 
 export * as effects from './effects';
 export { PALETTE } from './ink';
 export { hearthLights, type PlateLight } from './painters/backdrops';
+export { type StoryPlateSpec, storyPlateIds } from './painters/plates';
 export { ENEMIES, type EnemyId, spriteIds } from './sprites';
 export {
   AMBIENT,
@@ -137,6 +140,11 @@ class Backdrops implements BackdropSource {
   }
 }
 
+/** Pixels per picture unit a story plate is painted at (a 640-unit plate is 1280 px wide). */
+const STORY_PLATE_RES = 2;
+/** How many painted story plates stay cached. */
+const STORY_PLATE_KEEP = 4;
+
 export interface Art {
   stage: Stage;
   /**
@@ -154,6 +162,15 @@ export interface Art {
    * the hearth at dusk; also `ringwright`, `meadow`, `map`). For the title and story pages.
    */
   plate(id: PlateId, width?: number, t?: number): HTMLCanvasElement;
+  /**
+   * The picture for a story page, by the id the story uses (`content/lines/story.ts` PLATE_IDS:
+   * `ringwright`, `hearthDusk`, `region.lowFens`, `endingCold`, ...). A canvas, already styled to
+   * fill and crop to the story page's wide plate box; painted on first ask and kept while it is
+   * one of the last few shown. `null` for an id nobody has painted.
+   */
+  storyPlate(id: string): HTMLCanvasElement | null;
+  /** Every id `storyPlate` paints. */
+  storyPlateIds(): string[];
   /** Atlas facts for the dev gallery. */
   info: { pages: number; frames: number; bakeMs: number; pageSizes: string[] };
   /** @internal The atlas pages (the gallery shows them). */
@@ -261,9 +278,38 @@ export async function createArt(
     return cv;
   }
 
+  // Story plates are big (about 4 MB each), so only the last few shown are kept.
+  const plates = new Map<string, HTMLCanvasElement>();
+  function storyPlate(id: string): HTMLCanvasElement | null {
+    const spec = STORY_PLATES[id];
+    if (!spec) {
+      if (import.meta.env.DEV) console.warn(`art: unknown story plate ${id}`);
+      return null;
+    }
+    let cv = plates.get(id);
+    if (cv) {
+      plates.delete(id);
+      plates.set(id, cv);
+      return cv;
+    }
+    cv = renderSpec(spec, (spec.W ?? 640) * STORY_PLATE_RES, spec.t);
+    cv.style.objectFit = 'cover';
+    cv.style.objectPosition = `50% ${Math.round(spec.focus * 100)}%`;
+    cv.setAttribute('aria-hidden', 'true');
+    cv.dataset.plate = id;
+    plates.set(id, cv);
+    if (plates.size > STORY_PLATE_KEEP) {
+      const oldest = plates.keys().next().value;
+      if (oldest !== undefined) plates.delete(oldest);
+    }
+    return cv;
+  }
+
   return {
     stage,
     icon,
+    storyPlate,
+    storyPlateIds,
     iconUrl(id, size = 64) {
       const key = `${id}@${size}`;
       let u = urls.get(key);
