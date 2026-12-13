@@ -680,10 +680,12 @@ test.describe('the hearth', () => {
     const before = await stockNow();
     await walk(page, [520, 520], async () => (await data(page, 'cold')) === 'ask', 20);
     await expect(hud(page)).toHaveAttribute('data-prompt', 'place-cold');
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Outside the warm light');
+    // (Not a refusal: the line says how this ground gets its light, or where there is some.)
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Not enough light here');
     await shot(page, 'hearth-place-cold');
     await tap(page, 'Enter');
     await expect(hud(page)).toHaveAttribute('data-cold', 'sure');
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Outside the light');
     await expect(hud(page)).toHaveAttribute('data-placing', 'sawmill');
     expect(await stockNow()).toEqual(before);
     expect((await peek(page)).buildings.some((b) => b.kind === 'sawmill')).toBe(false);
@@ -1045,9 +1047,8 @@ test.describe('the hearth', () => {
       await page.mouse.move(stone.x, stone.y);
       await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('put the plan away');
       await expect(hud(page)).toHaveAttribute('data-fits', '');
-      await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('is in the way');
       await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
-        /The [a-z ]+ is in the way/,
+        /The [a-z ]+ stands here\. It can be moved from your plans/,
       );
       await shot(page, 'hearth-r6/place-blocked');
       // A click there sets nothing down.

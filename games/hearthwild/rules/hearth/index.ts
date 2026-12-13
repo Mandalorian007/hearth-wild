@@ -62,6 +62,7 @@ export {
   phaseOf,
   radiusAt,
   siteCap,
+  slotsFor,
   storeCapacity,
   tierOfSkill,
   underWork,
