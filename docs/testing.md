@@ -65,7 +65,7 @@ pnpm gate --help
 |---|---|---|
 | `build` | `pnpm build`, once; every browser run after it serves this `dist/` | 20 s |
 | `check` | `pnpm check` | 40 s |
-| `suite` | the `chromium-webgpu` project: every spec but the whole story | 18 min measured on a busy machine (five workers); the quiet time is still to be measured |
+| `suite` | the `chromium-webgpu` project: every spec but the whole story | 16.5 min on a quiet machine (2026-12-13: 336 tests, five workers, load 2.3 on 10 cores at the start; 16.4 and 16.6 min in two runs). The whole story (`full-run`) alone: 21.1 min |
 | `walker` | the `full-run` project: `full-run.spec.ts` | 15 to 30 min |
 
 It ends with one summary: each part passed or failed with its time, and for every failed
@@ -292,7 +292,7 @@ Both ports are chosen inside 5300 to 5399 from a hash of the worktree's path
 so worktrees never test each other's build (D-030). `E2E_PORT_OFFSET` fixes the choice.
 `E2E_CHROMIUM_ARGS` replaces the browser flags. `E2E_WORKERS` sets how many browsers run at once.
 
-On 2026-12-13 the suite lists 287 tests in 22 spec files (`pnpm exec playwright test --list`): two projects,
+On 2026-12-13 the suite lists 337 tests in 26 spec files (`pnpm exec playwright test --list`): two projects,
 `chromium-webgpu` (every spec but the whole story) and `full-run` (the whole story, one test).
 
 The viewport is 1280×720 unless a spec sets its own (the touch, panels and settings specs set

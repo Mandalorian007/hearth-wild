@@ -1,5 +1,56 @@
 # tests-r8: the suite's make
 
+## Batch on pm/merge-hearth at 219510c (home, road polish, befriend, home-try)
+
+Three whole runs of `chromium-webgpu` (five workers, inside the queue), fixing between them:
+
+| Run | Head | Result | Time | Load before, after |
+|---|---|---|---|---|
+| 1 | 42980d0 (home + road polish) | 322 of 335, 13 failed | 20.3 min | 6.7, 2.0 |
+| 2 | 37bd889 (all four trains, first fixes) | 334 of 336, 2 failed | 16.4 min | 7.8, 4.1 |
+| 3 | a2b4a95 | 335 of 336, 1 failed | 16.6 min | 2.3, 4.5 |
+
+The walker (`full-run`) once, at a2b4a95: passed, 21.1 min, game speed 1.00x.
+
+Each fix and its cause:
+
+- `hud-fit.spec.ts` (all ten): the busy page was measured while the first-tonic moment (D-054)
+  covered Menu and the prompt. The fixture takes each moment by itself (`fixtures.ts`); the
+  spec now waits for it to be gone. (My first try pressed the moment too, and the two presses
+  raced: "Element is not attached".) No layout fault: the level box is measured with the rest.
+- `panels.spec.ts:275` at 1180x820: the test opened the book with Escape on a touch page. That
+  turns the game to keys, the Esc chip widens the top row and the tabs wrap; the next finger
+  turns it back, the row closes up between the touch and its click, and the click landed on the
+  line below Settings. The test now opens the book with Menu on touch sizes and checks the tab
+  is selected. The game's part (a hand that changes mid-press reflows the row under it) is
+  real but needs a keyboard and a finger at once: noted for the PM, not changed.
+- `touch.spec.ts:643`: a first-day book has no Keepers page (pages come with keepers and
+  plans); the tablet test turns to Hearth.
+- `ending.spec.ts:121`: the book on the ending has no Resume; Escape shuts it.
+- `menu.spec.ts:772` (667x375): the "try it on the straw Hollow" line made the wear column five
+  lines and pushed "Start it" 6 px under the fold. Product, `scenes/hearth/menu/styles.ts`:
+  on a phone the column's lines are set closer (line-height 1.2, gap 0.12em).
+- `expedition.spec.ts:406`: after the ring breaks the prompt is `glade.mending` now (D-064); the
+  ring's words are the befriending page's caption. The test follows that.
+- `gamepad.spec.ts:638` (failed in runs 1 and 2, passed alone): it expected the pack untouched
+  after Y, but a bite at home is real (D-055) and is drawn from the pack first. It now counts
+  one berry fewer at the hearth, pack and store together, as the keys test does.
+- Words, product: `expedition.next.meadow` (shown only on a freed region's replay) said "to the
+  meadow"; it says "to go home". How to play said the straw Hollow is "by the hearthstone" and
+  that "nothing you try at home is spent" (both untrue since home-try), and headed befriending
+  "In a meadow"; now "by the south road. It never hits back." and "Making a friend".
+- Reporter: a failed list comparison no longer prints the list's brackets as findings.
+
+Open, not papered over:
+
+- `hearth.spec.ts:947`, line 1012: after Backspace puts a plan away, one tap of J did not
+  strike within 5 s. Failed once in three whole runs; 3 of 3 alone. Not diagnosed. If it is the
+  game (a press lost in the frames after a plan is put away), a player would feel it.
+- Wardens sim on CI: CI runs Node 22 and this machine Node 25; rules use `Math.sin`, `cos`,
+  `atan2`, `hypot` (about 180 calls), whose last bits may differ between V8 versions. That is
+  the cheap suspect for the 27 against 21 flame, ahead of the platform. Not tuned, not proven.
+- Workers: still five (Playwright's default here). Five against eight was not measured.
+
 ## Interim: the first whole run on the merged road work (pm/merge-hearth at 95058b5)
 
 `chromium-webgpu`, new make, 5 workers, load 4.9 before and 4.0 after: **296 passed, 2 failed of
