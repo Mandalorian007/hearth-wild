@@ -80,6 +80,33 @@ export function isHarm(hz: Hazard): boolean {
   return !hz.friendly && (hz.kind === 'thorns' || hz.kind === 'burning' || hz.kind === 'gale');
 }
 
+/** How near a Hollow must stand to the Warden to be "beside it" (px). */
+const BESIDE = 280;
+
+/**
+ * The Warden is between moves: no blow of its own is winding up or landing, so this is the
+ * time to strike (the HUD says so and it is drawn tired). False when no Warden can be hurt.
+ */
+export function wardenTired(s: CombatState): boolean {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const b = w?.boss;
+  if (!w || !b || wardenGuard(s) !== 'open') return false;
+  if (b.move !== null || w.state === 'rising' || w.state === 'attack') return false;
+  for (const tg of s.telegraphs) if (tg.owners.includes(w.id)) return false;
+  return true;
+}
+
+/** A Hollow still in the fight stands beside the Warden (it shields nothing: D-032). */
+export function hollowBesideWarden(s: CombatState): boolean {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  if (!w?.boss) return false;
+  for (const h of s.hollows) {
+    if (h === w || h.broken || h.state === 'still' || h.state === 'warmed') continue;
+    if (Math.hypot(h.x - w.x, h.y - w.y) <= BESIDE) return true;
+  }
+  return false;
+}
+
 export function wardenRoundLeft(s: CombatState): number {
   const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
   const b = w?.boss;

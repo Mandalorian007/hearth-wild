@@ -16,7 +16,11 @@ export const LINES = {
   'expedition.warden.wick': 'Lit by a cold wick: snuff it',
   'expedition.warden.open': 'Your hits count. The Hollow beside it is no shield',
   'expedition.warden.hits': 'Your hits count',
-  'expedition.companion.down': 'Out of the fight',
+  // Between its moves the Warden is spent for a moment: that is when to strike.
+  'expedition.warden.tired': 'It is tired: strike now',
+  'expedition.warden.tired.beside': 'It is tired: strike now. The Hollow beside it is no shield',
+  'expedition.warden.winding': 'It is winding up: step clear of the frost',
+  'expedition.companion.down': '{name}: out of the fight',
   'expedition.flame.gain': '+{n}',
 
   // The action bar and the pack.
@@ -37,7 +41,9 @@ export const LINES = {
   'expedition.pack.tonics': 'Tonics',
   'expedition.pack.eat': 'Eat a berry',
   'expedition.pack.drink': 'Drink a tonic',
-  'expedition.pack.eating': 'Still eating',
+  'expedition.pack.eating': 'Still eating: the last one is still working',
+  'expedition.pack.working': 'Eating: the flame is rising',
+  'expedition.pack.keep': 'Berries are also what you offer a creature. Keep one or two.',
   'expedition.pack.flameFull': 'Your flame is full',
   'expedition.pack.empty': 'Your pack is empty',
   'expedition.gathered': '+{amount} {resource}',
@@ -54,8 +60,29 @@ export const LINES = {
   // The first time a Warden's blow lands: what hit you, and how not to be there next time.
   'expedition.hurt.wardenDash':
     'Its dash hit you. When a frost lane points at you, step out ({key}).',
-  'expedition.hurt.wardenBlow':
-    'A Warden hits hard. Step out of its frost before it lands ({key}).',
+  'expedition.hurt.charge':
+    'Its charge hit you. When a long frost lane points at you, step out sideways ({key}).',
+  'expedition.hurt.rootPatch':
+    'Its roots caught you. Step off a frost patch before it closes ({key}).',
+  'expedition.hurt.lash': 'Its lash hit you. Step out of the frost lane before it cracks ({key}).',
+  'expedition.hurt.wave': 'Its wave hit you. Sidestep through the frost band as it rolls ({key}).',
+  'expedition.hurt.wardenSlam':
+    'Its slam hit you. Step out of the wide frost ring before it lands ({key}).',
+  'expedition.hurt.boulder':
+    'A boulder hit you. Step out of the frost circle where it will fall ({key}).',
+  'expedition.hurt.flameCone':
+    'Her flame hit you. Step out of the frost fan before it lights ({key}).',
+  'expedition.hurt.ember':
+    'An ember hit you. Step out of the frost circle where it will fall ({key}).',
+  'expedition.hurt.chain':
+    'The chain hit you. Keep off the frost lines between the Hollows ({key} steps out).',
+  'expedition.hurt.bolt': 'Its bolt hit you. Step out of the thin frost lane ({key}).',
+  // The lesson before the first Warden: one Hollow whose blow must be stepped out of.
+  'expedition.lesson.charge':
+    'This one charges down the long frost lane. Step out sideways ({key}) before it comes.',
+  // After the ring breaks: what to do now.
+  'expedition.next.meadow': 'The region is free. Walk through the gold marker to the meadow.',
+  'expedition.next.on': 'The way is open. Walk on through the gold marker.',
 
   // The way on.
   'expedition.exit.notYet': 'The way on opens when the Hollows are broken',

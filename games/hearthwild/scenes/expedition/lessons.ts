@@ -5,8 +5,10 @@
  */
 import type { AttackId, SlotState } from '../../rules/combat';
 
-/** Blows only a Warden deals, other than its dash (which has words of its own). */
-const WARDEN_BLOWS: ReadonlySet<AttackId | 'burning'> = new Set<AttackId>([
+/** Blows that cost a lot at once (a Warden's, and the charger's that teaches them). */
+const NAMED_BLOWS: ReadonlySet<AttackId | 'burning'> = new Set<AttackId>([
+  'wardenDash',
+  'charge',
   'rootPatch',
   'lash',
   'wave',
@@ -18,10 +20,70 @@ const WARDEN_BLOWS: ReadonlySet<AttackId | 'burning'> = new Set<AttackId>([
   'bolt',
 ]);
 
-/** The line to teach once when a blow from `source` lands, or null for an ordinary hit. */
+/**
+ * The line to teach once when a blow from `source` lands, or null for an ordinary hit. Each
+ * attack names itself and its own way out (a lane, a ring, a fan), so the second one is read.
+ */
 export function hurtLesson(source: AttackId | 'burning'): string | null {
-  if (source === 'wardenDash') return 'expedition.hurt.wardenDash';
-  return WARDEN_BLOWS.has(source) ? 'expedition.hurt.wardenBlow' : null;
+  return NAMED_BLOWS.has(source) ? `expedition.hurt.${source}` : null;
+}
+
+/** The slice of the fight a lesson's staleness is read from. */
+interface Standing {
+  status: string;
+  telegraphs: readonly { attack: AttackId }[];
+  hollows: readonly { kind: string; broken: boolean; state: string; charger?: boolean }[];
+}
+
+function stands(s: Standing, kind: string): boolean {
+  for (const h of s.hollows) {
+    if (h.broken || h.state === 'still' || h.state === 'warmed' || h.state === 'kneel') continue;
+    if (kind === 'charger' ? h.charger : h.kind === kind) return true;
+  }
+  return false;
+}
+
+/** The Hollow a lesson is about; it has nothing to say once none of them stands. */
+const ABOUT: Readonly<Record<string, string>> = {
+  'hint.flits': 'flit',
+  'hint.spitter': 'spitter',
+  'hint.wick': 'wick',
+  'hint.brute': 'brute',
+  'expedition.lesson.charge': 'charger',
+};
+
+/**
+ * A lesson that is no longer true of what is on screen: the Hollow it names is gone, the frost
+ * it points at has landed, or the fight is over. The scene takes it down at once.
+ */
+export function hintStale(id: string, s: Standing): boolean {
+  if (id === '') return false;
+  const lesson =
+    id.startsWith('hint.') ||
+    id.startsWith('twist.') ||
+    id.startsWith('expedition.hurt.') ||
+    id.startsWith('expedition.lesson.');
+  if (!lesson) return false;
+  if (s.status !== 'active') return id !== 'hint.eat';
+  if (id === 'hint.sidestep') {
+    for (const tg of s.telegraphs) if (tg.attack !== 'gust') return false;
+    return true;
+  }
+  const about = ABOUT[id];
+  return about ? !stands(s, about) : false;
+}
+
+/** The share of the flame at which "your flame is low" is said: early enough to act on. */
+export const LOW_FLAME = 0.4;
+
+/** The flame is low (and not out): the page says what to do about it. */
+export function flameLow(flame: number, maxFlame: number): boolean {
+  return flame > 0 && flame <= maxFlame * LOW_FLAME;
+}
+
+/** "Hold to gather" is only offered when no Warden stands: a Warden fight is no time for it. */
+export function gatherOffered(guard: string): boolean {
+  return guard === 'absent' || guard === 'down';
 }
 
 /**

@@ -357,6 +357,38 @@ test.describe('expedition', () => {
     await expect(root.locator('.hwx-prompt')).toContainText('is not ready yet');
   });
 
+  test('a dimmed blessing looks dimmed, still casts, and says why the first time', async ({
+    page,
+  }) => {
+    await boot(page, url('dest=shalefall&stage=1&seed=7&dim=1'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const slot = root.locator('.hwx-slot[data-slot="0"]');
+    // Dimmed is its own mark: the slot is still ready, its picture greyed, and the tag says so.
+    await expect(slot).toHaveAttribute('data-dimmed', '');
+    await expect(slot).toHaveAttribute('data-state', 'ready');
+    await expect(slot.locator('.hwx-slot-tag')).toHaveText('Dimmed');
+    await expect(slot.locator('.hwx-slot-tag')).toBeVisible();
+    await expect(root.locator('.hwx-slot[data-kind="blessing"][data-dimmed]')).toHaveCount(1);
+    await shot(page, 'road-r6-dimmed-slot');
+    // The first press casts it and says what dimmed means and what undoes it, with real names.
+    await tap(page, 'Digit1');
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.dimmed');
+    const said = root.locator('.hwx-prompt');
+    await expect(said).toContainText('is dimmed: a tier lower');
+    await expect(said).toContainText('is cared for');
+    await expect(said).not.toContainText('{');
+    await expect(slot).toHaveAttribute('data-state', 'cooling');
+    await expect(slot).toHaveAttribute('data-dimmed', '');
+    await shot(page, 'road-r6-dimmed-said');
+    // Said once: the next press, still cooling, only says it is not ready.
+    await tap(page, 'Digit1');
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.cooling');
+    // The step woke a brute. Its lesson waited for the note instead of wiping it, and is still
+    // said afterwards.
+    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 20_000 });
+  });
+
   test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {
     test.setTimeout(240_000);
     await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
@@ -438,9 +470,153 @@ test.describe('expedition', () => {
     await shot(page, 'ringworks');
   });
 
+  test('the glade before the first Warden teaches the sidestep with a charging Hollow', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=highDraught&stage=2&bot=1&seed=3'));
+    const root = expedition(page);
+    // Its long frost lane is drawn before it comes, and the first one is named with its way out.
+    await expect(root).toHaveAttribute('data-attack', 'charge', { timeout: 200_000 });
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.lesson.charge');
+    await expect(root.locator('.hwx-prompt')).toContainText('charges down the long frost lane');
+    await expect(root.locator('.hwx-prompt')).toContainText('Space');
+    await shot(page, 'road-r6-charger');
+  });
+
+  test('the Warden strip says when to step clear and when to strike', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
+    const root = expedition(page);
+    const note = root.locator('.hwx-guard-note');
+    await expect(note).toHaveText(/^It is tired: strike now/, { timeout: 120_000 });
+    await shot(page, 'road-r6-warden-tired');
+    // While its dash lane is on the ground the strip never says to strike: read in one frame.
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('.hw-screen[data-screen="expedition"]');
+        const said = el?.querySelector('.hwx-guard-note')?.textContent ?? '';
+        if (el?.getAttribute('data-attack') !== 'wardenDash') return false;
+        if (said.startsWith('It is tired')) throw new Error('"tired" said over a dash lane');
+        return said === 'It is winding up: step clear of the frost';
+      },
+      undefined,
+      { timeout: 120_000 },
+    );
+    await shot(page, 'road-r6-warden-winding');
+    // The one it stilled is named for what it is, off to the side.
+    await expect(root.locator('.hwx-down')).toHaveText(/: out of the fight$/, { timeout: 150_000 });
+  });
+
+  test('a won glade says what to do next', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=highDraught&stage=1&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 200_000 });
+    await expect(root).toHaveAttribute('data-prompt', 'next', { timeout: 30_000 });
+    await expect(root.locator('.hwx-prompt')).toHaveText(
+      'The way is open. Walk on through the gold marker.',
+    );
+  });
+
+  test('eating is never silent: the pack says a berry is working, and why a second waits', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=stormfield&stage=1&seed=5'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    const berries = () => root.locator('.hwx-pack .hwx-item').first().innerText();
+    const before = await berries();
+    // Walk into the blight, take some cold, and eat.
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await page.keyboard.up('KeyD');
+    const full = await fact(page, 'flame');
+    await expect.poll(() => fact(page, 'flame'), { timeout: 120_000 }).toBeLessThan(full * 0.8);
+    await tap(page, 'KeyQ');
+    await expect(root).toHaveAttribute('data-eating', '1');
+    await expect(root.locator('.hwx-pack [data-busy]')).toHaveCount(1);
+    await expect(root.locator('.hwx-pack-note')).toHaveText('Eating: the flame is rising');
+    await expect.poll(berries).not.toBe(before);
+    const after = await berries();
+    // A second press while it works takes nothing, and says why.
+    await tap(page, 'KeyQ');
+    await expect(root.locator('.hwx-pack-note')).toHaveText(
+      'Still eating: the last one is still working',
+    );
+    expect(await berries()).toBe(after);
+    await shot(page, 'road-r6-eating');
+  });
+
+  test('a fall is not skipped by the keys you were fighting with', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=stormfield&stage=1&seed=5'));
+    const root = expedition(page);
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 60_000 }).toBeGreaterThan(0);
+    await page.keyboard.up('KeyD');
+    // Mash Strike and Sidestep all the way down, as a player in trouble does.
+    await page.keyboard.down('KeyJ');
+    await page.keyboard.down('Space');
+    await expect(root).toHaveAttribute('data-status', 'fell', { timeout: 200_000 });
+    await tap(page, 'KeyJ');
+    await tap(page, 'Space');
+    await tap(page, 'KeyQ');
+    // The page that says what happened is still up: it goes in its own time.
+    await expect(root.locator('.hwx-banner')).toBeVisible();
+    await expect(screen(page, 'hearth')).toHaveCount(0);
+    await page.keyboard.up('KeyJ');
+    await page.keyboard.up('Space');
+    await expect(screen(page, 'hearth')).toBeAttached({ timeout: 15_000 });
+  });
+
   test('the bot and the seed are dev tools: a production build ignores them', async ({ page }) => {
     await boot(page, `${PREVIEW_URL}?scene=expedition&dest=highDraught&stage=1&bot=1`);
     await expect(screen(page, 'title')).toBeVisible();
     await expect(expedition(page)).toHaveCount(0);
+  });
+});
+
+test.describe('expedition on a small phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 667, height: 375 } });
+
+  test('the arrow to the way on never hides under pause or a blessing', async ({ page }) => {
+    // Four blessings on the smallest phone: pause sits right on top of the buttons' corner, so
+    // no height on that edge is free and the arrow has to stand beside them.
+    await boot(page, url('dest=ringworks&stage=2&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const overlay = page.locator('.tc-overlay');
+    await expect(overlay.locator('.hw-tb[data-touch="pause"]')).toBeVisible();
+    await expect(overlay.locator('.hw-tb[data-touch="blessing4"]')).toBeVisible();
+    const arrow = root.locator('.hwx-arrow');
+    await expect(arrow).toBeVisible();
+    /** The controls the arrow's box touches, by name. */
+    const covered = () =>
+      page.evaluate(() => {
+        const a = document.querySelector('.hwx-arrow')?.getBoundingClientRect();
+        if (!a || a.width === 0) return ['no arrow'];
+        const hit: string[] = [];
+        for (const el of document.querySelectorAll<HTMLElement>('.hw-tb, .hw-touch-stick')) {
+          if (el.offsetParent === null) continue;
+          const b = el.getBoundingClientRect();
+          if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top)
+            hit.push(el.dataset.touch ?? 'stick');
+        }
+        return hit;
+      });
+    await expect.poll(covered).toEqual([]);
+    await shot(page, 'road-r6-arrow-667-right');
+    // The same with the buttons under the left thumb.
+    await page.evaluate(() =>
+      (
+        window as unknown as { __hw: { settings: { set(v: { touchLeft: boolean }): void } } }
+      ).__hw.settings.set({ touchLeft: true }),
+    );
+    await expect(overlay.locator('.hw-tb[data-touch="strike"]')).toBeVisible();
+    await expect.poll(covered).toEqual([]);
+    await expect(arrow).toBeVisible();
+    await shot(page, 'road-r6-arrow-667-left');
   });
 });

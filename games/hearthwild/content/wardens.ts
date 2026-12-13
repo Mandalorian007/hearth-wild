@@ -287,6 +287,21 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
 export const WARDEN_RULES = {
   /** A Warden reels this long when a phase ends: an open moment for the traveller. */
   phaseStagger: 1.5,
+  /** A Warden's line (its opening, a round change) stays on the page this long. */
+  lineSeconds: 3.2,
+  /** No move begins for this long after a Warden wakes: its opening line is being read. */
+  openingQuiet: 2,
+  /** No move begins for this long after a round ends: the line, and a breath after it. */
+  phaseQuiet: 4.2,
+  /** The Ringwright's rings crack with a short line of their own: shown, and quiet, this long. */
+  ringLineSeconds: 2,
+  ringQuiet: 2,
+  /** A stilled companion walks this far off to the side, over this long. */
+  aside: 520,
+  asideSeconds: 0.9,
+  /** After that it keeps this far from the traveller and the Warden, shuffling off at this speed. */
+  keepAside: 380,
+  asideSpeed: 170,
   /** A Warden reels this long when its companion is stilled: the reward for stilling it. */
   companionDown: 3,
   /** Seconds a Warden stays open after a move, before resting. */

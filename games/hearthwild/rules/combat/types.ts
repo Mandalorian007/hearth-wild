@@ -167,11 +167,18 @@ export interface BossState {
   /** Summons spent in this fight (each kind has a total: no fight has endless adds). */
   wicks: number;
   flitCalls: number;
+  /**
+   * Seconds in which no move may begin: while its opening line or a round-change line is being
+   * read, and a breath after. Absent on a state made before this rule: read as none.
+   */
+  quiet?: number;
 }
 
 export interface Hollow {
   id: number;
   kind: HollowKind | 'warden';
+  /** A big Stalker whose attack is a long charge down a frost lane (`CHARGER`). */
+  charger?: boolean;
   /** Which encounter it belongs to. */
   encounter: number;
   x: number;
@@ -226,6 +233,7 @@ export interface Hollow {
 
 export type AttackId =
   | 'lunge'
+  | 'charge'
   | 'peck'
   | 'shard'
   | 'slam'

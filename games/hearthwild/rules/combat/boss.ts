@@ -372,6 +372,7 @@ export function stepBoss(s: CombatState, h: Hollow, dt: number, pushed: boolean)
   const t = s.traveller;
   h.stateT += dt;
   if (b.shellWait > 0) b.shellWait = Math.max(0, b.shellWait - dt);
+  if (b.quiet) b.quiet = Math.max(0, b.quiet - dt);
 
   if (h.state === 'kneel') return;
   if (h.state === 'rising') {
@@ -425,7 +426,8 @@ export function stepBoss(s: CombatState, h: Hollow, dt: number, pushed: boolean)
       }
     }
   }
-  if (b.stepT > 0 || s.status !== 'active') return;
+  // No move begins while a line of the Warden's is being read.
+  if (b.stepT > 0 || (b.quiet ?? 0) > 0 || s.status !== 'active') return;
   const moves = def.phases[b.phase]!.moves;
   for (let tries = 0; tries < moves.length; tries++) {
     const move = moves[b.moveIndex % moves.length]!;

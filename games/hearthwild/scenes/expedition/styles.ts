@@ -83,6 +83,7 @@ const CSS = `
 .tc-overlay[data-form-factor^="phone"] .hwx-guard { width: 600px; height: 34px; }
 .tc-overlay[data-form-factor^="phone"] .hwx-guard-note { font-size: 32px; }
 .tc-overlay .hwx-guard-note[data-block] { transform: scale(1.12); }
+.tc-overlay .hwx-pack [data-busy] { opacity: 0.4; }
 .tc-overlay .hwx-pack-note { font-size: 20px; font-weight: 700; white-space: nowrap; }
 .tc-overlay .hwx-flame-gain { font-size: 24px; font-weight: 700; color: var(--hw-glow); text-shadow: 0 2px 0 rgba(0,0,0,0.6); animation: hwx-gain 1.1s ease-out; }
 @keyframes hwx-gain { 0% { transform: translateY(8px); opacity: 0; } 20% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-6px); opacity: 0.85; } }

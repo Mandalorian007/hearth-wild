@@ -1,6 +1,12 @@
 /** Hollow behaviour: approach, circle, wind up (a frost telegraph), attack, recover. */
 import { GALE_STEP, KILN_BREATH, STATUS, TIDE_WALL } from '../../content/blessings';
-import { HOLLOW_DEFS, HOLLOW_RULES, HOLLOW_SCALE, type HollowKind } from '../../content/enemies';
+import {
+  CHARGER,
+  HOLLOW_DEFS,
+  HOLLOW_RULES,
+  HOLLOW_SCALE,
+  type HollowKind,
+} from '../../content/enemies';
 import { WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
 import { range } from '../rng';
 import { stepBoss } from './boss';
@@ -78,13 +84,62 @@ function beginAttack(s: CombatState, h: Hollow): void {
   windUp(s, h);
 }
 
+/**
+ * A stilled companion keeps out of the fight for as long as it lasts: when the traveller or the
+ * Warden comes near, it shuffles off, so "out of the fight" is never said from inside it.
+ */
+function keepAside(s: CombatState, h: Hollow, dt: number): void {
+  const t = s.traveller;
+  const w = findHollow(s, s.wardenId);
+  let nx = t.x;
+  let ny = t.y;
+  let near = Math.hypot(h.x - t.x, h.y - t.y);
+  if (w && w !== h && !w.broken) {
+    const d = Math.hypot(h.x - w.x, h.y - w.y);
+    if (d < near) {
+      near = d;
+      nx = w.x;
+      ny = w.y;
+    }
+  }
+  if (near >= WARDEN_RULES.keepAside) return;
+  const edge = 150;
+  // Away from whoever is nearest; along the wall when a wall is in the way.
+  let ax = near > 0.001 ? (h.x - nx) / near : 1;
+  let ay = near > 0.001 ? (h.y - ny) / near : 0;
+  const go = WARDEN_RULES.asideSpeed * dt;
+  const x = h.x + ax * go;
+  const y = h.y + ay * go;
+  if (x < edge || x > s.stage.width - edge) {
+    ax = 0;
+    ay = ay >= 0 ? 1 : -1;
+  } else if (y < edge || y > s.stage.height - edge) {
+    ay = 0;
+    ax = ax >= 0 ? 1 : -1;
+  }
+  h.x = Math.max(edge, Math.min(s.stage.width - edge, h.x + ax * go));
+  h.y = Math.max(edge, Math.min(s.stage.height - edge, h.y + ay * go));
+}
+
 function windUp(s: CombatState, h: Hollow): void {
   const t = s.traveller;
   const kind = h.kind as HollowKind;
   const def = HOLLOW_DEFS[kind];
   const d = face(h, t.x, t.y);
   setState(h, 'windup', 0);
-  if (kind === 'stalker') {
+  if (h.charger) {
+    const c = CHARGER;
+    addTelegraph(s, {
+      attack: 'charge',
+      owners: [h.id],
+      shape: { kind: 'band', x: h.x, y: h.y, dx: h.fx, dy: h.fy, len: c.length, half: c.half },
+      duration: c.windup,
+      damage: h.damage,
+      heavy: true,
+      carryX: h.x + h.fx * (c.length - h.radius),
+      carryY: h.y + h.fy * (c.length - h.radius),
+    });
+  } else if (kind === 'stalker') {
     addTelegraph(s, {
       attack: 'lunge',
       owners: [h.id],
@@ -160,6 +215,15 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
       if (h.stateT >= h.stateDuration) setState(h, 'approach', 0);
       return;
     case 'still':
+      // A stilled companion walks off to the side, then stands.
+      if (h.companion && h.stateDuration > 0 && h.stateT <= h.stateDuration + dt) {
+        const u = Math.min(1, h.stateT / h.stateDuration);
+        const e = u * (2 - u);
+        h.x = h.fromX + (h.toX - h.fromX) * e;
+        h.y = h.fromY + (h.toY - h.fromY) * e;
+        resolveBody(s, h);
+      } else if (h.companion && s.status === 'active') keepAside(s, h, dt);
+      return;
     case 'warmed':
     case 'kneel':
       return;
@@ -177,14 +241,14 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
       const u = Math.min(1, h.stateT / h.stateDuration);
       h.x = h.fromX + (h.toX - h.fromX) * u;
       h.y = h.fromY + (h.toY - h.fromY) * u;
-      if (u >= 1) setState(h, 'recover', def.recover);
+      if (u >= 1) setState(h, 'recover', h.charger ? CHARGER.recover : def.recover);
       return;
     }
     case 'recover':
       if (h.stateT >= h.stateDuration) {
         setState(h, 'approach', 0);
-        h.pause =
-          range(s.rng, def.pause[0], def.pause[1]) * HOLLOW_SCALE[s.stage.destination].pause;
+        const pause = h.charger ? CHARGER.pause : def.pause;
+        h.pause = range(s.rng, pause[0], pause[1]) * HOLLOW_SCALE[s.stage.destination].pause;
       }
       return;
   }

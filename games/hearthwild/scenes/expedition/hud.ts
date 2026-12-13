@@ -12,12 +12,14 @@ import type { GameCtx } from '../../game/ctx';
 import {
   type CombatState,
   type Hollow,
+  hollowBesideWarden,
   hollowsLeft,
   type WardenGuard,
   wardenGuard,
   wardenPhase,
   wardenPhases,
   wardenRoundLeft,
+  wardenTired,
 } from '../../rules/combat';
 import { MAX_SLOTS, type ResourceId } from '../../rules/types';
 import {
@@ -30,6 +32,7 @@ import {
   padLabel,
   promptChip,
 } from '../../ui/kit';
+import { touchKeepOut } from '../../ui/touch';
 import { lootLine } from './carry';
 import type { Banked } from './run-seam';
 import { ensureSceneStyles } from './styles';
@@ -43,12 +46,9 @@ export function keyText(ctx: GameCtx, action: Action): string {
   return pad ?? keyLabel(ctx, action) ?? padLabel(ctx, action) ?? '';
 }
 
-/** A Warden's companion is still on its feet (it never shields the Warden: D-032). */
-function companionStands(s: CombatState): boolean {
-  for (const h of s.hollows) {
-    if (h.companion && !h.broken && h.state !== 'still' && h.state !== 'warmed') return true;
-  }
-  return false;
+/** A px length the touch layer set on the overlay root, or 0. */
+function cssLength(el: HTMLElement | null, name: string): number {
+  return el ? Number.parseFloat(el.style.getPropertyValue(name)) || 0 : 0;
 }
 
 function setAttr(el: HTMLElement, name: string, on: boolean): void {
@@ -89,7 +89,7 @@ export class Hud {
   private readonly downEl = h(
     'div',
     { class: 'hwx-down', 'data-hide': '', 'aria-hidden': 'true' },
-    h('span', null, line('expedition.companion.down')),
+    h('span', null, ''),
   );
   private readonly light = h('span', null, '0');
   private readonly loot = h('span', null, '');
@@ -144,6 +144,8 @@ export class Hud {
   private noteShown = '';
   private blockT = 0;
   private packNoteT = 0;
+  private busyShown = false;
+  private nextTitled = '';
   private packNoteShown = '';
   private gainT = 0;
   private gainShown = 0;
@@ -354,6 +356,16 @@ export class Hud {
       setAttr(this.berries, 'data-next', next === 'berry');
       setAttr(this.tonics, 'data-next', next === 'tonic');
       setAttr(this.eatKey, 'data-hide', next === '');
+    }
+    // A berry still working: the Eat key waits, and looks it.
+    const busy = t.eating !== null && t.eatT > 0;
+    if (busy !== this.busyShown) {
+      this.busyShown = busy;
+      setAttr(this.eatKey, 'data-busy', busy);
+      this.fact('eating', busy ? 1 : 0);
+    }
+    if (next !== this.nextTitled) {
+      this.nextTitled = next;
       this.eatKey.title =
         next === 'tonic'
           ? line('expedition.pack.drink')
@@ -464,7 +476,14 @@ export class Hud {
     const guard: WardenGuard = show ? wardenGuard(s) : 'absent';
     let note = '';
     if (guard === 'shell' || guard === 'wick') note = guard;
-    else if (guard === 'open') note = companionStands(s) ? 'open' : 'hits';
+    else if (guard === 'open') {
+      // Open is not one thing: between its moves the Warden is tired (strike now); while frost
+      // of its own is on the ground the word is to step clear. "No shield" only when a Hollow
+      // really stands beside it.
+      if (boss?.state === 'rising') note = 'hits';
+      else if (!wardenTired(s)) note = 'winding';
+      else note = hollowBesideWarden(s) ? 'tired.beside' : 'tired';
+    }
     if (note !== this.noteShown) {
       this.noteShown = note;
       setAttr(this.guardNote, 'data-hide', note === '');
@@ -707,6 +726,17 @@ export class Hud {
     this.captionT = seconds;
   }
 
+  /** A line cut short (its beat was skipped): it stays no longer than `seconds`. */
+  captionCut(seconds: number): void {
+    if (this.captionT > seconds) this.captionT = seconds;
+  }
+
+  /** Whose figure "out of the fight" is said over (the Warden's own companion, by name). */
+  downName(text: string): void {
+    const span = this.downEl.firstElementChild;
+    if (span && span.textContent !== text) span.textContent = text;
+  }
+
   get captionLeft(): number {
     return this.captionT;
   }
@@ -732,25 +762,41 @@ export class Hud {
 
   /**
    * How far the touch controls reach into the frame from its bottom corners, in design px (zero
-   * when the hands are hidden). Read from the touch layer's CSS lengths twice a second: things
-   * the scene places itself (the arrow) keep out of these.
+   * when the hands are hidden), and the pause button's box where it sits on the page (`pr` 0 when
+   * it is hidden or out in a side bar). Read from the touch layer twice a second: things the
+   * scene places itself (the arrow, the Warden's name) keep out of these.
    */
-  readonly keep = { lw: 0, lh: 0, rw: 0, rh: 0 };
+  readonly keep = { lw: 0, lh: 0, rw: 0, rh: 0, pl: 0, pt: 0, pr: 0, pb: 0 };
   private keepT = 0;
+  private overlay: HTMLElement | null = null;
 
   touchKeep(dt: number): void {
     this.keepT -= dt;
     if (this.keepT > 0) return;
     this.keepT = 0.5;
-    const ov = this.root.closest<HTMLElement>('.tc-overlay');
-    const w = this.ctx.surface.canvas.getBoundingClientRect().width;
-    const k = w > 0 ? 1920 / w : 0;
-    const px = (name: string): number =>
-      ov ? (Number.parseFloat(ov.style.getPropertyValue(name)) || 0) * k : 0;
-    this.keep.lw = px('--hw-touch-left-w');
-    this.keep.lh = px('--hw-touch-left-h');
-    this.keep.rw = px('--hw-touch-right-w');
-    this.keep.rh = px('--hw-touch-right-h');
+    this.overlay ??= this.root.closest<HTMLElement>('.tc-overlay');
+    const ov = this.overlay;
+    const keep = this.keep;
+    const box = this.ctx.surface.canvas.getBoundingClientRect();
+    const k = box.width > 0 ? 1920 / box.width : 0;
+    keep.lw = cssLength(ov, '--hw-touch-left-w') * k;
+    keep.lh = cssLength(ov, '--hw-touch-left-h') * k;
+    keep.rw = cssLength(ov, '--hw-touch-right-w') * k;
+    keep.rh = cssLength(ov, '--hw-touch-right-h') * k;
+    const out = ov ? touchKeepOut(ov) : null;
+    const pause = out?.shown ? out.pause : null;
+    // Only where it lies on the picture: in a letterbox bar it covers nothing of the scene's.
+    if (pause && pause.right > pause.left && pause.left < box.right && pause.right > box.left) {
+      keep.pl = (pause.left - box.left) * k;
+      keep.pt = (pause.top - box.top) * k;
+      keep.pr = (pause.right - box.left) * k;
+      keep.pb = (pause.bottom - box.top) * k;
+    } else {
+      keep.pl = 0;
+      keep.pt = 0;
+      keep.pr = 0;
+      keep.pb = 0;
+    }
   }
 
   /** The gold arrow toward the way on when it is off the page; frame px, or hidden. */

@@ -586,6 +586,23 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   t.moving = false;
   if (s.status === 'fell' || s.status === 'left') return;
 
+  // Eating comes first: a press made in the middle of a sidestep or a dash is never lost.
+  if (input.eat && !t.eating && t.nextEat && t.flame < t.maxFlame) {
+    const food = t.nextEat;
+    const def = food === 'tonic' ? TRAVELLER.tonic : TRAVELLER.berry;
+    if (food === 'tonic') {
+      t.tonics -= 1;
+      t.tonicT = TRAVELLER.tonic.buff;
+    } else {
+      t.berries -= 1;
+    }
+    t.eating = food;
+    t.eatT = def.over;
+    t.regen += def.flame;
+    t.regenRate = t.regen / def.over;
+    emit(s, { type: 'ate', food });
+  }
+
   if (t.dashT > 0) {
     stepDash(s, dt);
     return;
@@ -633,22 +650,6 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
     t.holdProgress = 0;
     emit(s, { type: 'sidestep' });
     return;
-  }
-
-  if (input.eat && !t.eating && t.nextEat && t.flame < t.maxFlame) {
-    const food = t.nextEat;
-    const def = food === 'tonic' ? TRAVELLER.tonic : TRAVELLER.berry;
-    if (food === 'tonic') {
-      t.tonics -= 1;
-      t.tonicT = TRAVELLER.tonic.buff;
-    } else {
-      t.berries -= 1;
-    }
-    t.eating = food;
-    t.eatT = def.over;
-    t.regen += def.flame;
-    t.regenRate = t.regen / def.over;
-    emit(s, { type: 'ate', food });
   }
 
   // The lantern strike. Held or pressed: holding chains the combo.
