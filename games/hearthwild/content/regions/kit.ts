@@ -155,7 +155,18 @@ export interface StrayDef {
 }
 
 /** Scenery that stands on the ground and blocks nothing. */
-export type PropKind = 'kitePost' | 'thorn' | 'beanPoles' | 'coldFrame' | 'mooring' | 'log';
+export type PropKind =
+  | 'kitePost'
+  | 'thorn'
+  | 'beanPoles'
+  | 'coldFrame'
+  | 'mooring'
+  | 'log'
+  | 'cairn'
+  | 'cart'
+  | 'lintel'
+  | 'peel'
+  | 'ashHeap';
 export interface PropDef {
   kind: PropKind;
   x: number;

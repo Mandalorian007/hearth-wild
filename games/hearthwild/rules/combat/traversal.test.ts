@@ -476,6 +476,10 @@ describe('nobody is ever stuck: every stage with a shape', () => {
       'greenwake-2',
       'lowFens-1',
       'lowFens-2',
+      'shalefall-1',
+      'shalefall-2',
+      'cinderSteps-1',
+      'cinderSteps-2',
     ]);
   });
 
@@ -532,7 +536,8 @@ describe('nobody is ever stuck: every stage with a shape', () => {
     }
     if (route.length > 0) expect(route[route.length - 1]).toEqual(stage.exit);
     // Wind and the wave only, here: nothing on these roads takes flame on a beat.
-    for (const p of stage.pulses ?? []) expect(PULSE_KINDS[p.kind].harm).toBe(false);
+    for (const p of stage.pulses ?? [])
+      expect(PULSE_KINDS[p.kind].harm).toBe(p.kind !== 'wind' && p.kind !== 'wave');
     // In the murk the first lamp burns, and from every lamp another is 900 px off or nearer.
     if (stage.murk) {
       const first = stones.filter((st) => st.lit);

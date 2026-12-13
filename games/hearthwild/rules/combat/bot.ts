@@ -23,6 +23,7 @@ import { PULSE_KINDS, pulseLandsIn } from './pulses';
 import { type CombatOptions, createCombat, stepCombat } from './sim';
 import { TRAVERSAL } from './traversal';
 import type { CombatInput, CombatState, CombatStatus, Hollow } from './types';
+import { inWall } from './walls';
 
 export interface BotOptions {
   /** Stands still and does nothing: must lose every stage. */
@@ -249,6 +250,7 @@ function decide(bot: Bot, s: CombatState): CombatInput {
   for (const hz of s.hazards) {
     if (hz.friendly || hz.kind !== 'burning' || !pointInShape(hz.shape, t.x, t.y, 12)) continue;
     exitFrom(hz.shape, t.x, t.y, exit);
+    if (offGround(s, t.x + exit.x * (exit.dist + 24), t.y + exit.y * (exit.dist + 24))) turnOut(s);
     input.moveX = exit.x;
     input.moveY = exit.y;
     return input;
@@ -365,6 +367,30 @@ function duelling(s: CombatState): boolean {
   return false;
 }
 const RING = 12;
+
+/** Is this point off the ground: outside the stage, in a wall, or in a rock? */
+function offGround(s: CombatState, x: number, y: number): boolean {
+  const st = s.stage;
+  if (x < 0 || y < 0 || x > st.width || y > st.height || inWall(s, x, y)) return true;
+  for (const o of st.obstacles) if (Math.hypot(x - o.x, y - o.y) < o.r) return true;
+  return false;
+}
+
+/**
+ * Pinned in fire against a wall, a rock or the edge of the stage, where the nearest way out
+ * leads off the ground: turn `exit` to the nearest heading that does not.
+ */
+function turnOut(s: CombatState): void {
+  const t = s.traveller;
+  const base = Math.atan2(exit.y, exit.x);
+  for (let k = 1; k < RING; k++) {
+    const a = base + (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * ((Math.PI * 2) / RING);
+    if (offGround(s, t.x + Math.cos(a) * 110, t.y + Math.sin(a) * 110)) continue;
+    exit.x = Math.cos(a);
+    exit.y = Math.sin(a);
+    return;
+  }
+}
 
 /**
  * The nearest spot clear of everything the bot knows about. Leaves the direction and the
