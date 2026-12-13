@@ -1,32 +1,44 @@
 /**
- * Making a friend: the freed keeper in its meadow, and the ring of trust. The rules
- * (`rules/befriend`) own the rhythm; this scene is the hand that offers the berry and the
- * picture of how the keeper takes it. One prompt at a time, and it cannot be failed for good.
+ * Making a friend: the freed keeper in its meadow, and reading it. The rules (`rules/befriend`)
+ * own the looks and what an offer is worth; this scene is the traveller's feet and hand, and
+ * the picture of what the creature is doing: which way it faces, the thought over its head,
+ * the arc at its feet that runs down as the look runs out.
  *
- * The page shows a cost only when one is charged. While the flow does not take the berries
- * offered out of the pack (`flow.chargesMeadowBerries`, see the Requests in the workstream log)
- * the berry comes from the meadow's own bush: no pack count is shown and nothing is spent. When
- * the flow charges, the berries are the ones in the pack (what the last stage left, or the
- * kit's): each attempt takes one and the count is on the page; with none left the hand is held
- * out empty, so the meadow can always be finished.
+ * - Curious (gold): it faces you, a berry in its thought. Tap Use inside the gold ring.
+ * - Looking away (paper and ink): three dots count down. Stand still.
+ * - Startled (paper and ink): an ink "!" and a hop back. Stand still; it settles.
+ * - Glad (gold): hearts. It chews.
+ *
+ * One prompt at a time says the same thing in words, the trust bar moves on every beat with
+ * the reason beside it, and it cannot be failed. The berries are the ones in the pack
+ * (`flow.berries()`): each one offered leaves it; with none left the hand is held out empty.
  *
  * When the keeper trusts you the naming plate and the hearts stay until the traveller says
  * "Walk home together" (interact, confirm, or a click); nothing leaves the page on a timer.
  *
- * Dev only: `?bot=1` plays it with a steady hand; `?seed=` fixes the keeper's rhythm.
+ * Dev only: `?bot=1` plays it attentively; `?seed=` fixes the looks; `?berries=` fills the
+ * pack shown here (the flow still charges no more than the real pack holds).
  */
 import { h } from '@thunderclap-engine/engine/ui';
 import { AMBIENT, effects, PALETTE, PICTURE_BOOK_POST, type SpriteOpts } from '../../art';
-import { BEFRIEND_RULES } from '../../content/befriend';
+import { BEFRIEND, BEFRIEND_RULES, type Temperament } from '../../content/befriend';
 import { line } from '../../content/lines';
 import { keeperName } from '../../content/lines/ui';
 import type { GameCtx, GameScene } from '../../game/ctx';
 import type { SceneParams } from '../../game/flow';
 import { ensureSceneCss } from '../../game/scene-css';
-import { type BefriendState, createBefriend, stepBefriend } from '../../rules/befriend';
-import { button, chip, keyGlyph, lanternMeter, mountScreen } from '../../ui/kit';
-import { keyText } from '../expedition/hud';
-import { finishBefriend, guardRetreat, packBerries } from '../expedition/run-seam';
+import {
+  type BefriendInput,
+  type BefriendState,
+  createBefriend,
+  inReach,
+  stepBefriend,
+  trustPercent,
+  usedTo,
+} from '../../rules/befriend';
+import type { KeeperId } from '../../rules/types';
+import { button, chip, keyGlyph, mountScreen } from '../../ui/kit';
+import { finishBefriend, guardRetreat } from '../expedition/run-seam';
 import { ensureSceneStyles } from '../expedition/styles';
 
 const VIEW_W = 1920;
@@ -35,22 +47,56 @@ const START_X = 520;
 const START_Y = 760;
 const HOME_X = 1210;
 const HOME_Y = 730;
-const WALK_SPEED = 300;
 const MAX_STEP = 1 / 20;
+const SQ = BEFRIEND_RULES.squash;
 /** The plate is read before the way home is offered (and before a press can take it). */
 const READ_SECONDS = 1.6;
 /** The dev bot stands by the plate this long after the way home is offered. */
 const BOT_READ_SECONDS = 1.4;
 const FADE_SECONDS = 0.7;
-const NOTE_SECONDS = 2.4;
-/** Drawn a little further off than the rules' distance, so two round bodies never overlap. */
-const BODY_GAP = 56;
+/** How long a reason stays beside the trust bar. */
+const WHY_SECONDS = 2.6;
+/** The hand stays out this long after an offer. */
+const OFFER_SECONDS = 0.45;
+const FLY_SECONDS = 0.28;
+/** The arc at the creature's feet that runs down with the look. */
+const ARC_R = 104;
+/** How far over the feet the thought sits: just clear of each one's head. */
+const THOUGHT_Y: Record<KeeperId, number> = {
+  twigjack: 292,
+  tumblemoss: 228,
+  pailican: 222,
+  grubble: 206,
+  kilnback: 300,
+  glimmoth: 262,
+};
+/** The ones whose picture is drawn facing left. */
+const DRAWN_LEFT: Partial<Record<KeeperId, boolean>> = { kilnback: true };
 
 const CSS = /* css */ `
 .tc-overlay .hw-befriend .hwx-veil { pointer-events: none; }
 .tc-overlay .hwm-walk { display: flex; align-items: center; gap: 14px; font-size: 30px; padding: 12px 34px; }
 .tc-overlay .hwm-walk[hidden] { display: none; }
 .tc-overlay .hwm-walk .hw-key { min-width: 42px; height: 42px; font-size: 22px; }
+.tc-overlay .hwm-prompt .hw-chip { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.tc-overlay .hwm-prompt .hw-key { min-width: 40px; height: 40px; font-size: 22px; }
+.tc-overlay .hwm-bar { position: relative; width: 460px; height: 26px; border: 3px solid var(--hw-ink); border-radius: 14px; background: rgba(31, 26, 40, 0.8); overflow: hidden; }
+.tc-overlay .hwm-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v, 0) * 100%); background: linear-gradient(90deg, var(--hw-lantern), var(--hw-glow)); transition: width 260ms ease-out; }
+.tc-overlay .hwm-pct { min-width: 78px; font-size: 26px; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.55); text-align: right; }
+.tc-overlay .hwm-trust[data-beat="up"] .hwm-bar { animation: hwm-up 420ms ease-out; }
+.tc-overlay .hwm-trust[data-beat="down"] .hwm-bar { animation: hwm-down 420ms ease-out; }
+@keyframes hwm-up { 0% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 217, 131, 0); } 35% { transform: scale(1.06, 1.3); box-shadow: 0 0 26px rgba(255, 217, 131, 0.95); } 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 217, 131, 0); } }
+@keyframes hwm-down { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 45% { transform: translateX(8px); } 70% { transform: translateX(-5px); } }
+.tc-overlay .hwm-mood { min-width: 170px; text-align: center; }
+.tc-overlay .hwm-mood[data-mood="curious"], .tc-overlay .hwm-mood[data-mood="glad"], .tc-overlay .hwm-mood[data-mood="friends"] { background: linear-gradient(168deg, var(--hw-glow), var(--hw-lantern)); }
+.tc-overlay .hwm-why { min-height: 36px; padding: 3px 22px; border-radius: 18px; background: rgba(31, 26, 40, 0.62); font-size: 25px; color: var(--hw-text); text-align: center; }
+.tc-overlay .hwm-why:empty { background: none; }
+.tc-overlay .hwm-why[data-tone="up"] { color: var(--hw-glow); }
+.tc-overlay .hwm-streak { display: flex; gap: 8px; align-items: center; min-width: 78px; }
+.tc-overlay .hwm-streak i { width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--hw-ink); background: rgba(31, 26, 40, 0.6); }
+.tc-overlay .hwm-streak i[data-on] { background: var(--hw-glow); box-shadow: 0 0 10px rgba(255, 217, 131, 0.9); }
+.tc-overlay[data-reduced-motion] .hwm-trust .hwm-bar { animation: none; }
+.tc-overlay[data-reduced-motion] .hwm-fill { transition: none; }
 `;
 
 let visits = 0;
@@ -59,24 +105,44 @@ function setAttr(el: HTMLElement, name: string, on: boolean): void {
   if (el.hasAttribute(name) !== on) el.toggleAttribute(name, on);
 }
 
+/** 0..1..0 over u = 0..1. */
+function bell(u: number): number {
+  return Math.sin(Math.max(0, Math.min(1, u)) * Math.PI);
+}
+
 class BefriendScene implements GameScene {
   readonly name = 'befriend';
   private ctx!: GameCtx;
   private s!: BefriendState;
+  private t!: Temperament;
   private root!: HTMLElement;
   private dispose: (() => void) | null = null;
   private hum: ReturnType<NonNullable<GameCtx['sound']>['trustHum']> | null = null;
-  private readonly meter = lanternMeter(line('ui.befriend.trust'), 0);
-  private readonly mood = chip(line('ui.befriend.calm'));
-  private readonly promptBox = h('div', { class: 'hwx-prompt' });
+  private readonly fill = h('span', { class: 'hwm-fill' });
+  private readonly bar = h(
+    'div',
+    { class: 'hwm-bar', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100' },
+    this.fill,
+  );
+  private readonly pct = h('span', { class: 'hwm-pct' }, '0%');
+  private readonly pips = [h('i'), h('i'), h('i')];
+  private readonly trustRow = h('div', { class: 'hwm-trust' });
+  private readonly mood = chip('');
+  private readonly why = h('div', { class: 'hwm-why', role: 'status' });
+  private readonly promptBox = h('div', { class: 'hwx-prompt hwm-prompt' });
   private readonly captionEl = h('div', { class: 'hwx-caption', 'data-hide': '' });
   private readonly bannerEl = h('div', { class: 'hwx-banner', 'data-hide': '' });
   private readonly veil = h('div', { class: 'hwx-veil' });
+  private readonly prompts = new Map<string, HTMLElement>();
   private readonly stick: [number, number] = [0, 0];
+  private readonly input: BefriendInput = { offer: false, moving: false, gap: 0 };
   private readonly heroOpts: SpriteOpts = { pose: 'idle', flip: false };
-  private readonly keeperOpts: SpriteOpts = { pose: 'idle', flip: true, hop: 0 };
+  private readonly keeperOpts: SpriteOpts = { pose: 'idle', flip: true, hop: 0, scale: 1 };
+  private readonly markOpts: SpriteOpts = { scale: 1, alpha: 1 };
   private bot = false;
   private botSince = 0;
+  private botPress = 9;
+  private botMood = '';
   // The traveller and the keeper, now and a step ago (render interpolates).
   private tx = START_X;
   private ty = START_Y;
@@ -86,32 +152,33 @@ class BefriendScene implements GameScene {
   private ky = HOME_Y;
   private kpx = HOME_X;
   private kpy = HOME_Y;
+  private gap = 0;
   private moving = false;
   private faceLeft = false;
-  private engaged = false;
   private near = false;
+  // Short beats, each running 1 → 0.
   private hop = 0;
-  private startleT = 0;
-  private noteId = '';
-  private noteT = 0;
-  private captionT = 0;
+  private back = 0;
+  private squash = 0;
+  private lunge = 0;
+  private offerT = 0;
+  private flyT = 0;
+  /** Where a berry set down lies. */
+  private lx = 0;
+  private ly = 0;
+  private whyT = 0;
+  private whyShown = '';
   private doneT = -1;
   private leaveT = -1;
   private left = false;
   private walk: HTMLButtonElement | null = null;
-  /** Whether the flow takes the berries offered here out of the pack. */
-  private charges = false;
   private promptShown = '';
   private trustShown = -1;
   private moodShown = '';
-  private device = '';
-  private pOffer = '';
-  private pOpenHand = '';
-  private readonly pHolding = line('meadow.holding');
+  private streakShown = -1;
+  private startlesShown = -1;
   private readonly berriesN = h('span', null, '0');
-  private berries = 0;
   private berriesShown = -1;
-  private spent = 0;
   private release: (() => void) | null = null;
 
   constructor(private readonly params: SceneParams['befriend']) {}
@@ -119,26 +186,32 @@ class BefriendScene implements GameScene {
   enter(ctx: GameCtx): void {
     this.ctx = ctx;
     let seed = (Math.imul(++visits, 2654435761) ^ 0x51ed) >>> 0;
+    // The berries are the pack's: what the flow will take them from.
+    const flow = ctx.flow as unknown as { berries?: () => number };
+    let berries = typeof flow.berries === 'function' ? flow.berries() : 0;
     if (import.meta.env.DEV) {
       const q = new URLSearchParams(location.search);
       this.bot = q.get('bot') === '1';
       const fixed = Number(q.get('seed'));
       if (q.has('seed') && Number.isFinite(fixed)) seed = fixed >>> 0;
+      const pack = Number(q.get('berries'));
+      if (q.has('berries') && Number.isFinite(pack)) berries = pack;
     }
-    this.s = createBefriend(this.params.keeper, seed);
+    const keeper = this.params.keeper;
+    this.s = createBefriend(keeper, seed, berries);
+    this.t = BEFRIEND[keeper];
     ensureSceneStyles();
     ensureSceneCss('befriend', CSS);
     const screen = mountScreen(ctx, 'befriend');
     this.root = screen.element;
     this.dispose = screen.dispose;
-    this.root.dataset.keeper = this.params.keeper;
+    this.root.dataset.keeper = keeper;
     this.root.dataset.region = this.params.region;
+    this.root.dataset.quirk = this.t.quirk;
     this.mood.classList.add('hwm-mood');
-    this.charges =
-      (ctx.flow as unknown as { chargesMeadowBerries?: boolean }).chargesMeadowBerries === true;
-    this.berries = this.charges ? packBerries(ctx, this.params.region) : 0;
+    this.bar.setAttribute('aria-label', line('ui.befriend.trust'));
     const art = ctx.art;
-    const walk = button(ctx, line('ui.befriend.walkHome'), () => this.leave(), {
+    const walk = button(ctx, line('befriend.walkHome'), () => this.leave(), {
       variant: 'primary',
     });
     walk.classList.add('hwm-walk');
@@ -156,33 +229,30 @@ class BefriendScene implements GameScene {
       ),
     );
     pack.classList.add('hwx-pack', 'hwm-pack');
+    this.trustRow.append(
+      h('span', { class: 'hwm-label' }, line('ui.befriend.trust')),
+      this.bar,
+      this.pct,
+      h('span', { class: 'hwm-streak', 'aria-hidden': 'true' }, ...this.pips),
+      this.mood,
+    );
     this.root.append(
-      // A pack count is a cost: it is on the page only when the berries really leave the pack.
-      ...(this.charges ? [h('div', { class: 'hwx-tl' }, pack)] : []),
-      // The one prompt, and under it the two things it is about: trust and mood.
-      h(
-        'div',
-        { class: 'hwx-tc' },
-        this.promptBox,
-        h(
-          'div',
-          { class: 'hwm-trust' },
-          h('span', { class: 'hwm-label' }, line('ui.befriend.trust')),
-          this.meter.element,
-          this.mood,
-        ),
-      ),
+      h('div', { class: 'hwx-tl' }, pack),
+      // The one prompt, and under it what it is about: trust, the mood, and why trust moved.
+      h('div', { class: 'hwx-tc' }, this.promptBox, this.trustRow, this.why),
       h('div', { class: 'hwx-bottom' }, this.captionEl, walk),
       this.bannerEl,
       this.veil,
     );
+    this.caption(line(keeperName(keeper)), line(`befriend.hint.${keeper}`));
     ctx.post?.set(PICTURE_BOOK_POST);
     ctx.music('meadow');
     ctx.sound?.ambience(null);
     // Walking home from the meadow asks first, as it does from a stage.
     this.release = guardRetreat(ctx, {
-      body: line('meadow.retreat.body', { keeper: line(keeperName(this.params.keeper)) }),
+      body: line('meadow.retreat.body', { keeper: line(keeperName(keeper)) }),
     });
+    this.measure();
     this.sync();
   }
 
@@ -194,6 +264,7 @@ class BefriendScene implements GameScene {
     this.dispose?.();
     this.dispose = null;
     this.walk = null;
+    this.prompts.clear();
   }
 
   pause(): void {
@@ -202,6 +273,12 @@ class BefriendScene implements GameScene {
   }
 
   // ---- update ----
+
+  /** How far the traveller stands from the creature's spot, flattened like the rings. */
+  private measure(): void {
+    this.gap = Math.hypot(HOME_X - this.tx, (HOME_Y - this.ty) / SQ);
+    this.near = inReach(this.s, this.gap);
+  }
 
   update(dt: number): void {
     const ctx = this.ctx;
@@ -213,29 +290,29 @@ class BefriendScene implements GameScene {
     this.tpy = this.ty;
     this.kpx = this.kx;
     this.kpy = this.ky;
-    if (this.noteT > 0) this.noteT -= dt;
-    if (this.startleT > 0) this.startleT -= dt;
+    if (this.whyT > 0) this.whyT -= dt;
     if (this.hop > 0) this.hop = Math.max(0, this.hop - dt * 3);
-    if (this.captionT > 0) {
-      this.captionT -= dt;
-      if (this.captionT <= 0) setAttr(this.captionEl, 'data-hide', true);
-    }
+    if (this.back > 0) this.back = Math.max(0, this.back - dt / Math.max(0.4, this.t.settle));
+    if (this.squash > 0) this.squash = Math.max(0, this.squash - dt * 3.2);
+    if (this.lunge > 0) this.lunge = Math.max(0, this.lunge - dt * 1.4);
+    if (this.offerT > 0) this.offerT -= dt;
+    if (this.flyT > 0) this.flyT -= dt;
 
     if (this.doneT >= 0) {
       this.doneT += dt;
+      this.place(step);
       if (this.leaveT >= 0) {
         this.leaveT += dt;
         this.veil.style.opacity = String(Math.min(1, this.leaveT / FADE_SECONDS));
         if (this.leaveT >= FADE_SECONDS && !this.left) {
           this.left = true;
-          finishBefriend(ctx, this.spent);
+          finishBefriend(ctx, s.berriesSpent);
         }
       } else if (this.doneT >= READ_SECONDS) {
-        // The way home is offered once the plate has been up long enough to read; the press
-        // must be a new one (interact is still held from the last offer when trust fills).
+        // The way home is offered once the plate has been up long enough to read.
         if (this.walk?.hidden) {
           this.walk.hidden = false;
-          this.root.dataset.prompt = 'ui.befriend.walkHome';
+          this.root.dataset.prompt = 'befriend.walkHome';
         }
         if (
           ctx.input.pressed('interact') ||
@@ -249,103 +326,193 @@ class BefriendScene implements GameScene {
       return;
     }
 
-    const dx = HOME_X - this.tx;
-    const dy = HOME_Y - this.ty;
-    const gap = Math.hypot(dx, dy);
-    this.near = this.engaged || gap <= BEFRIEND_RULES.offerRange;
-
-    let want = this.bot ? this.botHolds() : ctx.input.held('interact');
-    this.moving = false;
-    if (!this.engaged) {
-      // Walk up first. Once the berry is out, you stay where you knelt.
-      let mx = 0;
-      let my = 0;
-      if (this.bot) mx = this.near ? 0 : 1;
-      else {
-        ctx.input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.stick);
-        mx = this.stick[0];
-        my = this.stick[1];
-      }
-      if (!want && (mx !== 0 || my !== 0)) {
-        this.moving = true;
-        if (mx !== 0) this.faceLeft = mx < 0;
-        this.tx = Math.max(120, Math.min(HOME_X - 280, this.tx + mx * WALK_SPEED * step));
-        this.ty = Math.max(560, Math.min(960, this.ty + my * WALK_SPEED * step));
-      }
-      if (want && !this.near) {
-        want = false;
-        this.note('befriend.tooFar');
-      }
-      if (want) {
-        this.engaged = true;
-        this.faceLeft = false;
-        this.caption(line(keeperName(s.keeper)), line(`befriend.rhythm.${s.keeper}`), 7);
-        this.hum = ctx.sound?.trustHum() ?? null;
+    // Feet.
+    let mx = 0;
+    let my = 0;
+    let offer = false;
+    if (this.bot) {
+      mx = this.botWalks(step);
+      offer = this.botOffers();
+    } else {
+      ctx.input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.stick);
+      mx = this.stick[0];
+      my = this.stick[1];
+      offer = ctx.input.pressed('interact');
+    }
+    this.moving = mx !== 0 || my !== 0;
+    if (this.moving) {
+      if (mx !== 0) this.faceLeft = mx < 0;
+      const walk = BEFRIEND_RULES.walk * step;
+      this.tx = Math.max(120, Math.min(VIEW_W - 120, this.tx + mx * walk));
+      this.ty = Math.max(560, Math.min(960, this.ty + my * walk));
+      // Never onto the creature's own spot.
+      const dx = this.tx - HOME_X;
+      const dy = (this.ty - HOME_Y) / SQ;
+      const d = Math.hypot(dx, dy);
+      const min = BEFRIEND_RULES.minGap;
+      if (d < min) {
+        const k = d > 0.001 ? min / d : 1;
+        this.tx = HOME_X + (d > 0.001 ? dx * k : -min);
+        this.ty = HOME_Y + dy * k * SQ;
       }
     }
+    this.measure();
 
-    if (this.engaged) {
-      for (const e of stepBefriend(s, want, step)) {
-        switch (e.type) {
-          case 'attemptStart':
-            // A berry from the pack, while there is one.
-            if (!this.charges) ctx.sfx('eat', { gain: 0.5, rate: 1.3 });
-            else if (this.berries > 0) {
-              this.berries -= 1;
-              this.spent += 1;
-              ctx.sfx('eat', { gain: 0.5, rate: 1.3 });
-            } else ctx.sfx('chip', { gain: 0.4 });
-            break;
-          case 'startle':
-            // The tell: it hops back, the ring pales, the hum drops away.
-            this.hop = 1;
-            this.startleT = 0.5;
-            if (this.hum) this.hum.startle();
-            else ctx.sfx('startle');
-            break;
-          case 'sprung':
-            ctx.sfx('trustDown');
-            this.note('befriend.sprung');
-            break;
-          case 'settled':
-            ctx.sfx('trustUp', { gain: 0.6 });
-            this.note('befriend.settled');
-            break;
-          case 'restart':
-            this.note('befriend.restart');
-            break;
-          case 'done':
-            ctx.sfx('befriended');
-            this.hum?.stop(0.6);
-            this.hum = null;
-            this.doneT = 0;
-            this.bannerEl.replaceChildren(h('h2', null, line('befriend.done')));
-            setAttr(this.bannerEl, 'data-hide', false);
-            this.caption(line(keeperName(s.keeper)), line(`befriend.plate.${s.keeper}`), 99);
-            setAttr(this.mood, 'data-hide', true);
-            break;
+    // Hand.
+    const input = this.input;
+    input.offer = offer;
+    input.moving = this.moving;
+    input.gap = this.gap;
+    if (offer) {
+      this.offerT = OFFER_SECONDS;
+      this.faceLeft = this.kx < this.tx;
+    }
+    const wasLaid = s.laid;
+    for (const e of stepBefriend(s, input, step)) {
+      switch (e.type) {
+        case 'mood':
+          // A small tick when it looks at you: the moment has come.
+          if (e.mood === 'curious') ctx.sfx('chip', { gain: 0.3, rate: 1.5 });
+          break;
+        case 'tell':
+          break;
+        case 'glad': {
+          const n = Math.round(e.gain * 100);
+          if (wasLaid) this.lunge = 1;
+          else if (!e.hand) this.flyT = FLY_SECONDS;
+          this.squash = 1;
+          // The chime climbs with each one in a row.
+          ctx.sfx('eat', { gain: e.hand ? 0.25 : 0.5, rate: 1.2 });
+          ctx.sfx('trustUp', { gain: 0.7, rate: 1 + 0.12 * Math.min(4, e.streak - 1) });
+          if (e.hand) this.say('befriend.why.hand', 'up', n);
+          else if (e.streak > 1) this.say('befriend.why.streak', 'up', n, e.streak);
+          else this.say('befriend.why.glad', 'up', n);
+          this.beat('up');
+          break;
         }
+        case 'grudging': {
+          const n = Math.round(e.gain * 100);
+          if (!e.hand && !wasLaid) this.flyT = FLY_SECONDS;
+          ctx.sfx('eat', { gain: 0.3, rate: 0.8 });
+          this.say(e.hand ? 'befriend.why.grudgingHand' : 'befriend.why.grudging', 'flat', n);
+          break;
+        }
+        case 'startle':
+          // The tell: it hops back and the hum drops away.
+          this.hop = 1;
+          this.back = 1;
+          if (this.hum) this.hum.startle();
+          else ctx.sfx('startle');
+          ctx.sfx('trustDown', { gain: 0.6 });
+          this.say(`befriend.why.${e.why}`, 'down', Math.round(e.loss * 100));
+          this.beat('down');
+          break;
+        case 'shied':
+          this.hop = Math.max(this.hop, 0.6);
+          ctx.sfx('deny', { gain: 0.5 });
+          this.say('befriend.why.shied', 'down', Math.round(e.loss * 100));
+          this.beat('down');
+          break;
+        case 'laid':
+          // Down on the grass, a step toward it.
+          this.lx = this.tx + (this.kx - this.tx) * 0.4;
+          this.ly = this.ty + (this.ky - this.ty) * 0.4 + 8;
+          ctx.sfx('chip', { gain: 0.4 });
+          this.say('befriend.why.laid', 'flat', 0);
+          break;
+        case 'tooFar':
+          ctx.sfx('deny', { gain: 0.3 });
+          this.say('befriend.why.tooFar', 'flat', 0);
+          break;
+        case 'busy':
+          this.say(s.laid ? 'befriend.why.busyLaid' : 'befriend.why.busy', 'flat', 0);
+          break;
+        case 'done':
+          this.finish();
+          break;
       }
-      if (this.hum && s.mood === 'calm' && !s.done) this.hum.set(s.trust);
-      // The keeper stands as far off as it trusts you.
-      const nx = gap > 1 ? dx / gap : 1;
-      const ny = gap > 1 ? dy / gap : 0;
-      const k = 1 - Math.exp(-step * (s.mood === 'startled' ? 14 : 5));
-      this.kx += (this.tx + nx * (s.distance + BODY_GAP) - this.kx) * k;
-      this.ky += (this.ty + ny * (s.distance + BODY_GAP) - this.ky) * k;
     }
+    if (!s.done) {
+      if (!this.hum && this.near) this.hum = ctx.sound?.trustHum() ?? null;
+      if (this.hum && s.mood !== 'startled') this.hum.set(s.trust);
+    }
+    this.near = inReach(s, this.gap);
+    this.place(step);
     this.sync();
   }
 
-  /** A steady hand: let go a beat after the startle, offer again once it has settled. */
-  private botHolds(): boolean {
+  /** Where the creature stands: its spot, drawn toward a still lantern, back from a startle. */
+  private place(step: number): void {
     const s = this.s;
-    if (!this.near) return false;
-    if (s.mood === 'startled') {
-      this.botSince += 1;
-      return this.botSince < 12;
+    const gap = Math.max(1, this.gap);
+    // Unit toward the traveller, in the flattened space the rules measure in.
+    const ux = (this.tx - HOME_X) / gap;
+    const uy = (this.ty - HOME_Y) / SQ / gap;
+    const away = this.ctx.art?.stage.reducedMotion ? 0 : bell(this.back * 0.5) * 70;
+    let x = HOME_X + ux * (s.come - away);
+    let y = HOME_Y + uy * (s.come - away) * SQ;
+    if (this.lunge > 0) {
+      const k = bell(this.lunge) * 0.6;
+      x += (this.lx - x) * k;
+      y += (this.ly - y) * k;
     }
-    this.botSince = 0;
+    const k = 1 - Math.exp(-step * 12);
+    this.kx += (x - this.kx) * k;
+    this.ky += (y - this.ky) * k;
+  }
+
+  private finish(): void {
+    const ctx = this.ctx;
+    const s = this.s;
+    ctx.sfx('befriended');
+    this.hum?.stop(0.6);
+    this.hum = null;
+    this.doneT = 0;
+    this.squash = 1;
+    const startles =
+      s.startles === 0
+        ? line('befriend.tally.clean')
+        : s.startles === 1
+          ? line('befriend.tally.startle')
+          : line('befriend.tally.startles', { n: s.startles });
+    const berries =
+      s.berriesSpent === 0
+        ? line('befriend.tally.none')
+        : s.berriesSpent === 1
+          ? line('befriend.tally.berry')
+          : line('befriend.tally.berries', { n: s.berriesSpent });
+    this.bannerEl.replaceChildren(
+      h('h2', null, line('befriend.done')),
+      h('p', null, `${startles} ${berries}`),
+    );
+    setAttr(this.bannerEl, 'data-hide', false);
+    this.caption(line(keeperName(s.keeper)), line(`befriend.plate.${s.keeper}`));
+    this.whyT = 0;
+  }
+
+  // ---- the dev bot: an attentive traveller ----
+
+  private botWalks(step: number): number {
+    const s = this.s;
+    if (s.mood !== this.botMood) {
+      this.botMood = s.mood;
+      this.botSince = 0;
+    } else this.botSince += step;
+    this.botPress += step;
+    const t = this.t;
+    const eff = this.gap - s.come;
+    if (s.laid) return eff <= t.reach + BEFRIEND_RULES.stepOut + 14 ? -1 : 0;
+    const stand = Math.max(BEFRIEND_RULES.minGap + 10, t.reach - 50);
+    if (s.mood !== 'curious' || s.turning) return 0;
+    if (t.come > 0 && this.near) return 0;
+    return eff > stand ? 1 : 0;
+  }
+
+  private botOffers(): boolean {
+    const s = this.s;
+    if (s.mood !== 'curious' || s.laid || !this.near || this.moving) return false;
+    if (this.botSince < 0.4 || this.botPress < 0.5) return false;
+    this.botPress = 0;
     return true;
   }
 
@@ -356,25 +523,88 @@ class BefriendScene implements GameScene {
     if (this.walk) this.walk.disabled = true;
   }
 
-  private note(id: string): void {
-    this.noteId = id;
-    this.noteT = NOTE_SECONDS;
+  // ---- the page ----
+
+  /** Why trust just moved (or did not), beside the bar. */
+  private say(id: string, tone: 'up' | 'down' | 'flat', n: number, streak = 0): void {
+    // A loss too small to count is not printed as "−0".
+    if (tone === 'down' && n === 0) id = 'befriend.why.noLoss';
+    this.whyT = WHY_SECONDS;
+    this.whyShown = id;
+    this.why.textContent = line(id, { n, streak });
+    this.why.dataset.tone = tone;
+    this.root.dataset.why = id;
   }
 
-  private caption(name: string, text: string, seconds: number): void {
+  /** The bar jumps (up) or shakes (down). */
+  private beat(kind: 'up' | 'down'): void {
+    const row = this.trustRow;
+    delete row.dataset.beat;
+    // Reading a layout value restarts the animation.
+    void row.offsetWidth;
+    row.dataset.beat = kind;
+  }
+
+  private caption(name: string, text: string): void {
     this.captionEl.replaceChildren(h('b', null, name), text);
     setAttr(this.captionEl, 'data-hide', false);
-    this.captionT = seconds;
+  }
+
+  /** The chip for a prompt id; a `{key}` in the line becomes the button's glyph. */
+  private promptFor(id: string): HTMLElement {
+    let el = this.prompts.get(id);
+    if (el) return el;
+    const text = line(id);
+    const at = text.indexOf('{key}');
+    if (at < 0) el = chip(text);
+    else {
+      el = chip(
+        h(
+          'span',
+          { class: 'hwx-row' },
+          h('span', null, text.slice(0, at).trim()),
+          keyGlyph(this.ctx, 'interact'),
+          h('span', null, text.slice(at + 5).trim()),
+        ),
+        'lantern',
+      );
+    }
+    el.setAttribute('role', 'status');
+    this.prompts.set(id, el);
+    return el;
+  }
+
+  private promptId(): string {
+    const s = this.s;
+    const t = this.t;
+    if (s.done) return '';
+    if (s.mood === 'startled') return 'befriend.prompt.startled';
+    if (s.mood === 'glad') return 'befriend.prompt.glad';
+    if (s.laid) return 'befriend.prompt.stepBack';
+    if (!this.near) {
+      if (t.come > 0) return 'befriend.prompt.drawn';
+      if (s.mood === 'wary') return 'befriend.prompt.wait';
+      return t.quirk === 'close' ? 'befriend.prompt.walkClose' : 'befriend.prompt.walk';
+    }
+    if (s.mood === 'curious') {
+      if (t.quirk === 'setDown') {
+        return s.berries > 0 ? 'befriend.prompt.setDown' : 'befriend.prompt.setDownHand';
+      }
+      return s.berries > 0 ? 'befriend.prompt.offer' : 'befriend.prompt.offerHand';
+    }
+    return s.turning ? 'befriend.prompt.turning' : 'befriend.prompt.wary';
   }
 
   /** One prompt, and the facts on the root. */
   private sync(): void {
     const s = this.s;
     const root = this.root;
-    const pct = Math.round(s.trust * 100);
+    const pct = trustPercent(s);
     if (pct !== this.trustShown) {
       this.trustShown = pct;
-      this.meter.set(s.trust);
+      this.fill.style.setProperty('--v', String(pct / 100));
+      this.bar.setAttribute('aria-valuenow', String(pct));
+      this.pct.textContent = `${pct}%`;
       root.dataset.trust = String(pct);
     }
     const mood = s.done ? 'friends' : s.mood;
@@ -382,33 +612,45 @@ class BefriendScene implements GameScene {
       this.moodShown = mood;
       root.dataset.mood = mood;
       this.mood.dataset.mood = mood;
-      this.mood.textContent = line(
-        s.mood === 'startled' ? 'ui.befriend.startled' : 'ui.befriend.calm',
-      );
+      this.mood.textContent = line(`befriend.mood.${mood}`);
     }
-    if (this.charges && this.berries !== this.berriesShown) {
-      this.berriesShown = this.berries;
-      this.berriesN.textContent = String(this.berries);
-      root.dataset.berries = String(this.berries);
-      this.promptShown = '';
+    if (s.streak !== this.streakShown) {
+      this.streakShown = s.streak;
+      root.dataset.streak = String(s.streak);
+      for (let i = 0; i < this.pips.length; i++) setAttr(this.pips[i]!, 'data-on', i < s.streak);
     }
-    setAttr(root, 'data-near', this.near);
-    setAttr(root, 'data-holding', s.holding && !s.done);
+    if (s.startles !== this.startlesShown) {
+      this.startlesShown = s.startles;
+      root.dataset.startles = String(s.startles);
+    }
+    if (s.berries !== this.berriesShown) {
+      this.berriesShown = s.berries;
+      this.berriesN.textContent = String(s.berries);
+      root.dataset.berries = String(s.berries);
+      root.dataset.spent = String(s.berriesSpent);
+    }
+    setAttr(root, 'data-near', this.near && !s.done);
+    setAttr(root, 'data-turning', s.turning);
+    setAttr(root, 'data-laid', s.laid);
 
-    const device = this.ctx.input.lastDevice;
-    if (device !== this.device) {
-      this.device = device;
-      this.pOffer = line('befriend.objective', { key: keyText(this.ctx, 'interact') });
-      this.pOpenHand = line('meadow.offer.none', { key: keyText(this.ctx, 'interact') });
-      this.promptShown = '';
+    // With nothing just said, the bar's reason is what standing here is doing.
+    if (this.whyT <= 0) {
+      let id = '';
+      if (!s.done && s.mood === 'wary') {
+        id = this.moving ? 'befriend.why.steps' : 'befriend.why.patience';
+      } else if (!s.done && s.elapsed > BEFRIEND_RULES.usedFrom && s.trust <= usedTo(s.elapsed)) {
+        id = 'befriend.why.usedTo';
+      }
+      if (id !== this.whyShown) {
+        this.whyShown = id;
+        this.why.textContent = id ? line(id) : '';
+        this.why.dataset.tone = id === 'befriend.why.steps' ? 'flat' : 'up';
+        if (id) root.dataset.why = id;
+        else delete root.dataset.why;
+      }
     }
-    let id = 'befriend.objective';
-    if (s.done) id = '';
-    else if (s.mood === 'startled')
-      id = this.noteT > 0 && this.noteId === 'befriend.sprung' ? this.noteId : 'befriend.startled';
-    else if (s.holding) id = 'befriend.holding';
-    else if (this.noteT > 0) id = this.noteId;
-    else if (!this.near) id = 'meadow.walk';
+
+    const id = this.promptId();
     if (id === this.promptShown) return;
     this.promptShown = id;
     if (id === '') {
@@ -416,15 +658,7 @@ class BefriendScene implements GameScene {
       delete root.dataset.prompt;
       return;
     }
-    // The offer names what is in the hand: a berry, or nothing once the pack is empty (a
-    // berry already on offer stays on offer).
-    let text = !this.charges || this.berries > 0 || s.offering ? this.pOffer : this.pOpenHand;
-    if (id === 'meadow.walk') text = line(id, { keeper: line(keeperName(s.keeper)) });
-    else if (id === 'befriend.holding') text = this.pHolding;
-    else if (id !== 'befriend.objective') text = line(id);
-    const el = chip(text, id === 'befriend.objective' ? 'lantern' : 'parchment');
-    el.setAttribute('role', 'status');
-    this.promptBox.replaceChildren(el);
+    this.promptBox.replaceChildren(this.promptFor(id));
     root.dataset.prompt = id;
   }
 
@@ -441,6 +675,7 @@ class BefriendScene implements GameScene {
       return;
     }
     const s = this.s;
+    const t = this.t;
     const time = stage.time;
     const calm = stage.reducedMotion;
     const tx = this.tpx + (this.tx - this.tpx) * alpha;
@@ -451,65 +686,137 @@ class BefriendScene implements GameScene {
     camera.y = 0;
     camera.zoom = 1;
     stage.begin(camera, AMBIENT.gold, AMBIENT.gold, 0);
-    const palette = `${this.params.region}:gold`;
-    stage.field(palette, HORIZON);
+    stage.field(`${this.params.region}:gold`, HORIZON);
     effects.pollen(stage, time, 22, 0, 0, VIEW_W, 1080);
 
-    // The ring of trust, at the keeper's feet: gold closes as it trusts you; it pales and
-    // jumps wide when the keeper startles, and a cream arc shows it settling.
-    if (this.near && !s.done) {
-      const wide = this.startleT > 0 && !calm ? 1 + this.startleT * 0.5 : 1;
-      stage.ground.trustRing(kx, ky, s.mood === 'startled' ? 0 : s.trust, 120 * wide);
-      if (s.mood === 'startled') {
-        const r = 120 * wide;
+    const curious = s.mood === 'curious' && !s.done;
+    const left = s.moodLen > 0 ? Math.max(0, Math.min(1, s.moodFor / s.moodLen)) : 0;
+    // How far through the tell, 0..1 (0 while there is none).
+    const tell = s.turning ? Math.max(0.01, Math.min(1, 1 - s.moodFor / t.tell)) : 0;
+
+    if (!s.done) {
+      // How close is close enough. Gold and turning while it would take a berry; paper while
+      // it would not.
+      if (curious) {
         stage.ground.ring(
           kx,
-          ky + 3,
-          r,
-          r * 0.35,
-          PALETTE.page,
-          7,
-          0,
-          0,
-          0,
-          0.9,
-          Math.max(0.02, s.settle),
+          ky,
+          t.reach,
+          t.reach * SQ,
+          PALETTE.glow,
+          this.near ? 7 : 5,
+          18,
+          14,
+          calm ? 0 : time * 14,
+          this.near ? 0.9 : 0.6,
         );
+      } else {
+        stage.ground.ring(kx, ky, t.reach, t.reach * SQ, PALETTE.cream, 4, 10, 22, 0, 0.3);
       }
-    } else if (!s.done) {
-      // Too far to offer: show how close is close enough.
-      stage.ground.ring(
-        HOME_X,
-        HOME_Y,
-        BEFRIEND_RULES.offerRange,
-        BEFRIEND_RULES.offerRange * 0.35,
-        PALETTE.glow,
-        5,
-        18,
-        16,
-        calm ? 0 : time * 12,
-        0.5,
-      );
+      // The look running out, at its feet.
+      if (curious) {
+        stage.ground.ring(kx, ky + 3, ARC_R, ARC_R * SQ, PALETTE.lantern, 11, 0, 0, 0, 0.95, left);
+      } else if (s.mood === 'wary') {
+        stage.ground.ring(kx, ky + 3, ARC_R, ARC_R * SQ, PALETTE.cream, 7, 0, 0, 0, 0.7, left);
+      } else if (s.mood === 'startled') {
+        stage.ground.ring(kx, ky + 3, ARC_R, ARC_R * SQ, PALETTE.ink, 7, 0, 0, 0, 0.55, left);
+      }
+    }
+    if (s.laid) {
+      stage.ground.dab(this.lx, this.ly + 4, 16, 6, PALETTE.ink, 0.3, 0.5);
     }
 
+    // The creature: toward you when curious, startled or glad; away when wary; a glance the
+    // other way and back is the tell.
+    const toward = kx > tx;
+    const glance = tell > 0 && ((tell > 0.2 && tell < 0.45) || tell > 0.7);
+    const faces = s.done || s.mood !== 'wary' ? !glance : glance;
     const ko = this.keeperOpts;
-    ko.flip = kx > tx;
-    ko.hop = calm ? 0 : Math.sin(Math.min(1, this.hop) * Math.PI) * 34;
+    // Which way its nose points: left when it faces a traveller on its left.
+    const noseLeft = faces ? toward : !toward;
+    ko.flip = DRAWN_LEFT[s.keeper] ? !noseLeft : noseLeft;
+    let lift = calm ? 0 : Math.sin(Math.min(1, this.hop) * Math.PI) * 34;
+    if (curious && !calm && tell === 0) lift += Math.abs(Math.sin(time * 5)) * 7;
+    ko.hop = lift;
+    ko.scale = calm ? 1 : 1 + bell(this.squash) * 0.12;
     if (s.done) ko.pose = 'happy';
     else if (s.mood === 'startled') ko.pose = 'startled';
-    else if (s.holding && Math.abs(this.kx - this.kpx) + Math.abs(this.ky - this.kpy) > 0.15)
-      ko.pose = 'walk';
-    else ko.pose = 'idle';
+    else if (s.mood === 'glad') ko.pose = 'eat';
+    else if (Math.abs(this.kx - this.kpx) + Math.abs(this.ky - this.kpy) > 0.4) ko.pose = 'walk';
+    else ko.pose = glance ? 'blink' : 'idle';
     stage.sprite(s.keeper, kx, ky, ko);
 
     const ho = this.heroOpts;
     ho.flip = this.faceLeft;
-    ho.pose = this.moving ? 'walk' : s.done ? 'idle' : s.holding || this.engaged ? 'offer' : 'idle';
+    ho.pose = this.moving ? 'walk' : this.offerT > 0 && !s.done ? 'offer' : 'idle';
     stage.sprite('hero', tx, ty, ho);
     stage.light(tx + (this.faceLeft ? -18 : 18), ty - 58, 420, 'warm', 0.8);
+    if (s.done) stage.light(kx, ky - 50, 300, 'warm', 0.7);
+    else if (curious) stage.light(kx, ky - 60, 260, 'warm', 0.45);
+    else if (s.mood === 'glad') stage.light(kx, ky - 60, 300, 'warm', 0.7);
+
+    // Marks over the picture.
+    const fx = stage.fx;
+    const mo = this.markOpts;
+    mo.alpha = 1;
+    if (s.laid) {
+      mo.scale = 2;
+      fx.sprite('fx.berry', this.lx, this.ly, mo);
+    }
+    if (this.flyT > 0) {
+      const u = 1 - this.flyT / FLY_SECONDS;
+      const hx = tx + (this.faceLeft ? -34 : 34);
+      const hy = ty - 50;
+      mo.scale = 2;
+      fx.sprite('fx.berry', hx + (kx - hx) * u, hy + (ky - 60 - hy) * u - bell(u) * 40, mo);
+    }
+
     if (s.done) {
-      stage.light(kx, ky - 50, 300, 'warm', 0.7);
-      effects.hearts(stage, kx, ky - 130, time, 4);
+      effects.hearts(stage, kx, ky - 130, time, s.startles === 0 ? 6 : 4);
+    } else {
+      // The thought over its head.
+      const side = noseLeft ? -1 : 1;
+      const bx = kx + side * 78;
+      const by = ky - THOUGHT_Y[s.keeper] - lift + (calm ? 0 : Math.sin(time * 2.2) * 4);
+      const warm = curious || s.mood === 'glad';
+      const size = curious && tell > 0 ? 1 - tell * 0.3 : 1;
+      const rx = 50 * size;
+      const ry = 42 * size;
+      const edge = warm ? PALETTE.lantern : PALETTE.ink;
+      const paper = warm ? PALETTE.cream : PALETTE.parchment;
+      fx.dab(bx, by, rx + 5, ry + 5, edge, 1);
+      fx.dab(bx - side * 22, by + ry + 14, 10, 9, edge, 1);
+      fx.dab(bx, by, rx, ry, paper, 1);
+      fx.dab(bx - side * 22, by + ry + 14, 6.5, 5.5, paper, 1);
+      if (curious) {
+        // A berry: it would like one now. Blinking as the look runs out.
+        mo.scale = (calm ? 3.2 : 3.2 + Math.sin(time * 6) * 0.25) * size;
+        mo.alpha = glance ? 0.35 : 1;
+        fx.sprite('fx.berry', bx, by + 9 * mo.scale, mo);
+      } else if (s.mood === 'glad') {
+        mo.scale = 2.4;
+        fx.sprite('fx.heart', bx, by + 28, mo);
+        effects.hearts(stage, kx, ky - 150, time, Math.min(4, Math.max(1, s.streak)));
+      } else if (s.mood === 'startled') {
+        fx.streak(bx, by - 22, bx, by + 4, 10, PALETTE.ink, 1);
+        fx.dab(bx, by + 22, 6, 6, PALETTE.ink, 1);
+      } else {
+        // Wary: dots that count down. Footsteps put an ink "!" in their place.
+        const nerve = Math.min(1, s.walked / Math.max(0.01, t.nerve));
+        if (nerve > 0.05) {
+          fx.streak(bx, by - 22, bx, by + 4, 10, PALETTE.ink, 0.25 + nerve * 0.75);
+          fx.dab(bx, by + 22, 6, 6, PALETTE.ink, 0.25 + nerve * 0.75);
+        } else if (glance) {
+          mo.scale = 2.2;
+          mo.alpha = 0.6;
+          fx.sprite('fx.berry', bx, by + 20, mo);
+        } else {
+          const dots = Math.max(1, Math.ceil(left * 3));
+          for (let i = 0; i < 3; i++) {
+            fx.dab(bx - 22 + i * 22, by, 7, 7, PALETTE.ink, i < dots ? 1 : 0.18);
+          }
+        }
+      }
     }
     stage.end(frame);
   }

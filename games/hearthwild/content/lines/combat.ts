@@ -1,5 +1,5 @@
 /**
- * Player-facing copy for the blight and for making a friend (rules-combat).
+ * Player-facing copy for the blight (rules-combat). Making a friend is in `befriend.ts`.
  * Plain typed maps; `{name}` marks a parameter. The shell's `line(id, params)` registry
  * (content/lines/index.ts) can take `COMBAT_LINES` as it is.
  */
@@ -122,28 +122,6 @@ export const COMBAT_LINES = {
   'blessing.kilnBreath.about': 'A sweep of flame that leaves Hollows burning.',
   'blessing.chainSpark.name': 'Chain Spark',
   'blessing.chainSpark.about': 'A bolt that jumps between Hollows. Twice as strong on soaked ones.',
-
-  // ---- making a friend ----
-  'befriend.objective': 'Hold {key} to offer a berry',
-  'befriend.tooFar': 'Step a little closer',
-  'befriend.holding': 'Keep still…',
-  'befriend.startled': 'It startled. Let go and give it a breath.',
-  'befriend.settled': 'It has settled. Offer again.',
-  'befriend.sprung': 'Too eager. The ring sprang open.',
-  'befriend.restart': 'It backed right off. Offer another berry.',
-  'befriend.done': 'It trusts you.',
-  'befriend.rhythm.twigjack': 'Twigjack comes close, backs off, and comes close again.',
-  'befriend.rhythm.tumblemoss': 'Tumblemoss is half asleep. Give it time to settle.',
-  'befriend.rhythm.pailican': 'Pailican tilts its head on the same beat, every time.',
-  'befriend.rhythm.grubble': 'Grubble checks its pebbles. Then checks them again.',
-  'befriend.rhythm.kilnback': 'Kilnback is in no hurry at all.',
-  'befriend.rhythm.glimmoth': 'Glimmoth drifts toward the lantern while you keep it still.',
-  'befriend.plate.twigjack': 'Twigjack — will haul for the hearth. Lends Gale Step.',
-  'befriend.plate.tumblemoss': 'Tumblemoss — will plant for the hearth. Lends Root Snare.',
-  'befriend.plate.pailican': 'Pailican — will water for the hearth. Lends Tide Wall.',
-  'befriend.plate.grubble': 'Grubble — will quarry for the hearth. Lends Stone Skin.',
-  'befriend.plate.kilnback': 'Kilnback — will smelt for the hearth. Lends Kiln Breath.',
-  'befriend.plate.glimmoth': 'Glimmoth — will light the hearth. Lends Chain Spark.',
 } as const;
 
 export type CombatLineId = keyof typeof COMBAT_LINES;
