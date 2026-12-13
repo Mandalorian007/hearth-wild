@@ -160,8 +160,9 @@ export function helpBuild(
 }
 
 /**
- * Pick from a wild node by hand. One rule for food: berries go into the pack while it has
- * room, and whatever does not fit goes to the store. Everything else goes to the store.
+ * Pick from a wild node by hand. One rule for food: berries go to the store until it holds the
+ * keepers' supper (`supperNeed`), then into the pack while it has room, and the rest to the
+ * store. Everything else goes to the store.
  */
 export function gatherByHand(
   state: HearthState,
@@ -172,10 +173,10 @@ export function gatherByHand(
   if (node.amount < 1) return no('no.nothingToGather');
   const n = Math.min(HEARTH.handGather, node.amount);
   node.amount -= n;
-  // Supper comes first: berries go to the store until it holds tonight's, then to the pack.
-  const supper =
-    node.res === 'berries' ? Math.min(n, Math.max(0, supperNeed(state) - state.stock.berries)) : 0;
-  const packed = node.res === 'berries' ? Math.min(n - supper, packRoom(state)) : 0;
+  // Berries go to the pack, as the chip says ("pick berries for your pack"); the rest to the
+  // store. Supper is kept by the store's reserve (fillPack, topUpRoom) and by feeding a hungry
+  // keeper from the pack (packToSupper), never by taking a pick the traveller was told was theirs.
+  const packed = node.res === 'berries' ? Math.min(n, packRoom(state)) : 0;
   state.pack.berries += packed;
   putIn(state, node.res, n - packed);
   return { ok: true, res: node.res, n, packed, stored: n - packed };
@@ -297,6 +298,33 @@ export function supperNeed(state: HearthState): number {
 /** Berries in the store beyond one supper: what the pack can take and no keeper goes hungry. */
 export function spareBerries(state: HearthState): number {
   return Math.max(0, state.stock.berries - supperNeed(state));
+}
+
+/** Berries the store lacks for the keepers' supper (0 when it holds it). */
+export function supperShort(state: HearthState): number {
+  return Math.max(0, supperNeed(state) - state.stock.berries);
+}
+
+/** Berries the store lacks to feed every keeper that went hungry (0 when none did). */
+export function hungerShort(state: HearthState): number {
+  let n = 0;
+  for (let i = 0; i < state.keepers.length; i++) {
+    const k = state.keepers[i]!;
+    if (!k.fed) n += KEEPER_DEFS[k.id].appetite;
+  }
+  return n > 0 ? Math.max(0, n - state.stock.berries) : 0;
+}
+
+/**
+ * Put berries from the pack in the store for the keepers that went hungry, as many as they
+ * lack (they eat them on the next tick). Answers how many moved.
+ */
+export function packToSupper(state: HearthState): Result<{ berries: number }> {
+  const berries = Math.min(state.pack.berries, hungerShort(state));
+  if (berries < 1) return no(hungerShort(state) < 1 ? 'no.supperStocked' : 'no.packNoBerries');
+  state.pack.berries -= berries;
+  putIn(state, 'berries', berries);
+  return { ok: true, berries };
 }
 
 /** Put whatever is in the pack back in the store. */

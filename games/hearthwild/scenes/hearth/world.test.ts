@@ -1,23 +1,33 @@
 import { describe, expect, it } from 'vitest';
 import { HEARTH } from '../../content/hearth';
-import { addKeeper, canPlace, createHearth, placePlan } from '../../rules/hearth';
+import { addKeeper, canPlace, createHearth, placePlan, queueUpgrade } from '../../rules/hearth';
+import { build, home, nestAll, run } from '../../rules/hearth/testkit';
 import {
   boxDistance,
   CELL,
   clockPhase,
   collectSpots,
+  FOE_BODY,
+  FOE_REACH,
   ghostCell,
   HERO_RADIUS,
   isHearthState,
+  keeperPose,
   MEADOW,
   nearestNode,
   nearestSpot,
+  REACH,
   resolveWalk,
   SIGN,
+  SIGN_LEAN,
   type Sky,
   type Spot,
+  signLean,
   skyAt,
+  stepInToward,
+  swingLands,
   WALK,
+  warmthFill,
 } from './world';
 
 describe('walking', () => {
@@ -161,6 +171,32 @@ describe('spots', () => {
   });
 });
 
+describe("striking the hearth's Hollow", () => {
+  it('lands on a Hollow standing against the traveller, whichever way the swing faces', () => {
+    // As close as walking allows, the Hollow behind: still a hit.
+    expect(swingLands(FOE_BODY, 0, -1, 0)).toBe(true);
+    expect(swingLands(0, FOE_BODY + 10, 0, -1)).toBe(true);
+  });
+
+  it('lands in reach and in the arc, and not past the staff', () => {
+    expect(swingLands(FOE_REACH - 1, 0, 1, 0)).toBe(true);
+    expect(swingLands(FOE_REACH + 1, 0, 1, 0)).toBe(false);
+    // In reach but well behind the swing: a miss.
+    expect(swingLands(-(FOE_REACH - 5), 0, 1, 0)).toBe(false);
+  });
+
+  it('steps in toward a Hollow a little out of reach, never into its body', () => {
+    expect(stepInToward(FOE_BODY)).toBe(0);
+    expect(stepInToward(FOE_REACH)).toBeGreaterThan(0);
+    const far = FOE_REACH + 100;
+    const after = far - stepInToward(far);
+    expect(after).toBeLessThanOrEqual(FOE_REACH);
+    expect(after).toBeGreaterThanOrEqual(FOE_BODY);
+    // Far off, a swing turns but does not leap.
+    expect(stepInToward(900)).toBe(0);
+  });
+});
+
 describe('placing', () => {
   it('holds the plan a step ahead, on the grid', () => {
     const out = { x: 0, y: 0 };
@@ -191,6 +227,69 @@ describe('the sky and the clock', () => {
       expect(sky.dark).toBeGreaterThanOrEqual(0);
       expect(sky.dark).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('one job for E at a bench', () => {
+  it('keeps a bench making gear as the gear spot, though goods wait there', () => {
+    const state = home(['twigjack'], { berries: 40, wood: 80, stone: 80, fibre: 80 });
+    nestAll(state);
+    const mill = build(state, 'sawmill');
+    run(state, 2);
+    const spots: Spot[] = [];
+    mill.waiting.wood = 5;
+    let n = collectSpots(state, [], spots);
+    expect(
+      spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
+        ?.kind,
+    ).toBe('haul');
+    expect(queueUpgrade(state, 'staff').ok).toBe(true);
+    mill.waiting.wood = 5;
+    n = collectSpots(state, [], spots);
+    expect(
+      spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
+        ?.kind,
+    ).toBe('craft');
+  });
+});
+
+describe('reach', () => {
+  it('reaches a building a step short of its walls and a keeper beside its fur', () => {
+    expect(REACH.building).toBeGreaterThanOrEqual(110);
+    expect(REACH.keeper).toBeGreaterThanOrEqual(120);
+  });
+});
+
+describe('the road sign on the page', () => {
+  it('draws the camera toward the sign near it, and not from afar', () => {
+    const out = { x: 0, y: 0 };
+    signLean(SIGN.x + 500, SIGN.y - 200, out);
+    expect(out.x).toBeLessThan(SIGN.x + 500);
+    expect(out.y).toBeGreaterThan(SIGN.y - 200);
+    signLean(SIGN.x + SIGN_LEAN, SIGN.y - 400, out);
+    expect(out).toEqual({ x: SIGN.x + SIGN_LEAN, y: SIGN.y - 400 });
+  });
+});
+
+describe('the Warmth bar', () => {
+  it('is as full as its words: 60 of 150 is 40%', () => {
+    expect(warmthFill(60, 150)).toBeCloseTo(0.4);
+    expect(warmthFill(0, 60)).toBe(0);
+    expect(warmthFill(200, 150)).toBe(1);
+    expect(warmthFill(800, null)).toBe(1);
+  });
+});
+
+describe('keepers at supper', () => {
+  it('draws a keeper eating only when it was fed', () => {
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    const k = state.keepers[0]!;
+    k.activity = 'supper';
+    k.fed = true;
+    expect(keeperPose(k)).toBe('eat');
+    k.fed = false;
+    expect(keeperPose(k)).toBe('idle');
   });
 });
 

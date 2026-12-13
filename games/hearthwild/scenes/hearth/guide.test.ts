@@ -9,6 +9,7 @@ import {
   phaseOf,
   placePlan,
   queueUpgrade,
+  setPin,
 } from '../../rules/hearth';
 import { build, clear, home, nestAll, run } from '../../rules/hearth/testkit';
 import { RESOURCES } from '../../rules/types';
@@ -152,6 +153,19 @@ describe('never at a loose end (hearth-truth)', () => {
       level: 1,
       uid: mill.uid,
     });
+  });
+
+  it('asks for hands on a plan only when no keeper will raise it', () => {
+    const state = settled({ berries: 40, wood: 60, stone: 60, fibre: 60 });
+    const r = placePlan(state, 'sawmill', 4, -4);
+    if (!r.ok) throw new Error('setup');
+    // Twigjack raises it by day: hands are only offered ("lend a hand"), after any errand.
+    expect(nextGoal(state, view()).step).toBe('helpRaise');
+    state.pack.berries = 0;
+    expect(nextGoal(state, view()).step).toBe('fillPack');
+    // Pinned to its job, nobody will: then the hands are wanted.
+    setPin(state, 'twigjack', 'lumber');
+    expect(nextGoal(state, view())).toEqual({ step: 'raisePlan', building: 'sawmill', uid: r.uid });
   });
 
   it('says what to gather for gear the store cannot pay for yet', () => {

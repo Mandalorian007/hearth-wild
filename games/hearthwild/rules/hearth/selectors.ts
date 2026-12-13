@@ -20,15 +20,18 @@ import {
   buildingOf,
   canPay,
   canPlace,
+  effortOf,
+  firstBuilt,
   haveFor,
   inHearthLight,
   keeperOf,
   nestOf,
   storeCapacity,
   tierOfSkill,
+  underWork,
   warmth,
 } from './core';
-import { fetchingLoose } from './keepers';
+import { fetchingLoose, gearJobFor, paceOf } from './keepers';
 import type {
   BlessingStatus,
   BuildingState,
@@ -307,4 +310,57 @@ export function suggestSpot(state: HearthState, kind: BuildingId): { x: number; 
     }
   }
   return best;
+}
+
+// ── How long the work at a site or bench has left ─────────────────────────────────────────────
+
+/** Effort per second the keepers put into a building site right now. */
+export function siteHelpers(state: HearthState, uid: number): number {
+  let rate = 0;
+  for (const k of state.keepers) {
+    if (k.site !== uid) continue;
+    if (k.activity === 'raise') rate += paceOf(k);
+    else if (k.activity === 'work' && k.job === 'building') rate += paceOf(k) * HEARTH.builderMult;
+  }
+  return rate;
+}
+
+/** Effort per second the keepers put into the gear being made at a bench right now. */
+export function craftHelpers(state: HearthState, uid: number): number {
+  let rate = 0;
+  for (const k of state.keepers) {
+    if (k.activity !== 'craft') continue;
+    const gear = gearJobFor(state, k);
+    if (gear && gear.site.uid === uid) rate += paceOf(k);
+  }
+  return rate;
+}
+
+/**
+ * Whole seconds of work left at a site, at today's pace: the keepers on it, and the traveller's
+ * hands if `helping`. -1 when nobody is at it, so it would never finish.
+ */
+export function siteSecondsLeft(state: HearthState, uid: number, helping: boolean): number {
+  const b = buildingOf(state, uid);
+  if (!b || !underWork(b)) return 0;
+  const rate = siteHelpers(state, uid) + (helping ? HEARTH.travellerBuildRate : 0);
+  return secondsAt(effortOf(b) - b.progress, rate);
+}
+
+/** Whole seconds left on the gear at a bench, as `siteSecondsLeft`. 0 when none is being made. */
+export function craftSecondsLeft(state: HearthState, uid: number, helping: boolean): number {
+  for (const job of state.gearQueue) {
+    const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
+    const site = firstBuilt(state, def.at);
+    if (!site || site.uid !== uid || !keeperOf(state, def.maker)) continue;
+    const rate = craftHelpers(state, uid) + (helping ? HEARTH.travellerCraftRate : 0);
+    return secondsAt(def.effort - job.progress, rate);
+  }
+  return 0;
+}
+
+function secondsAt(left: number, rate: number): number {
+  if (left <= 0) return 0;
+  if (rate <= 0) return -1;
+  return Math.max(1, Math.ceil(left / rate));
 }

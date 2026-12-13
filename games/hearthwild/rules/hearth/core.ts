@@ -6,6 +6,7 @@ import {
   HEARTH,
   HEARTHSTONE_CLEARING,
   RANK_AT,
+  ROAD_CELLS,
   SLOT_RANKS,
   STORE_SPOT,
   WARMTH,
@@ -314,6 +315,8 @@ export function canPlace(
   }
   const c = HEARTHSTONE_CLEARING;
   if (overlaps(x, y, w, h, c.x, c.y, c.w, c.h)) return no('no.hearthstone');
+  const road = ROAD_CELLS;
+  if (x <= road.x1 && x + w - 1 >= road.x0 && y + h - 1 >= road.y0) return no('no.road');
   for (const b of state.buildings) {
     const d = BUILDING_DEFS[b.kind];
     if (overlaps(x, y, w, h, b.x, b.y, d.w, d.h)) return no('no.blocked');

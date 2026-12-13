@@ -12,13 +12,16 @@ import {
   gatherByHand,
   helpBuild,
   helpCraft,
+  hungerShort,
   packCapacity,
+  packToSupper,
   queueUpgrade,
   setLoadout,
   setPack,
   setPin,
   spareBerries,
   supperNeed,
+  supperShort,
   topUpPack,
   topUpRoom,
   unpack,
@@ -27,12 +30,15 @@ import {
 import { keeperOf, rankForWarmth, slotsFor, warmth } from './core';
 import {
   blessingStatus,
+  craftHelpers,
+  craftSecondsLeft,
   expeditionKit,
   gearRows,
   hearthRank,
   openSlots,
   warmthProgress,
 } from './selectors';
+import { stepHearth } from './sim';
 import { auditBooks, build, days, home, nestAll, run, runTo } from './testkit';
 
 describe('warmth and rank', () => {
@@ -253,6 +259,27 @@ describe('gear', () => {
     expect(state.events.some((e) => e.type === 'gearFinished')).toBe(true);
   });
 
+  it('says how long the gear has left, and that its maker finishes it alone', () => {
+    const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
+    build(state, 'sawmill');
+    const mill = state.buildings.find((b) => b.kind === 'sawmill')!;
+    expect(craftSecondsLeft(state, mill.uid, true)).toBe(0);
+    queueUpgrade(state, 'staff');
+    const effort = GEAR_DEFS.staff[0]!.effort;
+    const k = state.keepers[0]!;
+    k.fed = true;
+    k.rested = true;
+    k.activity = 'idle';
+    expect(craftSecondsLeft(state, mill.uid, false)).toBe(-1);
+    expect(craftSecondsLeft(state, mill.uid, true)).toBe(effort / HEARTH.travellerCraftRate);
+    k.activity = 'craft';
+    expect(craftHelpers(state, mill.uid)).toBe(1);
+    expect(craftSecondsLeft(state, mill.uid, false)).toBe(effort);
+    expect(craftSecondsLeft(state, mill.uid, true)).toBe(
+      Math.ceil(effort / (1 + HEARTH.travellerCraftRate)),
+    );
+  });
+
   it('takes the cost when queued and is finished by its maker over time', () => {
     const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
     nestAll(state);
@@ -425,15 +452,39 @@ describe('the pack', () => {
     expect(auditBooks(state)).toEqual([]);
   });
 
-  it('picked berries go to the store first while it is short of supper', () => {
+  it('picked berries go to the pack, as the chip says, though the store is short of supper', () => {
     const state = home(['twigjack', 'grubble']);
     const bush = state.nodes.find((n) => n.res === 'berries')!;
     bush.amount = bush.max = 8;
-    // Supper is 3: the first pick and half the second go to the store, the rest to the pack.
-    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 0, stored: 2 });
-    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 1, stored: 1 });
+    expect(supperShort(state)).toBeGreaterThan(0);
     expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 2, stored: 0 });
-    expect(state.stock.berries).toBe(3);
+    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 2, stored: 0 });
+    // A full pack sends the rest to the store.
+    expect(gatherByHand(state, bush.id)).toMatchObject({ packed: 0, stored: 2 });
+    expect(state.stock.berries).toBe(2);
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('gives a hungry keeper its supper from the pack, no more than supper lacks', () => {
+    const state = home(['twigjack', 'grubble'], { berries: 1 });
+    runTo(state, HEARTH.duskAt);
+    // Twigjack ate the one berry; Grubble (2) went hungry.
+    expect(keeperOf(state, 'grubble')?.fed).toBe(false);
+    expect(supperShort(state)).toBe(3);
+    expect(hungerShort(state)).toBe(2);
+    state.pack.berries = 5;
+    expect(packToSupper(state)).toEqual({ ok: true, berries: 2 });
+    expect(state.pack.berries).toBe(3);
+    expect(packToSupper(state)).toMatchObject({ ok: false, reason: 'no.supperStocked' });
+    const events = stepHearth(state, 1);
+    expect(events).toContainEqual({ type: 'ate', keeper: 'grubble', berries: 2, late: true });
+    expect(state.stock.berries).toBe(0);
+    expect(hungerShort(state)).toBe(0);
+    // Hungry with an empty pack: nothing to give.
+    runTo(state, 0.3);
+    runTo(state, HEARTH.duskAt);
+    state.pack.berries = 0;
+    expect(packToSupper(state)).toMatchObject({ ok: false, reason: 'no.packNoBerries' });
     expect(auditBooks(state)).toEqual([]);
   });
 
