@@ -63,7 +63,12 @@ const CSS = `
   background: conic-gradient(rgba(42, 33, 48, 0.72) calc(360deg * var(--cd)), rgba(42, 33, 48, 0) 0);
 }
 .tc-overlay .hwx-slot[data-state="ready"] { box-shadow: 3px 4px 0 var(--hw-ink-soft), 0 0 22px rgba(255, 217, 131, 0.55); }
-.tc-overlay .hwx-slot[data-state="dimmed"] img, .tc-overlay .hwx-slot[data-state="empty"] { opacity: 0.4; filter: grayscale(1); }
+.tc-overlay .hwx-slot[data-state="dimmed"] img { opacity: 0.4; filter: grayscale(1); }
+.tc-overlay .hwx-slot[data-state="empty"] { border-style: dashed; box-shadow: none; opacity: 0.8; }
+.tc-overlay .hwx-slot[data-state="shut"] { background: var(--hw-dusk); border-style: dashed; box-shadow: none; opacity: 0.8; }
+.tc-overlay .hwx-slot[data-state="shut"] .hwx-slot-word { color: var(--hw-text); padding-bottom: 0; font-weight: 600; font-size: 18px; }
+.tc-overlay .hwx-blessings { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-left: 10px; }
+.tc-overlay .hwx-blessings-label { font-size: 19px; font-weight: 700; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.6), 0 0 10px rgba(0,0,0,0.6); white-space: nowrap; }
 .tc-overlay .hwx-slot[data-state="active"] { border-color: #6b5a3a; box-shadow: 0 0 0 5px var(--hw-glow), 3px 4px 0 var(--hw-ink-soft); }
 .tc-overlay .hwx-slot-tag {
   position: absolute; left: 50%; top: -15px; transform: translateX(-50%); white-space: nowrap;
@@ -91,6 +96,12 @@ const CSS = `
 
 .tc-overlay .hwx-veil { position: absolute; inset: 0; background: ${PALETTE.page}; opacity: 0; }
 
+/* Low flame: the dark closes in. Dusk, not frost. */
+.tc-overlay .hwx-dim { position: absolute; inset: 0; opacity: 0; transition: opacity 400ms ease-out; box-shadow: inset 0 0 260px 60px rgba(20, 14, 28, 0.9); }
+.tc-overlay .hw-expedition[data-low] .hwx-dim { opacity: 1; animation: hwx-dim 1.8s ease-in-out infinite; }
+.tc-overlay .hw-expedition[data-low] .hwx-flame-n { color: var(--hw-glow); }
+@keyframes hwx-dim { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
+
 /* The way on, when it is off the page. */
 .tc-overlay .hwx-arrow {
   position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -22px 0 0 -20px;
@@ -99,11 +110,15 @@ const CSS = `
 }
 
 /* The meadow. */
-.tc-overlay .hwm-trust { display: flex; align-items: center; gap: 14px; }
+.tc-overlay .hwm-trust { display: flex; align-items: center; gap: 16px; padding: 8px 22px; background: rgba(31, 26, 40, 0.55); border-radius: var(--hw-wobble-soft); }
+.tc-overlay .hwm-trust .hw-meter-track { width: 460px; }
+.tc-overlay .hwm-pack { font-size: 22px; }
+.tc-overlay .hw-befriend[data-berries="0"] .hwm-pack { opacity: 0.6; }
 .tc-overlay .hwm-label { font-family: var(--tc-font-display); font-style: italic; font-size: 30px; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.55), 0 0 12px rgba(0,0,0,0.5); }
 .tc-overlay .hwm-mood[data-mood="startled"] { background: var(--hw-dusk); color: var(--hw-text); }
 
 .tc-overlay[data-reduced-motion] .hwx-banner,
+.tc-overlay[data-reduced-motion] .hw-expedition[data-low] .hwx-dim,
 .tc-overlay[data-reduced-motion] .hwx-carry[data-pulse],
 .tc-overlay[data-reduced-motion] .hwx-tl .hw-meter[data-low] .hw-flame { animation: none; }
 `;

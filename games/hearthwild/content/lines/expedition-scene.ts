@@ -13,6 +13,11 @@ export const LINES = {
   'expedition.action.strike': 'Strike',
   'expedition.action.sidestep': 'Sidestep',
   'expedition.slot.empty': 'Empty blessing slot',
+  'expedition.slot.empty.word': 'Empty',
+  'expedition.slot.shut': 'Blessing slot, not open yet. Keepers and a bigger hearth open it.',
+  'expedition.slot.shut.word': 'Not open',
+  'expedition.slots': 'Blessings',
+  'expedition.slots.none': 'Blessings · lent by keepers at your hearth',
   'expedition.slot.active': 'Shield up',
   'expedition.pack.berries': 'Berries',
   'expedition.pack.tonics': 'Tonics',
@@ -34,6 +39,12 @@ export const LINES = {
   'expedition.exit.open': 'Walk on through the gold marker',
   'expedition.exit.gather': 'The way is open. Step off the marker to stay and gather',
 
+  // The first glade, and a low flame.
+  'expedition.lesson.strike': 'Strike the Hollow',
+  'expedition.lesson.strike.mouse': 'Strike the Hollow. A click strikes too.',
+  'expedition.low.eat': 'Your flame is low. Eat ({key}).',
+  'expedition.low.home': 'Your flame is low and the pack is empty. Pause ({key}) to walk home.',
+
   // The Ringworks, once the last ring breaks.
   'expedition.choice.prompt': 'Hold {key} to take up the ember',
 
@@ -44,6 +55,10 @@ export const LINES = {
 
   // Making a friend.
   'meadow.walk': 'Walk up to {keeper}',
+  'meadow.berries': 'Berries to offer',
+  'meadow.offer.none': 'No berries left. Hold {key} to hold out an open hand',
+  'meadow.retreat.body': 'Walk home now? {keeper} will wait here in the meadow.',
+  'meadow.holding': 'Keep holding. The ring is closing.',
 } as const;
 
 export type ExpeditionSceneLineId = keyof typeof LINES;

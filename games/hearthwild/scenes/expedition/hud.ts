@@ -11,7 +11,7 @@ import { STAGES } from '../../content/regions';
 import type { Action } from '../../game/actions';
 import type { GameCtx } from '../../game/ctx';
 import type { CombatState, Hollow } from '../../rules/combat';
-import type { ResourceId } from '../../rules/types';
+import { MAX_SLOTS, type ResourceId } from '../../rules/types';
 import {
   chip,
   keyGlyph,
@@ -69,6 +69,7 @@ export class Hud {
   private readonly captionEl = h('div', { class: 'hwx-caption', 'data-hide': '' });
   private readonly bannerEl = h('div', { class: 'hwx-banner', 'data-hide': '' });
   private readonly veil = h('div', { class: 'hwx-veil' });
+  private readonly dim = h('div', { class: 'hwx-dim', 'aria-hidden': 'true' });
   private readonly arrow = h('div', { class: 'hwx-arrow', 'data-hide': '', 'aria-hidden': 'true' });
 
   // Caches of what is on screen.
@@ -163,27 +164,57 @@ export class Hud {
     bar.append(this.act('strike', line('expedition.action.strike')).root);
     this.sidestep = this.act('sidestep', line('expedition.action.sidestep'));
     bar.append(this.sidestep.root);
+    // All four blessing slots, always: carried, open and empty, or not open yet. A slot that
+    // is not open has no key (the key would do nothing).
     const slots = s.traveller.slots;
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i];
+    const row = h('div', { class: 'hwx-row' });
+    let carried = 0;
+    for (let i = 0; i < MAX_SLOTS; i++) {
+      const slot = slots[i] ?? null;
+      const open = i < slots.length;
       const tag = h('span', { class: 'hwx-slot-tag', 'data-hide': '' });
       const root = h(
         'div',
         { class: 'hwx-slot', 'data-kind': 'blessing', 'data-slot': String(i) },
-        slot ? icon(`blessing:${slot.blessing}`, 152) : h('span'),
+        slot
+          ? icon(`blessing:${slot.blessing}`, 152)
+          : h(
+              'span',
+              { class: 'hwx-slot-word' },
+              line(open ? 'expedition.slot.empty.word' : 'expedition.slot.shut.word'),
+            ),
         h('span', { class: 'hwx-sweep' }),
         tag,
-        keyGlyph(ctx, SLOT_ACTIONS[i]!),
       );
-      root.title = slot ? line(blessingName(slot.blessing)) : line('expedition.slot.empty');
+      if (open) root.append(keyGlyph(ctx, SLOT_ACTIONS[i]!));
+      else root.dataset.state = 'shut';
+      root.title = slot
+        ? line(blessingName(slot.blessing))
+        : line(open ? 'expedition.slot.empty' : 'expedition.slot.shut');
       root.setAttribute('aria-label', root.title);
-      if (slot) root.dataset.blessing = slot.blessing;
-      bar.append(root);
-      this.slots.push({ root, tag, state: '', cd: -1 });
+      if (slot) {
+        root.dataset.blessing = slot.blessing;
+        carried++;
+      }
+      row.append(root);
+      if (open) this.slots.push({ root, tag, state: '', cd: -1 });
     }
+    const blessings = h(
+      'div',
+      { class: 'hwx-blessings', role: 'group' },
+      h(
+        'span',
+        { class: 'hwx-blessings-label' },
+        line(carried > 0 ? 'expedition.slots' : 'expedition.slots.none'),
+      ),
+      row,
+    );
+    blessings.dataset.carried = String(carried);
+    blessings.dataset.open = String(slots.length);
+    bar.append(blessings);
     const bottom = h('div', { class: 'hwx-bottom' }, this.captionEl, this.promptBox, bar);
 
-    this.root.append(this.veil, this.arrow, tl, tc, tr, bottom, this.bannerEl);
+    this.root.append(this.dim, this.veil, this.arrow, tl, tc, tr, bottom, this.bannerEl);
     this.root.dataset.destination = dest;
     this.root.dataset.stage = String(s.stage.index + 1);
     this.root.dataset.of = String(total);
@@ -390,6 +421,11 @@ export class Hud {
       this.loot.textContent = text;
     }
     this.pulse();
+  }
+
+  /** The flame is low: the dark closes in round the page (never frost: nothing here harms). */
+  low(on: boolean): void {
+    setAttr(this.root, 'data-low', on);
   }
 
   pulse(): void {
