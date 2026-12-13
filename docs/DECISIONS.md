@@ -266,3 +266,10 @@ code as it is.
 - **Why:** Each came from a cold review, a failing test or a measured cost. None has been tried by a person on a phone or a pad.
 - **Source:** `docs/workstreams/{expedition-truth,shell-polish,hearth-truth,round4-polish}.md`.
 
+## D-040 Berries are worth three hands; the look is one truth
+- **Date:** 2026-12-13
+- **Status:** Stands (amends D-036)
+- **Decision:** A first well-timed berry is worth about three open hands, and only berries grow with the streak. One view of the creature's look drives pose, bubble, chip, ring and the offer window in the same step, with 150 ms of grace at each edge. A press before the first look or while it turns back is free and does not use up a first meadow's lesson. Input held into the meadow is ignored until released. No-berry play takes about 85 to 95 s and can never fail. One gold ring, with one meaning: the open look.
+- **Why:** Both cold reviews found berries barely beat an open hand (+14 against +9 to +12), the chip lagged the creature so offers at the edges lost berries, and a stick held from the Warden fight startled the creature on arrival. The player had asked for signals and timing, and berries are what the game tells them to stock.
+- **Source:** `docs/workstreams/meadow-r5.md`.
+
