@@ -40,6 +40,33 @@ const CSS = `
 .tc-overlay .hwx-pip { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--hw-ink); background: ${PALETTE.frost}; }
 .tc-overlay .hwx-pip[data-broken] { background: var(--hw-glow); }
 .tc-overlay .hwx-pip[data-now] { outline: 3px solid ${PALETTE.frost}; outline-offset: 3px; }
+.tc-overlay .hwx-phase { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.tc-overlay .hwx-round { font-size: 21px; font-weight: 700; line-height: 1; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; }
+/* A guard that cannot be hurt is barred over in ink: plainly shut, and a blow on it shudders. */
+.tc-overlay .hwx-guard[data-shut]::after {
+  content: ''; position: absolute; inset: 0;
+  background: repeating-linear-gradient(-55deg, rgba(31,26,40,0.82) 0 9px, transparent 9px 20px);
+}
+.tc-overlay .hwx-guard[data-shut] { outline: 3px solid var(--hw-text); outline-offset: 2px; }
+.tc-overlay .hwx-guard[data-block] { animation: hwx-block 0.3s linear; }
+@keyframes hwx-block { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 50% { transform: translateX(8px); } 80% { transform: translateX(-4px); } }
+.tc-overlay .hwx-guard-note {
+  font-size: 22px; font-weight: 700; line-height: 1.2; padding: 5px 18px; text-align: center; white-space: nowrap;
+  color: var(--hw-ink); background: var(--hw-paper); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  transition: transform 90ms ease-out;
+}
+.tc-overlay .hwx-guard-note[data-guard="open"] { font-size: 19px; font-weight: 500; color: var(--hw-text); background: rgba(31, 26, 40, 0.6); border-color: transparent; }
+.tc-overlay .hwx-guard-note[data-block] { transform: scale(1.12); }
+.tc-overlay .hwx-pack-note { font-size: 20px; font-weight: 700; white-space: nowrap; }
+.tc-overlay .hwx-flame-gain { font-size: 24px; font-weight: 700; color: var(--hw-glow); text-shadow: 0 2px 0 rgba(0,0,0,0.6); animation: hwx-gain 1.1s ease-out; }
+@keyframes hwx-gain { 0% { transform: translateY(8px); opacity: 0; } 20% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-6px); opacity: 0.85; } }
+/* A stilled companion: a plain grey word, no gold and no frost. It is neither goal nor harm. */
+.tc-overlay .hwx-down { position: absolute; left: 0; top: 0; width: 0; height: 0; --x: 0; --y: 0; transform: translate(calc(var(--x) * var(--tc-unit, 1px)), calc(var(--y) * var(--tc-unit, 1px))); }
+.tc-overlay .hwx-down > span {
+  position: absolute; left: 0; bottom: 6px; transform: translateX(-50%); white-space: nowrap;
+  font-size: 17px; line-height: 1; padding: 3px 9px 4px; color: #d9d2c4; background: rgba(31, 26, 40, 0.78);
+  border: 2px solid #8b8494; border-radius: var(--hw-wobble-soft);
+}
 
 .tc-overlay .hwx-where { font-size: 22px; padding: 6px 18px; }
 .tc-overlay .hwx-carry { font-size: 22px; padding: 6px 18px; }
@@ -50,7 +77,7 @@ const CSS = `
 .tc-overlay .hwx-flame-row .hw-meter { transition: filter 200ms ease-out; }
 
 /* The Warden's name over the Warden: gold, because breaking its ring is your goal. */
-.tc-overlay .hwx-goal { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.tc-overlay .hwx-goal { position: absolute; left: 0; top: 0; width: 0; height: 0; --x: 0; --y: 0; transform: translate(calc(var(--x) * var(--tc-unit, 1px)), calc(var(--y) * var(--tc-unit, 1px))); }
 .tc-overlay .hwx-goal > span {
   position: absolute; left: 0; bottom: 14px; transform: translateX(-50%); white-space: nowrap;
   font-family: var(--tc-font-display); font-style: italic; font-size: 19px; line-height: 1; padding: 3px 10px 4px;
@@ -127,7 +154,8 @@ const CSS = `
 
 /* The way on, when it is off the page. */
 .tc-overlay .hwx-arrow {
-  position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -22px 0 0 -20px;
+  position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -22px 0 0 -20px; --x: 0; --y: 0; --a: 0;
+  transform: translate(calc(var(--x) * var(--tc-unit, 1px)), calc(var(--y) * var(--tc-unit, 1px))) rotate(calc(var(--a) * 1rad));
   border-top: 22px solid transparent; border-bottom: 22px solid transparent; border-left: 40px solid var(--hw-glow);
   filter: drop-shadow(0 0 3px var(--hw-ink)) drop-shadow(0 0 10px rgba(255, 217, 131, 0.8));
 }

@@ -7,13 +7,10 @@
  * the story expects at that destination and still passes the result (an extra argument the
  * current methods ignore), so nothing here changes when journey lands.
  */
-import type { PanelHandle } from '@thunderclap-engine/engine/ui';
-import { line } from '../../content/lines';
 import type { GameCtx } from '../../game/ctx';
 import { campaignKits } from '../../rules/campaign';
 import type { CombatState } from '../../rules/combat';
 import type { DestinationId, ExpeditionKit, Stock } from '../../rules/types';
-import { confirmPanel } from '../../ui/kit';
 
 export interface StageResult {
   flame: number;
@@ -122,16 +119,6 @@ export function finishBefriend(ctx: GameCtx, berriesSpent: number): void {
 }
 
 // ---- the walk-home question ----
-//
-// The pause panel's "Walk home" calls `flow.retreat()` at once. While a stage or a meadow is on
-// the page that call must ask first, so the scene puts a question in front of it for as long as
-// it lives. One wrapper per flow, however many scenes come and go:
-//
-//   flow.retreat ─▶ wrapper ─▶ the newest scene's question   (a scene is on the page)
-//                          └▶ the flow's own retreat          (none is)
-//
-// The wrapper goes on with the first question and comes off with the last, so the flow is left
-// exactly as it was found whatever order scenes enter and exit in.
 
 export interface RetreatQuestion {
   /** The question's words. */
@@ -140,88 +127,11 @@ export interface RetreatQuestion {
   result?(): StageResult | undefined;
 }
 
-interface Asker {
-  ask(): void;
-}
-
-interface Wrapped {
-  /** Whether the flow had `retreat` as its own property (not its class's) before. */
-  own: boolean;
-  before: unknown;
-  wrapper: (result?: StageResult) => void;
-  askers: Asker[];
-}
-
-const wrapped = new WeakMap<object, Wrapped>();
-
-function wrap(flow: Record<string, unknown>): Wrapped {
-  let w = wrapped.get(flow);
-  if (w) return w;
-  const own = Object.hasOwn(flow, 'retreat');
-  const before = flow.retreat;
-  const made: Wrapped = {
-    own,
-    before,
-    askers: [],
-    wrapper: (result) => {
-      const top = made.askers[made.askers.length - 1];
-      if (top) top.ask();
-      else if (typeof before === 'function') before.call(flow, result);
-    },
-  };
-  w = made;
-  flow.retreat = w.wrapper;
-  wrapped.set(flow, w);
-  return w;
-}
-
-function unwrap(flow: Record<string, unknown>, w: Wrapped): void {
-  wrapped.delete(flow);
-  // Somebody else has replaced `retreat` since: it is theirs now, leave it be.
-  if (flow.retreat !== w.wrapper) return;
-  if (w.own) flow.retreat = w.before;
-  else delete flow.retreat;
-}
-
 /**
- * Ask before walking home, for as long as the calling scene lives. Returns `release`: call it
- * from the scene's `exit` (calling it twice is fine). Releasing closes a question still open
- * and takes the wrapper off when no other scene needs it.
+ * The pause panel owns the walk-home question now (`ctx.panels.walkHome`, D-035). This is only
+ * the old name for it, kept until the meadow calls the panel itself; the stage already does.
+ * Returns the release to call from the scene's `exit`.
  */
 export function guardRetreat(ctx: GameCtx, question: RetreatQuestion): () => void {
-  const flow = ctx.flow as unknown as Record<string, unknown>;
-  const w = wrap(flow);
-  let panel: PanelHandle | null = null;
-  let live = true;
-
-  const release = (): void => {
-    if (!live) return;
-    live = false;
-    if (panel?.open) panel.close();
-    panel = null;
-    const i = w.askers.indexOf(asker);
-    if (i >= 0) w.askers.splice(i, 1);
-    if (w.askers.length === 0) unwrap(flow, w);
-  };
-
-  const asker: Asker = {
-    ask() {
-      if (!live || panel?.open) return;
-      panel = confirmPanel(ctx, {
-        title: line('ui.pause.toHearth'),
-        body: question.body,
-        yes: line('expedition.retreat.yes'),
-        no: line('expedition.retreat.no'),
-        onYes: () => {
-          if (!live) return;
-          // Straight to the flow's own retreat: no question is asked twice. The guard stays
-          // until the scene exits, so a walk home that does not happen leaves it in place.
-          if (typeof w.before === 'function') w.before.call(flow, question.result?.());
-        },
-      });
-      panel.element.setAttribute('data-confirm', 'retreat');
-    },
-  };
-  w.askers.push(asker);
-  return release;
+  return ctx.panels.walkHome(question);
 }

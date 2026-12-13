@@ -8,8 +8,9 @@
  */
 import type { Camera } from '@thunderclap-engine/engine/render';
 import { AMBIENT, PALETTE, PICTURE_BOOK_POST } from '../../art';
-import { BLESSING_META } from '../../content/blessings';
+import { BLESSING_META, TRAVELLER } from '../../content/blessings';
 import { GATHER } from '../../content/gather';
+import { AWAY_DAYS } from '../../content/hearth';
 import { line } from '../../content/lines';
 import { RESOURCE_NAMES } from '../../content/lines/hearth';
 import { wardenLines } from '../../content/lines/story';
@@ -35,7 +36,10 @@ import type { BlessingId, ResourceId } from '../../rules/types';
 import { StageDraw, spriteOf, type View } from './draw';
 import { FX, FxPool } from './fx';
 import { Hud, keyText } from './hud';
-import { fall, guardRetreat, openRun, resultOf, stageCleared } from './run-seam';
+import { fall, openRun, resultOf, stageCleared } from './run-seam';
+
+/** The screen root, carrying the pick hook the touch layer may call. */
+type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
 
 const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 const STRIKE_SFX = ['strike1', 'strike2', 'strike3'] as const;
@@ -48,6 +52,8 @@ const FALL_SECONDS = 2.8;
 const LEAVE_SECONDS = 0.7;
 const CHOICE_HOLD = 0.9;
 const HINT_SECONDS = 8;
+/** A lesson's clock runs this slow while Hollows stand, so it can be read between blows. */
+const HINT_FIGHT_PACE = 0.5;
 /** Wardens whose glade has no hint of its own: what to watch for, in the scene's words. */
 const WARDEN_LESSON: Partial<Record<keyof typeof WARDEN_DEFS, string>> = {
   briar: 'expedition.lesson.briar',
@@ -58,7 +64,6 @@ const WARDEN_LESSON: Partial<Record<keyof typeof WARDEN_DEFS, string>> = {
 /** The flame is low at or under this share of the lantern. */
 const LOW_FLAME = 0.25;
 const LOW_SECONDS = 8;
-const LOW_BEAT = 1.8;
 /** A tap of strike is kept this long, so mashing swings as well as holding does. */
 const STRIKE_KEEP = 0.32;
 /**
@@ -111,6 +116,7 @@ class ExpeditionScene implements GameScene {
     fade: 0,
     exitOpen: false,
     choice: 0,
+    ringHold: 0,
     over: false,
     ringFly: 0,
     ringX: 0,
@@ -155,7 +161,11 @@ class ExpeditionScene implements GameScene {
   // Low flame: said once when it happens (and again on a blow), heard as a slow beat.
   private low = false;
   private lowT = 0;
-  private lowBeat = 0;
+  // The eat lesson waits until a berry would not be wasted.
+  private eatOwed = false;
+  /** There has been food in the pack this stage (so "empty" is news, not how it began). */
+  private started = false;
+  private packEmptySaid = false;
   // Presses made during a hit stop, kept for the step after it.
   private keptStep = false;
   private keptEat = false;
@@ -211,10 +221,13 @@ class ExpeditionScene implements GameScene {
     this.hud.fact('stage', index + 1);
     this.hud.fact('destination', this.params.destination);
     this.teach = stage.destination === 'highDraught' && index === 0;
-    this.restoreRetreat = guardRetreat(ctx, {
-      body: line('expedition.retreat.body'),
+    // The pause panel asks; the stage gives it the true cost and what is handed back.
+    this.restoreRetreat = ctx.panels.walkHome({
+      body: line('expedition.retreat.body', { days: AWAY_DAYS.expedition }),
       result: () => resultOf(this.s),
     });
+    // A tap on a Hollow can be exact: touch asks the scene which one is under a point.
+    (this.hud.root as HollowPick).hwHollowAt = this.hollowAt;
     this.prepare(stage.destination === 'ringworks');
     ctx.post?.set(PICTURE_BOOK_POST);
     ctx.music(stage.ground === 'finale' ? 'finale' : 'blight');
@@ -235,6 +248,33 @@ class ExpeditionScene implements GameScene {
       cam.zoom = this.camWas.zoom;
     }
   }
+
+  /**
+   * The Hollow under a point of the page (frame px, as `ctx.input.pointer` gives them), or -1.
+   * Published on the screen root as `hwHollowAt` for the touch layer: asked on a tap, so
+   * nothing is written to the page while Hollows move.
+   */
+  private readonly hollowAt = (x: number, y: number): number => {
+    const wx = x + this.camX;
+    const wy = y + this.camY;
+    let best = -1;
+    let bestD = Number.POSITIVE_INFINITY;
+    for (const h of this.s.hollows) {
+      if (h.broken || h.state === 'still' || h.state === 'kneel' || h.state === 'warmed') continue;
+      const scale = h.scale || 1;
+      // The body, feet to head: a tall oval a thumb can find.
+      const ry = (h.boss ? 130 : 80) * scale + 30;
+      const rx = h.radius + (h.boss ? 70 : 44) * scale;
+      const dx = (wx - h.x) / rx;
+      const dy = (wy - (h.y - ry * 0.7)) / ry;
+      const d = dx * dx + dy * dy;
+      if (d <= 1 && d < bestD) {
+        bestD = d;
+        best = h.id;
+      }
+    }
+    return best;
+  };
 
   /**
    * The big rare figures (Wardens, their companion Hollows, the Ringwright) are painted on
@@ -318,7 +358,7 @@ class ExpeditionScene implements GameScene {
       this.bannerT -= dt;
       if (this.bannerT <= 0) this.hud.banner(null);
     }
-    if (this.hintT > 0) this.hintT -= dt;
+    if (this.hintT > 0) this.hintT -= this.liveShown > 0 ? dt * HINT_FIGHT_PACE : dt;
     else if (this.pendId) {
       const id = this.pendId;
       this.pendId = '';
@@ -409,8 +449,25 @@ class ExpeditionScene implements GameScene {
       step *= FIRST_FROST_PACE;
     }
     this.snapshotTelegraphs();
+    const t = s.traveller;
+    // An Eat press the rules will drop says why, so the key is never silent.
+    if (input.eat && !this.bot && s.status === 'active') {
+      if (t.eating) this.packNote('expedition.pack.eating');
+      else if (!t.nextEat) this.packNote('expedition.pack.empty');
+      else if (t.flame >= t.maxFlame) this.packNote('expedition.pack.flameFull');
+    }
     stepCombat(s, input, step);
     for (const e of s.events) this.on(e);
+    // The eat lesson, once a berry would do some good.
+    if (this.eatOwed && t.nextEat && t.flame <= t.maxFlame - TRAVELLER.berry.flame) {
+      this.eatOwed = false;
+      this.hint('hint.eat', this.hintLine('hint.eat'), HINT_SECONDS);
+    }
+    // The ring given back fills as the rules say, and drains (not snaps) when let go.
+    const v = this.view;
+    if (s.status !== 'ringReturn') v.ringHold = 0;
+    else if (t.holdProgress >= v.ringHold) v.ringHold = t.holdProgress;
+    else v.ringHold = Math.max(t.holdProgress, v.ringHold - dt / GATHER.drain);
     this.lowFlame(dt);
     this.ringBeat(dt);
   }
@@ -423,18 +480,17 @@ class ExpeditionScene implements GameScene {
     if (low !== this.low) {
       this.low = low;
       this.hud.low(low);
-      if (low) {
-        this.lowT = LOW_SECONDS;
-        this.lowBeat = LOW_BEAT;
-        this.ctx.sfx('trustDown', { gain: 0.7, rate: 0.75 });
-      } else this.lowT = 0;
+      if (low) this.lowT = LOW_SECONDS;
+      else this.lowT = 0;
     }
-    if (!low) return;
-    this.lowBeat -= dt;
-    if (this.lowBeat <= 0) {
-      this.lowBeat = LOW_BEAT;
-      this.ctx.sfx('telegraphLand', { gain: 0.16, rate: 0.5 });
-    }
+    // The low flame has its own sound; the audio layer spaces it out (once every 6 s).
+    if (low) this.ctx.sfx('flameLow');
+  }
+
+  /** A word beside the pack, with a soft "no" (the key did nothing, and this is why). */
+  private packNote(id: string): void {
+    this.hud.packNote(line(id));
+    this.ctx.sfx('deny', { gain: 0.3, rate: 1.3 });
   }
 
   /** The Warden's cracked ring comes to the traveller's hand: seen, heard and said. */
@@ -464,7 +520,11 @@ class ExpeditionScene implements GameScene {
     const ready = this.phaseT > 2.5;
     if (!ready) return;
     const holding = this.bot !== null || ctx.input.held('interact');
-    this.choiceHold = holding ? this.choiceHold + dt / CHOICE_HOLD : 0;
+    // The one hold: it fills while the key is down and drains (as a gather ring does) when
+    // it is let go, so a slip costs a moment, not the whole hold.
+    this.choiceHold = holding
+      ? this.choiceHold + dt / CHOICE_HOLD
+      : Math.max(0, this.choiceHold - dt / GATHER.drain);
     this.view.choice = Math.min(1, this.choiceHold);
     if (this.choiceHold >= 1) {
       this.view.choice = 0;
@@ -547,8 +607,8 @@ class ExpeditionScene implements GameScene {
         break;
       case 'whiff':
         // Nothing was there: thin air, heard as air (no spark, no stop, no knock).
-        ctx.sfx('sidestep', { gain: 0.22, rate: 1.9 });
-        fx.add(FX.whiff, t.x + t.fx * 96, t.y + t.fy * 60 - 44, 0.22, 34);
+        ctx.sfx('sidestep', { gain: 0.3, rate: 1.9 });
+        this.swept(fx.add(FX.whiff, t.x + t.fx * 80, t.y + t.fy * 50 - 44, 0.34, 34));
         break;
       case 'sidestep':
         ctx.sfx('sidestep');
@@ -569,6 +629,7 @@ class ExpeditionScene implements GameScene {
         this.hud.fact('hits', this.hits);
         fx.add(FX.spark, e.x, e.y - 40, e.heavy ? 0.4 : 0.3);
         fx.add(FX.warm, e.x, e.y - 40, 0.18, e.heavy ? 54 : 38);
+        this.swept(fx.add(FX.slash, e.x, e.y - 50, e.heavy ? 0.26 : 0.2, e.heavy ? 78 : 56));
         ctx.sfx('hit', { pan: this.pan(e.x), rate: e.heavy ? 0.8 : 1, gain: e.heavy ? 1 : 0.85 });
         this.stop(e.heavy ? 0.08 : 0.05);
         this.shake(e.heavy ? 0.3 : 0.12);
@@ -578,10 +639,15 @@ class ExpeditionScene implements GameScene {
       }
       case 'shielded':
         // It cannot be hurt right now, and says so: a frost shell rings and the swing skids.
-        fx.add(FX.deflect, e.x, e.y - 40, 0.36, 60);
-        fx.add(FX.cold, e.x, e.y - 40, 0.2);
+        fx.add(FX.deflect, e.x, e.y - 40, 0.45, 60);
         ctx.sfx('deny', { pan: this.pan(e.x), gain: 0.9 });
-        this.teachOnce(this.hollow(e.id)?.boss ? 'hint.shell' : 'hint.wick');
+        {
+          const h = this.hollow(e.id);
+          // On the Warden the bar shudders and its reason swells: nothing was taken off it.
+          if (h?.boss) this.hud.blocked();
+          // The lesson names what truly turned the swing: a wick's light, or a stone shell.
+          this.teachOnce(h?.shielded || !h?.boss ? 'hint.wick' : 'hint.shell');
+        }
         break;
       case 'broken': {
         const m = fx.add(FX.shatter, e.x, e.y, 0.55);
@@ -596,6 +662,8 @@ class ExpeditionScene implements GameScene {
         fx.add(FX.motes, e.x, e.y - 40, 0.9, 6);
         ctx.sfx('lightReturned', { delay: 0.3, gain: 0.7 });
         this.hud.pulse();
+        // The flame a broken Hollow gives back is named, so the rise has a reason.
+        if (e.flame > 0 && t.flame < t.maxFlame) this.hud.gain(e.flame);
         break;
       case 'spawn':
         if (s.stage.index === 0) {
@@ -725,7 +793,7 @@ class ExpeditionScene implements GameScene {
       case 'gathered': {
         const n = s.nodes[e.node];
         if (n) fx.add(FX.motes, n.x, n.y - 20, 0.6, 4);
-        ctx.sfx('gather');
+        ctx.sfx('gatherDone');
         this.hud.gathered(t.loot);
         break;
       }
@@ -751,7 +819,7 @@ class ExpeditionScene implements GameScene {
       }
       case 'shellUp': {
         const h = this.hollow(e.id);
-        if (h) fx.add(FX.deflect, h.x, h.y - 70, 0.5, h.radius + 40);
+        if (h) fx.add(FX.land, h.x, h.y, 0.5, h.radius + 40);
         ctx.sfx('stoneSkin', { rate: 0.7 });
         break;
       }
@@ -820,7 +888,10 @@ class ExpeditionScene implements GameScene {
         this.say(e.id, e.warden);
         break;
       case 'hint':
-        this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
+        // "Eat a berry" waits until eating one would not waste it.
+        if (e.id === 'hint.eat' && t.flame > t.maxFlame - TRAVELLER.berry.flame)
+          this.eatOwed = true;
+        else this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
         break;
       case 'stageCleared': {
         ctx.sfx('stageClear');
@@ -857,6 +928,14 @@ class ExpeditionScene implements GameScene {
         this.banner(line('ui.fall.title'), line('expedition.fall.body'), 99);
         break;
     }
+  }
+
+  /** Give a mark the way the swing went (the traveller's facing, as a unit vector). */
+  private swept(m: { dx: number; dy: number }): void {
+    const t = this.s.traveller;
+    const d = Math.hypot(t.fx, t.fy) || 1;
+    m.dx = t.fx / d;
+    m.dy = t.fy / d;
   }
 
   private say(id: string, warden: keyof typeof WARDEN_DEFS): void {
@@ -959,7 +1038,13 @@ class ExpeditionScene implements GameScene {
     const boss = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
     hud.sync(s, boss, dt);
     // The ring on the ground is on the prompt too: the bar under the words fills with the hold.
-    hud.hold(t.holdProgress);
+    hud.hold(
+      this.phase === 'choice'
+        ? this.view.choice
+        : s.status === 'ringReturn'
+          ? this.view.ringHold
+          : t.holdProgress,
+    );
     hud.fact('status', s.status);
     hud.fact('scene', this.phase);
 
@@ -1062,6 +1147,25 @@ class ExpeditionScene implements GameScene {
         Math.max(250, Math.min(VIEW_H - 330, boss.y - this.camY - tall - 78)),
       );
     } else hud.goal(false);
+    // A stilled companion says it is out of the fight, for as long as the fight lasts.
+    let down: Hollow | null = null;
+    if (s.status === 'active' && this.phase === 'play') {
+      for (const h of s.hollows) {
+        if (h.companion && h.state === 'still') down = h;
+      }
+    }
+    if (down) {
+      const sx = down.x - this.camX;
+      const sy = down.y - this.camY - 150 * (down.scale || 1) * 0.8;
+      if (sx > 80 && sx < VIEW_W - 80 && sy > 240 && sy < VIEW_H - 300) hud.down(true, sx, sy);
+      else hud.down(false);
+    } else hud.down(false);
+    // An empty pack is said once, the first time it happens here.
+    if (!this.packEmptySaid && !t.nextEat && !t.eating && s.status === 'active' && this.started) {
+      this.packEmptySaid = true;
+      hud.packNote(line('expedition.pack.empty'), 4);
+    }
+    if (t.nextEat) this.started = true;
     if (t.target !== this.targetShown) {
       this.targetShown = t.target;
       hud.fact('target', t.target);

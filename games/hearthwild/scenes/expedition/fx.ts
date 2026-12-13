@@ -28,8 +28,10 @@ export const FX = {
   fizzle: 9,
   /** A frost-lit Hollow shrugging a swing off. */
   deflect: 10,
-  /** A swing that met nothing: a pale breath of air (neither gold nor frost). */
+  /** A swing that met nothing: pale lines of air running on past (neither gold nor frost). */
   whiff: 11,
+  /** A swing that bit: a gold cut across what it hit. */
+  slash: 12,
 } as const;
 
 interface Mark {
@@ -45,10 +47,15 @@ interface Mark {
   element: ElementId;
   flip: boolean;
   scale: number;
+  /** The way the swing went (a unit vector), for the kinds that show it. */
+  dx: number;
+  dy: number;
   live: boolean;
 }
 
 const U = UNIT;
+/** Air, not light: neither gold (yours) nor frost (harm). */
+const WHIFF = '#efe9da';
 const shatterOpts = { pose: 'broken', alpha: 1, flip: false, scale: 1, grey: 0, hop: 0 };
 
 export class FxPool {
@@ -69,6 +76,8 @@ export class FxPool {
         element: 'wind',
         flip: false,
         scale: 1,
+        dx: 1,
+        dy: 0,
         live: false,
       });
     }
@@ -88,6 +97,8 @@ export class FxPool {
     m.sprite = '';
     m.flip = false;
     m.scale = 1;
+    m.dx = 1;
+    m.dy = 0;
     m.live = true;
     return m;
   }
@@ -173,13 +184,47 @@ export class FxPool {
           break;
         }
         case FX.deflect: {
+          // Turned away: a hard frost ring and an ink cross where the swing skidded off. No
+          // gold anywhere, so it can never be taken for a blow that landed.
           const r = m.r * (0.9 + 0.25 * u);
-          stage.fx.ring(m.x, m.y, r, r, PALETTE.frost, 2 * U, (1 - u) * 0.9);
+          const a = 1 - u;
+          const c = m.r * 0.42;
+          stage.fx.ring(m.x, m.y, r, r, PALETTE.frost, 3 * U, a * 0.95);
+          stage.fx.streak(m.x - c, m.y - c, m.x + c, m.y + c, 12, PALETTE.ink, a * 0.9);
+          stage.fx.streak(m.x - c, m.y + c, m.x + c, m.y - c, 12, PALETTE.ink, a * 0.9);
+          stage.fx.streak(m.x - c, m.y - c, m.x + c, m.y + c, 4, PALETTE.frost, a);
+          stage.fx.streak(m.x - c, m.y + c, m.x + c, m.y - c, 4, PALETTE.frost, a);
           break;
         }
         case FX.whiff: {
-          const r = m.r * (0.7 + 0.6 * u);
-          stage.fx.ring(m.x, m.y, r, r * 0.5, '#efe9da', 1.2 * U, (1 - u) * 0.45);
+          // Thin air: three pale lines run on the way the swing went and fade. No ring closes,
+          // nothing sparks.
+          const a = (1 - u) * 0.9;
+          const go = 50 + 120 * u;
+          for (let k = -1; k <= 1; k++) {
+            const ox = -m.dy * k * 22;
+            const oy = m.dx * k * 22 * 0.6;
+            const back = k === 0 ? 40 : 16;
+            stage.fx.streak(
+              m.x + ox - m.dx * back,
+              m.y + oy - m.dy * back * 0.6,
+              m.x + ox + m.dx * go,
+              m.y + oy + m.dy * go * 0.6,
+              k === 0 ? 8 : 5,
+              WHIFF,
+              a,
+            );
+          }
+          break;
+        }
+        case FX.slash: {
+          // A blow that bit: one gold cut across the swing, bright at its heart.
+          const a = 1 - u;
+          const len = m.r * (0.7 + 0.5 * u);
+          const cx = (-m.dy * 0.8 + m.dx * 0.35) * len;
+          const cy = (m.dx * 0.8 + m.dy * 0.35) * len * 0.8 - len * 0.25;
+          stage.fx.streak(m.x - cx, m.y - cy, m.x + cx, m.y + cy, 14 * a + 3, PALETTE.glow, a);
+          stage.fx.streak(m.x - cx, m.y - cy, m.x + cx, m.y + cy, 5 * a + 1, '#fff6d6', a);
           break;
         }
       }
