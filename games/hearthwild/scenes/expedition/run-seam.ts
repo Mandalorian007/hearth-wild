@@ -10,6 +10,7 @@
 import type { GameCtx } from '../../game/ctx';
 import { campaignKits } from '../../rules/campaign';
 import type { CombatState } from '../../rules/combat';
+import { isFreed } from '../../rules/progress';
 import type { DestinationId, ExpeditionKit, Stock } from '../../rules/types';
 
 export interface StageResult {
@@ -130,6 +131,14 @@ export function stageCleared(ctx: GameCtx, result: StageResult): void {
 /** A keeper is still to befriend on this, the region's last stage (see `flow.creatureWaits`). */
 export function creatureWaits(ctx: GameCtx): boolean {
   return ctx.flow.creatureWaits();
+}
+
+/**
+ * A region already freed is being walked again: its keeper is home and its ring was carried
+ * there long ago, so nothing here may say the ring breaks, is taken, or the region wakes.
+ */
+export function walkedAgain(ctx: GameCtx, destination: DestinationId): boolean {
+  return destination !== 'ringworks' && isFreed(ctx.save.get().progress, destination);
 }
 
 /**

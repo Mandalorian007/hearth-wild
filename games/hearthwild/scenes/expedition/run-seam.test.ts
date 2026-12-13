@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { GameCtx } from '../../game/ctx';
+import {
+  completeStage,
+  freeRegion,
+  newProgress,
+  type ProgressState,
+  stageCount,
+} from '../../rules/progress';
 import type { ExpeditionKit } from '../../rules/types';
-import { dimKit } from './run-seam';
+import { dimKit, walkedAgain } from './run-seam';
 
 const kit = (): ExpeditionKit => ({
   maxFlame: 100,
@@ -39,5 +47,26 @@ describe('dimKit (the dev route’s &dim=)', () => {
     const d = dimKit(kit(), '3');
     expect(d.loadout[0]?.dimmed).toBe(false);
     expect(d.loadout[2]?.dimmed).toBe(true);
+  });
+});
+
+describe('walkedAgain (a freed region on the road once more)', () => {
+  const ctx = (progress: ProgressState) =>
+    ({ save: { get: () => ({ progress }) } }) as unknown as GameCtx;
+
+  it('is false on a first walk, even with the Warden already broken', () => {
+    let p = newProgress();
+    expect(walkedAgain(ctx(p), 'highDraught')).toBe(false);
+    for (let i = 0; i < stageCount('highDraught'); i++)
+      p = completeStage(p, 'highDraught').progress;
+    // Cleared, the keeper still to befriend: the ring did break, and the region will wake.
+    expect(walkedAgain(ctx(p), 'highDraught')).toBe(false);
+  });
+
+  it('is true once the keeper is home, for that region only, and never for the Ringworks', () => {
+    const p = freeRegion(newProgress(), 'highDraught');
+    expect(walkedAgain(ctx(p), 'highDraught')).toBe(true);
+    expect(walkedAgain(ctx(p), 'greenwake')).toBe(false);
+    expect(walkedAgain(ctx(p), 'ringworks')).toBe(false);
   });
 });

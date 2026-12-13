@@ -149,6 +149,9 @@ export class HearthHud {
   private hintText = '';
   private hintAction: KeyOf | null = null;
   private hintTone: PromptTone = 'plain';
+  /** The prompt and the line above it: one box, in the middle unless it steps aside. */
+  private promptBox!: HTMLElement;
+  private aside = 0;
   private readonly arrow = h('div', { class: 'hw-hearth-arrow', 'aria-hidden': 'true' }, h('i'));
   private arrowX = -1;
   private arrowY = -1;
@@ -225,9 +228,13 @@ export class HearthHud {
     this.prompt.hidden = true;
     this.prompt.setAttribute('role', 'status');
     this.hint.hidden = true;
-    root.append(
-      h('div', { class: 'hw-hearth-prompt', 'data-hud': 'prompt' }, this.hint, this.prompt),
+    this.promptBox = h(
+      'div',
+      { class: 'hw-hearth-prompt', 'data-hud': 'prompt' },
+      this.hint,
+      this.prompt,
     );
+    root.append(this.promptBox);
     this.arrow.hidden = true;
     this.tryArrow.hidden = true;
     root.append(this.arrow, this.tryArrow);
@@ -510,6 +517,53 @@ export class HearthHud {
     if (tone === 'gold') this.hint.dataset.tone = 'lantern';
     else if (tone === 'plain') delete this.hint.dataset.tone;
     else this.hint.dataset.tone = tone;
+  }
+
+  /**
+   * Keep the prompt off a thing on the page it would hide (the straw Hollow): given that
+   * thing's box in frame px (`x0 >= x1` for none) on a frame `fw` wide, the prompt steps to the
+   * nearer side of it, staying on the page. Keys, pad and mouse only: by touch the prompt
+   * lives between the thumbs and has nowhere to step. Writes only when the step changes.
+   */
+  promptClearOf(x0: number, y0: number, x1: number, y1: number, fw: number): void {
+    let step = 0;
+    const box = this.promptBox;
+    const root = this.root;
+    if (
+      x1 > x0 &&
+      fw > 0 &&
+      !(this.prompt.hidden && this.hint.hidden) &&
+      this.ctx.ui.root.dataset.input !== 'touch'
+    ) {
+      const k = root.offsetWidth / fw;
+      const half = box.offsetWidth / 2;
+      const mid = box.offsetLeft;
+      const top = box.offsetTop;
+      const gap = 10 * k;
+      const fx0 = x0 * k - gap;
+      const fx1 = x1 * k + gap;
+      if (
+        k > 0 &&
+        half > 0 &&
+        top < y1 * k &&
+        top + box.offsetHeight > y0 * k &&
+        mid - half < fx1 &&
+        mid + half > fx0
+      ) {
+        const right = fx1 - (mid - half);
+        const left = mid + half - fx0;
+        const edge = 16 * k;
+        const fitsRight = mid + half + right <= root.offsetWidth - edge;
+        const fitsLeft = mid - half - left >= edge;
+        if (fitsRight && (right <= left || !fitsLeft)) step = right / k;
+        else if (fitsLeft) step = -left / k;
+      }
+    }
+    const q = Math.round(step / 4) * 4;
+    if (q === this.aside) return;
+    this.aside = q;
+    if (q === 0) box.style.removeProperty('--aside');
+    else box.style.setProperty('--aside', `calc(${q} * var(--tc-unit, 1px))`);
   }
 
   /** 0..1 through a hold, shown as a bar along the prompt's foot. */

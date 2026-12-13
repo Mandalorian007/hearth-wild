@@ -132,7 +132,7 @@ const CSS = /* css */ `
 }
 /* The box is as wide as its words, so it says truly what it covers. */
 .tc-overlay:not([data-input="touch"]) .hw-hearth-prompt {
-  left: 50%; transform: translateX(-50%); width: max-content; max-width: 60%;
+  left: 50%; transform: translateX(calc(-50% + var(--aside, 0px))); width: max-content; max-width: 60%;
 }
 .tc-overlay .hw-hearth-prompt .hw-chip { font-size: 30px; padding: 10px 28px; position: relative; overflow: hidden; }
 .tc-overlay .hw-hearth-prompt .hw-chip[hidden] { display: none; }

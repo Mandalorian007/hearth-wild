@@ -68,6 +68,8 @@ export const UI = {
   'ui.stage.cleared': 'The blight lifts',
   'ui.stage.wardenBroken': 'The ring breaks',
   'ui.stage.regionFreed': '{region} wakes',
+  // A freed region walked again: its ring is home already, so nothing breaks or wakes twice.
+  'ui.stage.wardenAgain': 'The cold lets go',
 
   // ------------------------------------------------------------------ hearth: things you can use
   'ui.hearth.hearthstone': 'Hearthstone',

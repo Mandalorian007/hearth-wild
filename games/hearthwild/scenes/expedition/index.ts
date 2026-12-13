@@ -81,6 +81,7 @@ import {
   openRun,
   resultOf,
   stageCleared,
+  walkedAgain,
   wardenFell,
 } from './run-seam';
 
@@ -201,6 +202,13 @@ const FOE_FRAME_REACH = 640;
 const PAIR_X = 560;
 const PAIR_UP = 250;
 const PAIR_DOWN = 130;
+/**
+ * The creature's feet come no higher than this far below the middle of the page (the tallest
+ * one's head and the thought over it then clear the trust bar), and for that the traveller may
+ * stand this far below the middle.
+ */
+const PAIR_FEET = 125;
+const PAIR_FLOOR = 410;
 // Befriended: the pair sits lower on the page, under the words that say so.
 const PAIR_DONE = 190;
 
@@ -339,6 +347,8 @@ class ExpeditionScene implements GameScene {
   private slowLeft = FIRST_FROST_SECONDS;
   private ringWait = 0;
   private tookRing = false;
+  /** A freed region walked again (`walkedAgain`): fixed when the stage opens. */
+  private again = false;
   /** A stage lesson waiting for its subject to be on the page. */
   private owedId = '';
   private targetShown = -2;
@@ -393,6 +403,7 @@ class ExpeditionScene implements GameScene {
     this.hud.fact('stage', index + 1);
     this.hud.fact('destination', this.params.destination);
     this.teach = stage.destination === 'highDraught' && index === 0;
+    this.again = walkedAgain(ctx, this.params.destination);
     // The pause panel asks; the stage gives it the true cost and what is handed back.
     this.restoreRetreat = ctx.panels.walkHome({
       body: line('expedition.retreat.body', { days: AWAY_DAYS.expedition }),
@@ -1467,10 +1478,15 @@ class ExpeditionScene implements GameScene {
         this.focusY = e.y;
         this.focusT = 2.2;
         this.view.over = true;
-        this.banner(line('ui.stage.wardenBroken'), '', 2.6);
+        // Walked again, the ring is at home already: nothing breaks and nothing is taken.
+        this.banner(line(this.again ? 'ui.stage.wardenAgain' : 'ui.stage.wardenBroken'), '', 2.6);
         // The ring is yours to carry home (the Cinder Steps give theirs back; the Ringworks
         // ends on the ember).
-        if (WARDEN_DEFS[e.warden].ending !== 'ringReturn' && s.stage.ground !== 'finale') {
+        if (
+          !this.again &&
+          WARDEN_DEFS[e.warden].ending !== 'ringReturn' &&
+          s.stage.ground !== 'finale'
+        ) {
           this.view.ringX = e.x;
           this.view.ringY = e.y;
           this.ringWait = RING_WAIT;
@@ -1530,7 +1546,7 @@ class ExpeditionScene implements GameScene {
         }
         const region = s.wardenId >= 0 && s.stage.destination !== 'ringworks';
         this.banner(
-          region
+          region && !this.again
             ? line('ui.stage.regionFreed', { region: line(regionName(s.stage.destination)) })
             : line('ui.stage.cleared'),
           '',
@@ -1770,6 +1786,9 @@ class ExpeditionScene implements GameScene {
         t.y - PAIR_UP,
         Math.min(t.y + PAIR_DOWN, (t.y + friend.creatureY) / 2 - (friend.done ? PAIR_DONE : 70)),
       );
+      // A creature up the page from the traveller keeps its head and its thought clear of the
+      // prompt and the trust bar, as far as the traveller stays off the foot of the page.
+      y = Math.max(t.y - PAIR_FLOOR, Math.min(y, friend.creatureY - PAIR_FEET));
       const maxX = Math.max(-160, s.stage.width - VIEW_W + 160);
       const maxY = Math.max(-TOP_ROOM, s.stage.height - VIEW_H + 150);
       this.focusX2 = Math.max(-160, Math.min(maxX, x - VIEW_W / 2));

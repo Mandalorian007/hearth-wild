@@ -251,6 +251,8 @@ const TRY_SECONDS = 16;
 const CREAM = '#f4ecd6';
 /** How tall the straw Hollow stands (the painted Brute's height, as combat-kit draws it). */
 const FIGURE_TALL = 220;
+/** Half its width as drawn, shoulders and all. */
+const FIGURE_HALF = 150;
 /** The target over the straw Hollow's head: deep gold on cream, never frost. */
 const TARGET = '#d98a2b';
 const OFF = PRACTICE_OFFSET;
@@ -1101,6 +1103,19 @@ class HearthScene implements GameScene {
     } else {
       this.hud.pointTry(false);
     }
+    // The prompt never stands on the figure: it steps to one side of it.
+    if (this.practice.figureOn) {
+      const screen = this.ctx.camera.screen;
+      const fx = screen.width / 2 + (FIGURE_AT.x - this.camX) * ZOOM;
+      const fy = screen.height / 2 + (FIGURE_AT.y - this.camY) * ZOOM;
+      this.hud.promptClearOf(
+        fx - FIGURE_HALF * ZOOM,
+        fy - (FIGURE_TALL + 20) * ZOOM,
+        fx + FIGURE_HALF * ZOOM,
+        fy + 20 * ZOOM,
+        screen.width,
+      );
+    } else this.hud.promptClearOf(0, 0, 0, 0, 0);
   }
 
   /**
