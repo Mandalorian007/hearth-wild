@@ -76,8 +76,9 @@ export const LINES = {
   'expedition.choice.prompt': 'Hold {key} to take up the ember',
 
   // Walking home early.
+  // The pause panel adds what it costs (days, the stage begun again) under these words.
   'expedition.retreat.body':
-    'Walk home now? You keep what you carry. {days} days pass at your hearth, and this stage starts again when you come back. Stages you finished stay cleared.',
+    'Walk home now? You keep what you carry. Stages you finished stay cleared.',
 
   // Making a friend (the rest of the meadow's words are in `befriend.ts`).
   'meadow.berries': 'Berries to offer',

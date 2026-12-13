@@ -284,7 +284,7 @@ test.describe('expedition', () => {
     const ask = page.locator('.tc-panel[data-confirm="retreat"]');
     await expect(ask).toBeVisible();
     // The question tells the true cost: the days that pass, and the stage begun again.
-    await expect(ask).toContainText('2 days pass at your hearth');
+    await expect(ask).toContainText('2 days pass at the hearth');
     await expect(ask).toContainText('this stage starts again');
     await ask.getByRole('button', { name: 'Stay' }).click();
     await expect(ask).toHaveCount(0);

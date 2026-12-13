@@ -1184,7 +1184,9 @@ class ExpeditionScene implements GameScene {
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
       this.pWait = line('expedition.exit.gather');
       this.pStrike = line(
-        device === 'gamepad' ? 'expedition.lesson.strike' : 'expedition.lesson.strike.mouse',
+        device === 'keyboard' || device === 'mouse'
+          ? 'expedition.lesson.strike.mouse'
+          : 'expedition.lesson.strike',
       );
       this.pLowEat = line('expedition.low.eat', { key: keyText(this.ctx, 'eat') });
       this.pLowDrink = line('expedition.low.drink', { key: keyText(this.ctx, 'eat') });
