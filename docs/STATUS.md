@@ -4,12 +4,12 @@ _Updated by the PM. Last brought up to date by `join-r7` on 2026-12-13, against 
 
 ## Now
 
-_PM, 2026-12-13, against `pm/merge-hearth` at `219510c`._
+_PM, 2026-12-13, against `main` = `pm/merge-hearth` at `cb5bc4b`._
 
-- **Live on GitHub Pages:** `0.1.0+5b94fde`: rounds 6 and 7 and the road train of round 8 (the whole fighting kit at the hearth, gamepad, roads with shape, telegraphed Wardens, the ending with thanks and the Discord link). Checked with: unit check on Linux CI and macOS; browser suite 298 passed, 1 failed (a befriending test whose scene the next build replaces). The whole-story walker has not passed on it.
-- **Merged on `pm/merge-hearth`, not live:** the home train (gear reveal and worn look, no carrying, the menu book, fixed HUD), road polish, befriending in the Warden's glade (D-064), the straw Hollow pointed out at home, the e2e kit, queue and gate. `pnpm check`: 1868 pass. Browser suite on this head: the tester's batch is running.
-- **In flight:** `ws/tests-r8` only (batch run, small fixes, then the walker once).
-- **Known gaps:** five regions' mended glades unseen in a browser; Warden guard packs not moved back (needs Warden retune); a rules sim gave a different number on Linux than on macOS (cause not found; bound held on the mean); `pnpm gate` never run end to end; quiet-machine suite time unmeasured (about 15 min on 5 workers, machine busy).
+- **Live on GitHub Pages:** `0.1.0+cb5bc4b`: everything through round 8. The whole fighting kit at the hearth with the straw Hollow pointed out, gear reveal and worn look, the menu book, no carrying, roads with shape and their polish, telegraphed Wardens, befriending in the Warden's glade (D-064), the ending with thanks and the Discord link.
+- **Checked with:** `pnpm check` 1868 pass (macOS and Linux CI); build; browser suite 335 of 336 on the last whole run (16.6 min, 5 workers); the whole-story walker passed once (21.1 min).
+- **Open:** a Strike press may be lost just after a plan is put away at home (`hearth.spec.ts` kit test, 1 failure in 3 whole runs; `ws/strike-fix-r8` in flight, with the straw figure's colour and a tablet tab-row reflow); five regions' mended glades unseen in a browser; Warden guard packs not moved back; one Warden sim number differs on Linux (bound held on the mean); `pnpm gate` never run end to end; the walker still follows a script, not the screen.
+- **No person has tried:** a real phone, a real gamepad, an integrated GPU's frame rate, the sound by ear, rounds 6 to 8 by hand, the Discord link.
 - **Deploy note:** a Pages deployment that times out is keyed to its commit; reruns of that commit are cancelled. Push a new commit to redeploy.
 - **Decisions taken:** D-001 to D-065.
 
