@@ -12,7 +12,8 @@ import { KEEPER_DEFS } from '../content/keepers';
 import { line } from '../content/lines';
 import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
-import { homePages, roadPages, sceneHost } from '../scenes/hearth/menu';
+import type { HearthState } from '../rules/hearth';
+import { anyReady, homePages, readyStrip, roadPages, sceneHost } from '../scenes/hearth/menu';
 import { button, glyphPair, openPanel } from './kit';
 import {
   inkIcon,
@@ -45,7 +46,7 @@ export interface Panels {
    * The place's own pages (the hearth's Gear, Hearth, Keepers, Plans), for as long as the scene
    * lives. Returns the release. The newest provider is the one read.
    */
-  pages(provider: MenuPages): () => void;
+  pages(provider: MenuPages, hearth?: () => HearthState): () => void;
   /** The open book, or null. A page that changed something calls `refresh()` and `retab()`. */
   readonly book: MenuHandle | null;
   /**
@@ -132,7 +133,14 @@ export function createPanels(ctx: GameCtx): Panels {
   });
 
   /** The places' own pages, newest last (see `Panels.pages`). */
-  const providers: MenuPages[] = [];
+  const providers: { pages: MenuPages; hearth?: () => HearthState }[] = [];
+  /** The hearth as it stands this moment, at the hearth; null anywhere else. */
+  const hearthNow = (under: unknown): (() => HearthState) | null => {
+    const provider = providers.at(-1);
+    if (provider) return provider.hearth ?? null;
+    const host = sceneHost(ctx, under);
+    return host ? () => host.state() : null;
+  };
   /** The open book, in play or on the title. */
   let book: MenuHandle | null = null;
   /** The page last looked at in this sitting, at home. */
@@ -241,18 +249,20 @@ export function createPanels(ctx: GameCtx): Panels {
       enter() {
         const provider = providers.at(-1);
         const host = away || provider ? null : sceneHost(ctx, under);
+        const hearth = away ? null : hearthNow(under);
         menu = openMenu(ctx, {
           place: away ? 'road' : 'home',
           pages: away
             ? roadPages(ctx)
             : provider
-              ? provider()
+              ? provider.pages()
               : host
                 ? homePages(ctx, host)
                 : undefined,
           // On the road the book opens where it is safe; at home, where it was last read.
           page: page ?? (away ? undefined : (lastPage ?? undefined)),
           walkHome: away ? askWalkHome : undefined,
+          strip: hearth ? (open) => readyStrip(hearth(), open) : undefined,
           closeBook: () => {
             finish();
             ctx.flow.toTitle();
@@ -308,8 +318,26 @@ export function createPanels(ctx: GameCtx): Panels {
   });
   ctx.ui.root.append(menuButton);
   let buttonShown = false;
+  // The gold dot on the Menu button (this one and the touch layer's): something in the book can
+  // be started. Read twice a second, at the hearth, with the book shut.
+  let dotIn = 0;
+  let dotShown = false;
+  const watchDot = (state: string | null): void => {
+    dotIn -= 1;
+    if (dotIn > 0) return;
+    dotIn = 30;
+    const hearth = state === 'hearth' && pauseScene === null ? hearthNow(ctx.stack.top) : null;
+    const want = hearth ? anyReady(hearth()) : false;
+    if (want === dotShown) return;
+    dotShown = want;
+    for (const dot of ctx.ui.root.ownerDocument.querySelectorAll<HTMLElement>('.hw-menu-dot')) {
+      dot.hidden = !want;
+      (dot.parentElement as HTMLElement).toggleAttribute('data-ready', want);
+    }
+  };
   const watchButton = (): void => {
     const state = ctx.flow.state;
+    watchDot(state);
     const want =
       (state === 'hearth' || state === 'expedition' || state === 'befriend') &&
       pauseScene === null &&
@@ -327,7 +355,8 @@ export function createPanels(ctx: GameCtx): Panels {
     get book() {
       return book?.open ? book : null;
     },
-    pages(provider) {
+    pages(pages, hearth) {
+      const provider = { pages, hearth };
       providers.push(provider);
       return () => {
         const i = providers.indexOf(provider);

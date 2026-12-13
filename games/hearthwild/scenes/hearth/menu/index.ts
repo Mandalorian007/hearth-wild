@@ -4,17 +4,27 @@
  * Gear always, Hearth once the hearthstone is lit, Keepers with the first keeper home, Plans
  * with the first plan. The hearth scene hands them to the book for as long as it lives:
  *
- *   this.release = ctx.panels.pages(() => homePages(ctx, host));   // enter
+ *   this.release = ctx.panels.pages(() => homePages(ctx, host), () => host.state());   // enter
  *   this.release();                                                // exit
  *
  * On the road the book has the read-only Gear page (`roadPages`).
  */
+import { h } from '@thunderclap-engine/engine/ui';
 import { line } from '../../../content/lines';
+import { RESOURCE_LABELS } from '../../../content/lines/hearth';
 import type { GameCtx } from '../../../game/ctx';
 import type { HearthState } from '../../../rules/hearth';
-import { pageOf, type UpgradePage, upgradesOf } from '../../../rules/hearth/upgrades';
+import {
+  nearestUpgrade,
+  pageOf,
+  readyNow,
+  type UpgradePage,
+  upgradesOf,
+} from '../../../rules/hearth/upgrades';
 import type { KeeperId } from '../../../rules/types';
+import type { FrameHandle } from '../../../ui/frame';
 import { inkIcon, type MenuPage } from '../../../ui/menu';
+import { upgradeName } from '../../../ui/upgrade-row';
 import { gearPage, roadGearPage } from './gear';
 import { hearthPage } from './hearth';
 import type { MenuHost } from './host';
@@ -55,6 +65,7 @@ export function homePages(ctx: GameCtx, host: MenuHost): MenuPage[] {
       id: PAGE_GEAR,
       label: line('menu.tab.gear'),
       icon: () => inkIcon(ICON_GEAR),
+      count: () => readyOn(host.state(), PAGE_GEAR),
       draw: (menu) => {
         host.read?.(PAGE_GEAR);
         return gearPage(ctx, host, menu);
@@ -67,6 +78,7 @@ export function homePages(ctx: GameCtx, host: MenuHost): MenuPage[] {
       id: PAGE_HEARTH,
       label: line('menu.tab.hearth'),
       icon: () => inkIcon(ICON_HEARTH),
+      count: () => readyOn(host.state(), PAGE_HEARTH),
       draw: (menu) => {
         host.read?.(PAGE_HEARTH);
         return hearthPage(ctx, host, menu);
@@ -78,6 +90,7 @@ export function homePages(ctx: GameCtx, host: MenuHost): MenuPage[] {
       id: PAGE_KEEPERS,
       label: line('menu.tab.keepers'),
       icon: () => inkIcon(ICON_KEEPERS),
+      count: () => readyOn(host.state(), PAGE_KEEPERS),
       draw: () => {
         host.read?.(PAGE_KEEPERS);
         return keepersPage(ctx, host);
@@ -89,6 +102,7 @@ export function homePages(ctx: GameCtx, host: MenuHost): MenuPage[] {
       id: PAGE_PLANS,
       label: line('menu.tab.plans'),
       icon: () => inkIcon(ICON_PLANS),
+      count: () => readyOn(host.state(), PAGE_PLANS),
       draw: (menu) => {
         host.read?.(PAGE_PLANS);
         return plansPage(ctx, host, menu);
@@ -97,6 +111,58 @@ export function homePages(ctx: GameCtx, host: MenuHost): MenuPage[] {
   }
   return pages;
 }
+
+/**
+ * "Ready now": one button under the tabs, on every page of the home book. It names the first
+ * thing that can be started and goes to its row; with nothing ready it names the nearest and
+ * the one good it is short of. Null when there is nothing to say (the first minutes).
+ */
+export function readyStrip(state: HearthState, menu: () => FrameHandle): HTMLElement | null {
+  ensureMenuStyles();
+  const ready = readyNow(state);
+  const first = ready[0] ?? nearestUpgrade(state);
+  if (!first) return null;
+  let text: string;
+  if (ready.length > 1) {
+    text = line('menu.ready.more', { name: upgradeName(first), count: ready.length - 1 });
+  } else if (ready.length === 1) {
+    text = line('menu.ready.one', { name: upgradeName(first) });
+  } else if (first.missing) {
+    text = line('menu.nearest', {
+      name: upgradeName(first),
+      n: first.missing.n,
+      res: RESOURCE_LABELS[first.missing.res].toLowerCase(),
+    });
+  } else return null;
+  const btn = h(
+    'button',
+    {
+      class: 'tc-button hw-ready',
+      type: 'button',
+      'data-variant': 'ghost',
+      'data-action': 'ready',
+      'data-key': 'ready',
+      'data-ready': String(ready.length),
+      'data-to': first.id,
+    },
+    h('span', { class: 'hw-ready-text' }, text),
+    h('span', { class: 'hw-ready-go', 'aria-hidden': 'true' }, '\u203a'),
+  );
+  btn.addEventListener('click', () => {
+    const book = menu();
+    book.select(pageOf(first), first.id);
+    const row = book.element.querySelector<HTMLElement>(`.hw-up[data-up="${first.id}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    // A row with no button of its own cannot take the focus: the line keeps it.
+    if (!row?.querySelector('button')) {
+      book.element.querySelector<HTMLElement>('[data-key="ready"]')?.focus();
+    }
+  });
+  return btn;
+}
+
+/** Something in the book can be started this moment (the Menu button's gold dot). */
+export const anyReady = (state: HearthState): boolean => readyNow(state).length > 0;
 
 /** The road's own pages: Gear, read only, from the hearth as the traveller left it. */
 export function roadPages(ctx: GameCtx): MenuPage[] {

@@ -68,6 +68,17 @@ const CSS = `
 .tc-overlay .hw-kp-how[data-need] { color: var(--hw-ink); font-weight: 600; background: rgba(255, 217, 131, 0.7); border-radius: 10px; padding: 2px 10px; }
 .tc-overlay .hw-kp-mastery { flex: 0 0 110px; }
 .tc-overlay .hw-kp-go { flex: none; font-size: 36px; line-height: 1; }
+
+/* "Ready now": one gold line under the tabs, a button to the row it names. */
+.tc-overlay .hw-panel .hw-ready {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;
+  box-sizing: border-box; padding: 8px 18px; text-align: left; text-decoration: none;
+  font-family: var(--tc-font-body); font-size: 26px; font-weight: 700; color: var(--hw-ink);
+  background: rgba(255, 217, 131, 0.42); border: 3px solid var(--hw-ink); border-radius: 14px;
+}
+.tc-overlay .hw-panel .hw-ready[data-ready="0"] { background: transparent; border-style: dashed; border-color: rgba(42, 33, 48, 0.55); font-weight: 400; }
+.tc-overlay .hw-panel .hw-ready:focus-visible { outline: 4px solid var(--hw-glow); outline-offset: 2px; box-shadow: 0 0 28px rgba(255, 217, 131, 0.55); }
+.tc-overlay .hw-ready-go { font-size: 34px; line-height: 0.8; }
 `;
 
 /** Real CSS px: the breakpoint is the screen's, not the frame's. On a phone the boxes stack. */

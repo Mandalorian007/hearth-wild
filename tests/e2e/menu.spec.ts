@@ -167,6 +167,36 @@ const placing = (page: Page): Promise<boolean> =>
         .placing != null,
   );
 
+/**
+ * The five-second test (docs/design/menus.md §3): the book opens, and without moving a
+ * first-time player reads what can be improved now and what to work toward.
+ */
+async function fiveSeconds(page: Page, name: string): Promise<void> {
+  await expect(selected(page)).toHaveText(/Gear/);
+  // "What can I improve right now?": the line under the tabs, by name.
+  const ready = action(page, 'ready');
+  await expect(ready).toHaveText(/^Ready now: Bound staff/);
+  await expect(ready).toBeInViewport({ ratio: 1 });
+  // The dot on the tab says where, and how many.
+  await expect(selected(page)).toHaveAccessibleName('Gear, 1 ready');
+  await expect(selected(page).locator('.hw-frame-dot')).toHaveText('1');
+  // The row itself, with its button, is on the first screen.
+  const start = up(page, 'gear:staff').locator('.hw-up-start');
+  await expect(start).toHaveText('Start it');
+  await expect(start).toBeInViewport({ ratio: 1 });
+  // "What should I work toward?": the first row with no button names one good and one place.
+  // (Here the pack waits on the store; a row short of goods says "2 more wood" and where from.)
+  const next = menu(page)
+    .locator('.hw-up[data-state="short"], .hw-up[data-state="locked"]')
+    .first();
+  await expect(next.locator('button')).toHaveCount(0);
+  await expect(next).toContainText('Not yet');
+  await expect(next.locator('.hw-up-line').last()).toHaveText(/^(\d+ more \w+|Needs .+)\. .+/);
+  await expectNoFrost(page);
+  await expectFits(page);
+  await shot(page, `menus-r8/${name}-five-seconds`);
+}
+
 /** Everything the player can press in the book is inside the screen. */
 async function expectFits(page: Page): Promise<void> {
   const size = page.viewportSize();
@@ -540,6 +570,74 @@ test.describe('the menu, by keys at 1280×720', () => {
     await expect(selected(page)).toHaveText(/Plans/);
   });
 
+  test('the five-second test: "Ready now" names it, the dots say where, the line goes there', async ({
+    page,
+  }) => {
+    await laterDay(page, { wood: 9, fibre: 2 });
+    // The Menu button wears a gold dot: something in the book is ready.
+    await expect(menuButton(page).locator('.hw-menu-dot')).toBeVisible();
+    await tap(page, 'Escape');
+    await fiveSeconds(page, '1280-keys');
+
+    // The line is on every page, in the same place, and goes to the row it names.
+    await tab(page, 'How to play').click();
+    await expect(action(page, 'ready')).toHaveText(/^Ready now: Bound staff/);
+    await action(page, 'ready').click();
+    await expect(selected(page)).toHaveText(/Gear/);
+    const start = up(page, 'gear:staff').locator('.hw-up-start');
+    await expect(start).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(up(page, 'gear:staff')).toHaveAttribute('data-state', 'making');
+    // The line and the dots move on at once: the nest is what is ready now, on Plans.
+    await expect(action(page, 'ready')).toHaveText('Ready now: Nest for Twigjack\u203a');
+    await expect(selected(page)).toHaveAccessibleName('Gear');
+    await expect(selected(page).locator('.hw-frame-dot')).toHaveCount(0);
+    await expect(menu(page).locator('[role="tab"][data-tab="plans"]')).toHaveAccessibleName(
+      'Plans, 1 ready',
+    );
+    await expectFocusInBook(page);
+    await action(page, 'ready').click();
+    await expect(selected(page)).toHaveText(/Plans/);
+    await expect(up(page, 'plan:nest').locator('.hw-up-start')).toBeFocused();
+  });
+
+  test('with nothing ready the line names the nearest thing and the one good it wants', async ({
+    page,
+  }) => {
+    await laterDay(page, { wood: 3 });
+    await page.evaluate(() => {
+      const hook = (
+        window as unknown as { __hwHearth: HearthHook & { state(): { plans: string[] } } }
+      ).__hwHearth;
+      hook.state().plans.length = 0;
+      hook.changed();
+    });
+    await page.waitForTimeout(700);
+    await expect(menuButton(page).locator('.hw-menu-dot')).toBeHidden();
+    await tap(page, 'Escape');
+    await expect(action(page, 'ready')).toHaveText('Nearest: Bound staff, 3 more wood\u203a');
+    await expect(menu(page).locator('.hw-frame-dot')).toHaveCount(0);
+    const short = up(page, 'gear:staff');
+    await expect(short).toHaveAttribute('data-state', 'short');
+    await expect(short).toContainText('Not yet');
+    await expect(short.locator('.hw-up-line').last()).toHaveText(/^3 more wood\. .+/);
+    await tab(page, 'Settings').click();
+    await action(page, 'ready').click();
+    await expect(selected(page)).toHaveText(/Gear/);
+    await expectFocusInBook(page);
+    await expectNoFrost(page);
+    await shot(page, 'menus-r8/1280-keys-nearest');
+  });
+
+  test('the opening has no "Ready now" line until there is something to say', async ({ page }) => {
+    await boot(page);
+    await startStory(page);
+    await expect(menuButton(page).locator('.hw-menu-dot')).toBeHidden();
+    await tap(page, 'Escape');
+    await expect(menu(page)).toBeVisible();
+    await expect(action(page, 'ready')).toHaveCount(0);
+  });
+
   test('the map has no menu: Esc walks back to the hearth', async ({ page }) => {
     await boot(page, `${DEV_URL}?scene=hearth`);
     await expect(screen(page, 'hearth')).toBeVisible();
@@ -659,6 +757,25 @@ test.describe('the menu, by touch at 667×375', () => {
     await close.tap();
     await expect(menu(page)).toHaveCount(0);
     await expect(menuButton(page)).toHaveCount(1);
+  });
+
+  test('the five-second test on a phone: all of it on the first screen', async ({ page }) => {
+    await laterDay(page, { wood: 9, fibre: 2 });
+    await expect(menuButton(page).locator('.hw-menu-dot')).toBeVisible();
+    await menuButton(page).tap();
+    await fiveSeconds(page, '667-touch');
+    const line = await action(page, 'ready').boundingBox();
+    expect(line?.height ?? 0).toBeGreaterThanOrEqual(44);
+    // Every page of the home book, read on the phone.
+    for (const id of ['hearth', 'keepers', 'plans']) {
+      await menu(page).locator(`[role="tab"][data-tab="${id}"]`).tap();
+      await expect(pageBody(page, id)).toBeVisible();
+      await expectNoFrost(page);
+      await expectFits(page);
+      await shot(page, `menus-r8/667-touch-${id}`);
+    }
+    await menu(page).locator('[role="tab"][data-tab="gear"]').tap();
+    await shot(page, 'menus-r8/667-touch-gear');
   });
 
   test('on the road the same button opens the same book', async ({ page }) => {
