@@ -158,6 +158,8 @@ const CSS = /* css */ `
  * Settings ends on Reset story and Close, and that row never leaves: with the touch rows the
  * page is taller than a laptop's screen too, and at the largest text taller than any.
  */
+/* A row brought into view (by Tab, or by a scroll to it) stops above that row, not under it. */
+.tc-overlay .hw-settings-panel { scroll-padding-bottom: 120px; }
 .tc-overlay .hw-settings > .hw-row[data-split] {
   position: sticky; bottom: -37px; z-index: 3; margin: 0 -8px -37px; padding: 10px 8px 37px;
   background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
