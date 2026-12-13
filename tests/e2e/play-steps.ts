@@ -505,13 +505,18 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
         break;
       }
       await tap(page, 'e');
-      await expect(panel(page, 'hw-store-panel')).toBeVisible();
-      const fill = action(page, 'pack-fill');
-      if (await fill.isEnabled()) {
-        await fill.click();
+      await page.waitForTimeout(300);
+      // One press at the store tops the pack up; the panel only opens when there is nothing to add.
+      if ((await panel(page, 'hw-store-panel').count()) === 0) {
         out.packed = true;
+      } else {
+        const fill = action(page, 'pack-fill');
+        if (await fill.isEnabled()) {
+          await fill.click();
+          out.packed = true;
+        }
+        await closePanel(page);
       }
-      await closePanel(page);
     } else if (step === 'openLedger') {
       await tap(page, 'Tab');
       await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
