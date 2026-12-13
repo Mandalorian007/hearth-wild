@@ -342,3 +342,10 @@ code as it is.
   6. **Room.** The warm circle is 700 px plus 80 a level. Buildings can be moved, free and at once. "Lit" stays "the middle is in the light", with the ghost's dark part drawn. The lantern post waits until the larger circle and moving have been played. Levels come no earlier.
 - **Why:** Measured: holding Strike is the fastest way through six of seven Wardens; the traveller's bench hold is 18 to 65 s of standing still; free lit room does not grow for three homecomings while buildings triple.
 - **Source:** `docs/design/wardens.md`, `gear-and-craft.md`, `hearth-space.md`.
+
+## D-050 One shared moment for everything won
+- **Date:** 2026-12-13
+- **Status:** Built (`ui/moment.ts`); not yet called by any scene
+- **Decision:** `showMoment` is the one way the game says "you got something". Size goes by kind: a building finished is small (a chip that never takes input); gear is medium; a blessing, a keeper come home, a hearth level and a Warden freed are large. Medium and large ignore all input for the first 700 ms, then one press lets go. Moments queue and never stack. Gold only. With less motion it is one short fade. The caller hands its own toast and fanfare over to the moment so two never overlap.
+- **Why:** The player: "There is no animation or hell yeah effect when you get something."
+- **Source:** `docs/workstreams/moment-r7.md`.

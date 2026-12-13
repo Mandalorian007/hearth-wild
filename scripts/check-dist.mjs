@@ -25,11 +25,11 @@ const FORBIDDEN_TEXT = [
     /\.(?:get|has)\(\s*["'`](?:scene|nogpu|bot|seed|kit|dest|stage|region|chapter|woke)["'`]\s*\)/g,
     'a dev route query read',
   ],
-  [/createUiKitScene|createGalleryScene|createAudioScene/g, 'a dev scene factory'],
-  [/data-kit\b|gallery-labels|gallery-ref/g, 'dev scene markup'],
+  [/createUiKitScene|createGalleryScene|createAudioScene|createMomentScene/g, 'a dev scene factory'],
+  [/data-kit\b|gallery-labels|gallery-ref|moment-room/g, 'dev scene markup'],
   [/__APP_(?:VERSION|COMMIT)__/g, 'a build-time global left unreplaced'],
 ];
-const FORBIDDEN_FILE = /gallery|audio-scene|ui-kit/i;
+const FORBIDDEN_FILE = /gallery|audio-scene|ui-kit|moment-scene/i;
 const TEXT_FILE = /\.(?:js|mjs|css|html|json|map|txt|svg)$/;
 
 function walk(dir, out = []) {
