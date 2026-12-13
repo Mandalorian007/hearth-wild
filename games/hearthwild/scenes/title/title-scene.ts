@@ -236,6 +236,8 @@ export class TitleScene implements GameScene {
   private newStory(): void {
     const { ctx } = this;
     if (!ctx.flow.canContinue) {
+      // A new story wears nothing yet: not the look of the story played before it.
+      ctx.art?.wear(0, 0, 0);
       ctx.flow.newStory();
       return;
     }
@@ -244,7 +246,10 @@ export class TitleScene implements GameScene {
       body: line('shell.newStory.confirmBody'),
       yes: line('shell.newStory.confirmYes'),
       no: line('shell.newStory.confirmNo'),
-      onYes: () => ctx.flow.newStory(),
+      onYes: () => {
+        ctx.art?.wear(0, 0, 0);
+        ctx.flow.newStory();
+      },
     });
   }
 }

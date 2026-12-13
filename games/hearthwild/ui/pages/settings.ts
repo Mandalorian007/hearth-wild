@@ -124,6 +124,8 @@ export function settingsPage(ctx: GameCtx, opts: SettingsPageOptions = {}): Fram
         no: line('shell.settings.resetNo'),
         onYes: () => {
           ctx.ui.stack.clear();
+          // The story starts over wearing nothing, not the gear of the one let go.
+          ctx.art?.wear(0, 0, 0);
           ctx.flow.resetStory();
           toast(ctx, line('shell.settings.resetDone'), 'info');
         },
