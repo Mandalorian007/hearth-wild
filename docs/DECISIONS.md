@@ -280,3 +280,17 @@ code as it is.
 - **Why:** The cold touch review found a finger held on Pick turned into a walk order, tap to walk gathered without the hold every other mode needs, the fixed stick sat on the dark side bar, the stage arrow landed under the stick in left-handed play, and a stick held through the Warden exit startled the meadow creature at once.
 - **Source:** `docs/workstreams/touch-r5.md`.
 
+
+## D-042 The hearth keeps a supper, fights like the road, and says how long
+- **Date:** 2026-12-13
+- **Status:** Stands
+- **Decision:** (a) The store keeps one supper's worth of berries: Pack one and Fill stop at the reserve and say why; berries picked by hand still go to the pack; a keeper that went hungry can be fed from the pack at the store, and the chip says so. (b) At the hearth, Strike turns to a Hollow up to 520 px away and steps in, a hit lands when the bodies touch, held Strike keeps swinging, and "Too far" shows only past real reach. (c) At a site or bench the hearth says how many seconds are left, and whether a keeper finishes it without the traveller; the traveller crafts at rate 2 (a staff alone takes about 30 s). The chip asks for hands only on a nest or a plan no keeper will raise. (d) Building reach 115 px from the box edge, keeper reach 125 px; the thing in reach is published as `data-reach`. (e) The road south of the hearth is kept clear of buildings, and the level-1 warm circle is 640 px.
+- **Why:** The keyboard cold review found "Fill your pack" emptied supper so a keeper went hungry and its blessing dimmed, the hearth Hollow fought unlike the road's, waiting was a silent hold with no end in sight, and reach was tight on touch. A build rate of 3 was proposed and not taken: it breaks the campaign lantern band and the Warden time bound.
+- **Source:** `docs/workstreams/hearth-r5.md`.
+
+## D-043 Wardens are targeted and told plainly; brambles are never frost; no press is silent
+- **Date:** 2026-12-13
+- **Status:** Stands
+- **Decision:** (a) Auto-target never picks a figure out of the fight; it prefers a live, unshielded Warden in reach within 90° of facing. (b) One Warden strip carries name, round pips, round, guard bar and guard note; the objective chip hides while it shows; each round's guard starts full and its label flashes. (c) A dash lane shows frost chevrons that light as the dash nears, and the first Warden blow that lands explains itself once. (d) Frost is decided by one rule, `isHarm`: thorns, burning and gale are harm; brambles and puddles are slow ground, drawn bark brown. (e) A dimmed blessing still casts, one tier lower and never below I; a press on a cooling slot says it is not ready. (f) The carry line counts loot and Light banked in earlier stages. Warden numbers were measured, not changed: standing and holding Strike falls to Gale's double dash every time (P-1 open).
+- **Why:** The cold reviews found the Warden auto-target picked the out-of-fight figure, its state was spread over several chips, a "32-flame hit" was a double dash nobody saw coming, brambles drew as a frost disc, and dimmed or cooling slots did nothing on a press.
+- **Source:** `docs/workstreams/road-r5.md`.
