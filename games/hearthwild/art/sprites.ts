@@ -1,0 +1,232 @@
+// The sprite registry: every character, enemy, building and prop the Stage can draw, with its
+// poses. Pure data and painters (no DOM), so the id coverage is unit-tested in Node.
+import { BUILDINGS, type BuildingId, ELEMENTS, KEEPERS, type KeeperId } from '../rules/types';
+import {
+  BOIL_PERIOD,
+  c,
+  dab,
+  type ElementKey,
+  heart,
+  INK,
+  type Painter,
+  type PaintOpts,
+  put,
+  spark4,
+} from './ink';
+import { grub, hero, hollow, kiln, moss, moth, pail, twig, wright } from './painters/characters';
+import { brute, companion, flit, spitter, wick } from './painters/hollows';
+import { elementRing, PLAN, PROP_PAINTERS, planGhost, TREES, treePainter } from './painters/props';
+import { warden } from './painters/wardens';
+
+/** The five common Hollows. `rules/types.ts` has no enemy ids, so the art names them. */
+export const ENEMIES = ['stalker', 'flit', 'spitter', 'brute', 'wick'] as const;
+export type EnemyId = (typeof ENEMIES)[number];
+
+export interface PoseDef {
+  /** Frames baked. */
+  n: number;
+  /** Playback rate. */
+  fps: number;
+  /** Plays once and holds the last frame (drive it with `progress`), or loops. */
+  once?: boolean;
+  /** Paint options of frame `i`; `t` is the artifact's time for that frame. */
+  at(i: number, n: number): PaintOpts;
+}
+export interface SpriteDef {
+  id: string;
+  paint: Painter;
+  /** Painted scale, as the artifact places the figure. */
+  scale: number;
+  /** Bake resolution in pixels per unit (3 = one texel per pixel at 1080p). */
+  res: number;
+  poses: Record<string, PoseDef>;
+  /** Contact shadow radius in units (0 = none; props paint their own). */
+  shadow: number;
+}
+
+const still = (o: PaintOpts = {}, n = 3): PoseDef => ({
+  n,
+  fps: 1 / BOIL_PERIOD,
+  at: (i) => ({ blink: 0, ...o, t: 1 + i * BOIL_PERIOD }),
+});
+const idle = (o: PaintOpts = {}): PoseDef => still(o, 6);
+const cycle = (n: number, fps: number, o: PaintOpts): PoseDef => ({
+  n,
+  fps,
+  at: (i) => ({ blink: 0, ...o, step: i / n, t: 1 + i / fps }),
+});
+const once = (n: number, fps: number, o: PaintOpts): PoseDef => ({
+  n,
+  fps,
+  once: true,
+  at: (i) => ({ blink: 0, ...o, u: n > 1 ? i / (n - 1) : 1, t: 1 + i / fps }),
+});
+
+const KEEPER_PAINT: Record<KeeperId, readonly [Painter, number]> = {
+  twigjack: [twig, 1.25],
+  tumblemoss: [moss, 1.1],
+  pailican: [pail, 1.1],
+  grubble: [grub, 1.15],
+  kilnback: [kiln, 1.15],
+  glimmoth: [moth, 1.1],
+};
+function keeperPoses(): Record<string, PoseDef> {
+  return {
+    idle: idle(),
+    blink: still({ blink: 1 }, 1),
+    walk: cycle(6, 9, { walk: 1 }),
+    carry: cycle(6, 9, { walk: 1, carry: 1 }),
+    work: cycle(6, 8, { work: 1, swing: 1, full: 1 }),
+    happy: still({ happy: 1 }),
+    eat: cycle(4, 6, { eat: 1 }),
+    sleep: still({ sleep: 1 }),
+    startled: still({ startled: 1 }, 2),
+  };
+}
+function enemyPoses(): Record<string, PoseDef> {
+  return {
+    idle: idle(),
+    walk: cycle(6, 9, { walk: 1 }),
+    windup: still({ pose: 'windup' }),
+    attack: once(3, 12, { pose: 'attack' }),
+    hurt: still({ hurt: 1, pose: 'hurt' }, 2),
+    broken: still({ broken: 1 }),
+  };
+}
+
+const defs: SpriteDef[] = [];
+function def(
+  id: string,
+  paint: Painter,
+  poses: Record<string, PoseDef>,
+  scale = 1,
+  shadow = 0,
+  res = 3,
+): void {
+  defs.push({ id, paint, scale, res, poses, shadow });
+}
+
+def(
+  'hero',
+  hero,
+  {
+    idle: idle(),
+    blink: still({ blink: 1 }, 1),
+    walk: cycle(8, 11, { walk: 1 }),
+    strike1: once(5, 18, { pose: 'strike1' }),
+    strike2: once(5, 18, { pose: 'strike2' }),
+    strike3: once(6, 16, { pose: 'strike3' }),
+    sidestep: once(3, 14, { pose: 'sidestep' }),
+    hurt: still({ pose: 'hurt' }, 2),
+    kneel: still({ pose: 'kneel' }),
+    offer: still({ noLantern: 1, berry: 1, sy: 0.88 }),
+  },
+  1.12,
+);
+for (const k of KEEPERS) def(k, KEEPER_PAINT[k][0], keeperPoses(), KEEPER_PAINT[k][1]);
+def('stalker', hollow, enemyPoses());
+def('flit', flit, enemyPoses());
+def('spitter', spitter, enemyPoses());
+def('brute', brute, enemyPoses(), 1, 0, 2.5);
+def('wick', wick, { idle: idle(), hurt: still({ hurt: 1 }, 2), broken: still({ broken: 1 }) });
+for (const k of KEEPERS) def(`hollow.${k}`, companion(k), enemyPoses(), 1, 0, 2);
+for (const e of ELEMENTS) def(`warden.${e}`, warden(e as ElementKey), enemyPoses(), 1.3, 0, 2);
+def('ringwright', wright, enemyPoses(), 1.5, 0, 2);
+
+/** Building id → the prop painter that draws it. */
+const BUILDING_PAINT: Record<BuildingId, string> = {
+  nest: 'nest',
+  storeShelf: 'storeShelf',
+  gardenBed: 'gardenBed',
+  sawmill: 'sawmill',
+  still: 'still',
+  quarry: 'quarry',
+  forge: 'forge',
+  dynamo: 'dynamo',
+  mendingBench: 'mendingBench',
+  trough: 'trough',
+};
+/** Buildings whose `work` pose moves (fire, wheel, arcs). */
+const ANIMATED = new Set(['forge', 'sawmill', 'dynamo', 'still']);
+for (const b of BUILDINGS) {
+  const paint = PROP_PAINTERS[BUILDING_PAINT[b]]!;
+  if (!PLAN[b]) throw new Error(`sprites: building ${b} has no plan silhouette`);
+  def(b, (t, o) => (o.pose === 'plan' ? planGhost(b, o.u || 0) : paint(t, o)), {
+    idle: ANIMATED.has(b) && b !== 'sawmill' && b !== 'dynamo' ? cycle(6, 9, {}) : still(),
+    work: ANIMATED.has(b) ? cycle(6, 9, { work: 1 }) : still({ work: 1 }),
+    plan: {
+      n: 4,
+      fps: 6,
+      at: (i) => ({ pose: 'plan', u: i / 4, t: 1 }),
+    },
+  });
+}
+for (const k of Object.keys(TREES)) def(`tree.${k}`, treePainter(k), { idle: still() });
+for (const k of [
+  'deadTree',
+  'hut',
+  'chest',
+  'deadwood',
+  'looseStone',
+  'ore',
+  'reeds',
+  'roadSign',
+  'lantern',
+]) {
+  def(k, PROP_PAINTERS[k]!, { idle: still() });
+}
+def('hearth', PROP_PAINTERS.hearth!, {
+  idle: cycle(6, 1 / BOIL_PERIOD, {}),
+  cold: still({ pose: 'cold' }),
+});
+// `cold` uses the unlit hearth painter.
+{
+  const d = defs[defs.length - 1]!;
+  const lit = d.paint;
+  const cold = PROP_PAINTERS.hearthCold!;
+  d.paint = (t, o) => (o.pose === 'cold' ? cold(t, o) : lit(t, o));
+}
+def('lamp', PROP_PAINTERS.lamp!, { idle: still(), unlit: still({ kind: 1 }) });
+def('berryBush', PROP_PAINTERS.berryBush!, { idle: still(), picked: still({ kind: 1 }) });
+for (const e of ELEMENTS) def(`ring.${e}`, () => elementRing(e as ElementKey), { idle: still() });
+
+// Small marks for the unlit effects layer.
+def('fx.heart', () => heart(0, -4, 4, 1), { idle: still() });
+def('fx.spark', () => spark4(0, -5, 4), { idle: still() });
+def('fx.spark.cold', () => spark4(0, -5, 4, '#bfeee6'), { idle: still() });
+def(
+  'fx.zee',
+  () => {
+    c.fillStyle = '#f6ead0';
+    c.font = 'italic 15px "Iowan Old Style","Palatino Linotype",Georgia,serif';
+    c.fillText('z', -3, -2);
+  },
+  { idle: still({}, 1) },
+);
+def(
+  'fx.berry',
+  () => {
+    dab(0, -3, 2.9, 2.9, INK);
+    dab(0, -3, 2.2, 2.2, '#d9623a');
+    dab(-0.7, -3.8, 0.7, 0.7, '#f6c9b0');
+  },
+  { idle: still({}, 1) },
+);
+
+/** Every sprite the atlas bakes, in bake order. */
+export const SPRITES: readonly SpriteDef[] = defs;
+const BY_ID = new Map(defs.map((d) => [d.id, d]));
+export function spriteDef(id: string): SpriteDef | undefined {
+  return BY_ID.get(id);
+}
+export function spriteIds(): string[] {
+  return defs.map((d) => d.id);
+}
+
+/** Paint one frame of a sprite at the origin (feet at 0,0), in units, into the current ctx. */
+export function paintFrame(d: SpriteDef, pose: PoseDef, i: number): void {
+  const o = pose.at(i, pose.n);
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  put(d.paint, 0, 0, d.scale, 1, o.t ?? 1, o);
+}
