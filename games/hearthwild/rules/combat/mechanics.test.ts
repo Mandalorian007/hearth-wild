@@ -721,6 +721,33 @@ describe('Wardens', () => {
     expect(s.status).toBe('cleared');
   });
 
+  it('Ashmother: letting go of the ring drains the hold, it does not snap to empty', () => {
+    const { s, w, comp } = withWarden('ashmother');
+    damageHollow(s, w, 99999, 'strike');
+    damageHollow(s, w, 99999, 'strike');
+    damageHollow(s, w, 99999, 'strike');
+    expect(s.status).toBe('ringReturn');
+    s.traveller.x = comp.x - 100;
+    s.traveller.y = comp.y;
+    run(s, TRAVELLER.returnRing.hold * 0.8, { interact: true });
+    const full = s.traveller.holdProgress;
+    expect(full).toBeGreaterThan(0.7);
+    expect(full).toBeLessThan(1);
+    // One step after letting go the ring is a little lower, not gone.
+    run(s, DT);
+    expect(s.traveller.holdProgress).toBeCloseTo(full - DT / GATHER.drain, 5);
+    // Holding again picks it up from where it had drained to.
+    const mid = s.traveller.holdProgress;
+    run(s, DT, { interact: true });
+    expect(s.traveller.holdProgress).toBeGreaterThan(mid);
+    // Let go for the whole drain: empty, and nothing was given back.
+    const ev = run(s, full * GATHER.drain + 0.1);
+    expect(s.traveller.holdProgress).toBe(0);
+    expect(s.traveller.holdNode).toBe(-1);
+    expect(ofType(ev, 'ringReturned')).toHaveLength(0);
+    expect(s.status).toBe('ringReturn');
+  });
+
   it('the Ringwright spends six rings in order, then all, and ends in the choice', () => {
     const { s, w } = withWarden('ringwright');
     const rings: string[] = [];

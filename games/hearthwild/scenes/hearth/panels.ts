@@ -97,6 +97,11 @@ export class HomePanels {
   private redraw: (() => void) | null = null;
   /** The line under the open panel that answers the last thing done in it. */
   private said: HTMLElement | null = null;
+  /**
+   * The panel the open one was opened from (gear from the hearthstone, plans from the ledger):
+   * closing the open one goes back to it, so Escape closes one layer at a time.
+   */
+  private back: (() => void) | null = null;
 
   constructor(
     private readonly ctx: GameCtx,
@@ -107,7 +112,9 @@ export class HomePanels {
     return this.handle?.open ? this.name : null;
   }
 
+  /** Close the open panel and whatever it was opened from. */
   close(): void {
+    this.back = null;
     this.handle?.close();
   }
 
@@ -123,7 +130,9 @@ export class HomePanels {
     title: string,
     render: (root: HTMLElement) => void,
     focus?: string,
+    back?: () => void,
   ): void {
+    this.back = null;
     this.handle?.close();
     const root = h('div', { class: 'hw-live' });
     const draw = (): void => {
@@ -153,16 +162,21 @@ export class HomePanels {
       className: `hw-home-panel hw-${name}-panel`,
       initialFocus: first ?? undefined,
       onClose: () => {
+        let goBack: (() => void) | null = null;
         if (this.handle === handle) {
           this.handle = null;
           this.name = null;
           this.redraw = null;
           this.said = null;
+          goBack = this.back;
+          this.back = null;
         }
         this.host.closed(name);
+        goBack?.();
       },
     });
     this.handle = handle;
+    this.back = back ?? null;
     this.name = name;
     this.redraw = draw;
     this.said = said;
@@ -248,13 +262,14 @@ export class HomePanels {
       'div',
       { class: 'hw-row', 'data-end': '' },
       ...extra,
-      this.act('close', line('ui.common.close'), () => this.close()),
+      this.act('close', line('ui.common.close'), () => this.handle?.close()),
     );
   }
 
   // ── Plans ──────────────────────────────────────────────────────────────────────────────
 
-  plans(): void {
+  /** `back`: where closing it returns to, when it was opened from another panel. */
+  plans(back?: () => void): void {
     this.show(
       'plans',
       line('ui.plans.title'),
@@ -372,6 +387,7 @@ export class HomePanels {
         root.append(this.closeRow());
       },
       undefined,
+      back,
     );
   }
 
@@ -497,68 +513,78 @@ export class HomePanels {
 
   // ── The ledger ─────────────────────────────────────────────────────────────────────────
 
-  ledger(): void {
-    this.show('ledger', line('ui.ledger.title'), (root) => {
-      const state = this.host.state();
-      const rows = ledgerRows(state);
-      if (rows.length === 0) {
+  /** `focus`: the button to start on (coming back from a panel it opened). */
+  ledger(focus?: string): void {
+    this.show(
+      'ledger',
+      line('ui.ledger.title'),
+      (root) => {
+        const state = this.host.state();
+        const rows = ledgerRows(state);
+        if (rows.length === 0) {
+          root.append(
+            p(null, line('ui.ledger.empty')),
+            p('hw-dim', line('hearthScene.ledger.early')),
+            this.closeRow(),
+          );
+          return;
+        }
+        const comfort = line(`ui.ledger.comfort.${comfortOf(state)}`);
+        const food = state.stock.berries;
         root.append(
-          p(null, line('ui.ledger.empty')),
-          p('hw-dim', line('hearthScene.ledger.early')),
-          this.closeRow(),
+          p(
+            'hw-lead',
+            rows.length === 1
+              ? line('ui.ledger.summaryOne', { food, comfort })
+              : line('ui.ledger.summary', { keepers: rows.length, food, comfort }),
+          ),
         );
-        return;
-      }
-      const comfort = line(`ui.ledger.comfort.${comfortOf(state)}`);
-      const food = state.stock.berries;
-      root.append(
-        p(
-          'hw-lead',
-          rows.length === 1
-            ? line('ui.ledger.summaryOne', { food, comfort })
-            : line('ui.ledger.summary', { keepers: rows.length, food, comfort }),
-        ),
-      );
-      const head = h('tr');
-      for (const id of ['keeper', 'doing', 'state', 'blessing', 'job']) {
-        head.append(h('th', { scope: 'col' }, line(`ui.ledger.head.${id}`)));
-      }
-      const table = h('table', { class: 'hw-ledger' }, h('thead', null, head));
-      const tbody = h('tbody');
-      for (const row of rows) {
-        const stateCell = h('td', null, ref(row.state));
-        if (row.fix) stateCell.append(p(fixTone(row.state.id), ref(row.fix)));
-        const b = row.blessing;
-        const blessCell = h(
-          'td',
-          null,
-          `${BLESSING_NAMES[b.blessing]} · ${line(tierName(b.effectiveTier))}`,
+        const head = h('tr');
+        for (const id of ['keeper', 'doing', 'state', 'blessing', 'job']) {
+          head.append(h('th', { scope: 'col' }, line(`ui.ledger.head.${id}`)));
+        }
+        const table = h('table', { class: 'hw-ledger' }, h('thead', null, head));
+        const tbody = h('tbody');
+        for (const row of rows) {
+          const stateCell = h('td', null, ref(row.state));
+          if (row.fix) stateCell.append(p(fixTone(row.state.id), ref(row.fix)));
+          const b = row.blessing;
+          const blessCell = h(
+            'td',
+            null,
+            `${BLESSING_NAMES[b.blessing]} · ${line(tierName(b.effectiveTier))}`,
+          );
+          const note = this.blessingNote(row);
+          if (note) blessCell.append(note);
+          const who = h(
+            'div',
+            { class: 'hw-who' },
+            this.icon(`keeper:${row.keeper}`, 52),
+            h('span', null, KEEPER_NAMES[row.keeper]),
+          );
+          const tr = h(
+            'tr',
+            { 'data-keeper': row.keeper },
+            h('td', null, who),
+            h('td', null, this.host.doing(row.keeper, ref(row.doing))),
+            stateCell,
+            blessCell,
+            h('td', null, this.pinSeg(row, `pin-${row.keeper}-`), ...this.jobNotes(row, false)),
+          );
+          tbody.append(tr);
+        }
+        table.append(tbody);
+        root.append(
+          table,
+          this.closeRow(
+            this.act('open-plans', line('hearthScene.button.plans'), () =>
+              this.plans(() => this.ledger('open-plans')),
+            ),
+          ),
         );
-        const note = this.blessingNote(row);
-        if (note) blessCell.append(note);
-        const who = h(
-          'div',
-          { class: 'hw-who' },
-          this.icon(`keeper:${row.keeper}`, 52),
-          h('span', null, KEEPER_NAMES[row.keeper]),
-        );
-        const tr = h(
-          'tr',
-          { 'data-keeper': row.keeper },
-          h('td', null, who),
-          h('td', null, this.host.doing(row.keeper, ref(row.doing))),
-          stateCell,
-          blessCell,
-          h('td', null, this.pinSeg(row, `pin-${row.keeper}-`), ...this.jobNotes(row, false)),
-        );
-        tbody.append(tr);
-      }
-      table.append(tbody);
-      root.append(
-        table,
-        this.closeRow(this.act('open-plans', line('hearthScene.button.plans'), () => this.plans())),
-      );
-    });
+      },
+      focus,
+    );
   }
 
   // ── The hearthstone ────────────────────────────────────────────────────────────────────
@@ -599,7 +625,8 @@ export class HomePanels {
     return out;
   }
 
-  hearthstone(): void {
+  /** `focus`: the button to start on (coming back from a panel it opened). */
+  hearthstone(focus?: string): void {
     this.show(
       'hearthstone',
       line('ui.hearthstone.title'),
@@ -728,7 +755,9 @@ export class HomePanels {
         );
 
         const foot: HTMLElement[] = [
-          this.act('open-gear', line('ui.hearthstone.gear'), () => this.gear()),
+          this.act('open-gear', line('ui.hearthstone.gear'), () =>
+            this.gear(() => this.hearthstone('open-gear')),
+          ),
         ];
         if (!this.host.tutorial()) {
           foot.push(
@@ -743,83 +772,94 @@ export class HomePanels {
           root.append(p('hw-dim', line('ui.hearthstone.rest.hint')));
         }
       },
-      undefined,
+      focus,
     );
   }
 
   // ── Gear ───────────────────────────────────────────────────────────────────────────────
 
-  gear(): void {
-    this.show('gear', line('hearthScene.gear.title'), (root) => {
-      const state = this.host.state();
-      root.append(p('hw-lead', line('ui.forge.lead')));
-      const cards = h('div', { class: 'hw-cards', 'data-gear': '' });
-      for (const row of gearRows(state)) {
-        const names = GEAR_NAMES[row.gear] as readonly string[];
-        const body = h('div', { class: 'hw-card-body' });
-        body.append(
-          h(
-            'h4',
-            null,
-            line(`ui.forge.${row.gear}`),
-            h('small', null, line(`ui.forge.${row.gear}.effect`)),
-          ),
-          p(null, `${line('ui.forge.now')}: ${names[row.level] ?? ''}`),
-        );
-        let iconOf: BuildingId = 'sawmill';
-        if (row.progress !== null) {
-          const step = GEAR_DEFS[row.gear][row.level];
-          if (step) iconOf = step.at;
+  /** `back`: where closing it returns to, when it was opened from another panel. */
+  gear(back?: () => void): void {
+    this.show(
+      'gear',
+      line('hearthScene.gear.title'),
+      (root) => {
+        const state = this.host.state();
+        root.append(p('hw-lead', line('ui.forge.lead')));
+        const cards = h('div', { class: 'hw-cards', 'data-gear': '' });
+        for (const row of gearRows(state)) {
+          const names = GEAR_NAMES[row.gear] as readonly string[];
+          const body = h('div', { class: 'hw-card-body' });
           body.append(
-            p(null, `${line('ui.forge.working')}: ${names[row.level + 1] ?? ''}`),
-            this.bar(row.progress),
-          );
-        } else if (row.next) {
-          const next = row.next;
-          iconOf = next.at;
-          body.append(
-            p(null, `${line('ui.forge.next')}: ${names[next.level] ?? ''}`),
-            p(
-              'hw-dim',
-              line('hearthScene.gear.maker', {
-                keeper: KEEPER_NAMES[next.maker],
-                building: BUILDING_NAMES[next.at],
-              }),
+            h(
+              'h4',
+              null,
+              line(`ui.forge.${row.gear}`),
+              h('small', null, line(`ui.forge.${row.gear}.effect`)),
             ),
-            this.costs(next.cost),
+            p(null, `${line('ui.forge.now')}: ${names[row.level] ?? ''}`),
           );
-          const why = next.locked ? ref(next.locked) : next.affordable ? '' : hearthLine('no.cost');
-          const go = this.act(
-            `gear-${row.gear}`,
-            line('ui.forge.ask'),
-            () => {
-              const r = queueUpgrade(this.host.state(), row.gear);
-              if (!r.ok) {
-                this.refuse({ id: r.reason, params: r.params });
-                return;
-              }
-              this.ctx.sfx('buildKnock');
-              this.say(
-                line('hearthScene.toast.asked', {
+          let iconOf: BuildingId = 'sawmill';
+          if (row.progress !== null) {
+            const step = GEAR_DEFS[row.gear][row.level];
+            if (step) iconOf = step.at;
+            body.append(
+              p(null, `${line('ui.forge.working')}: ${names[row.level + 1] ?? ''}`),
+              this.bar(row.progress),
+            );
+          } else if (row.next) {
+            const next = row.next;
+            iconOf = next.at;
+            body.append(
+              p(null, `${line('ui.forge.next')}: ${names[next.level] ?? ''}`),
+              p(
+                'hw-dim',
+                line('hearthScene.gear.maker', {
                   keeper: KEEPER_NAMES[next.maker],
                   building: BUILDING_NAMES[next.at],
                 }),
-                'good',
-              );
-              this.did();
-            },
-            { primary: true, disabled: why !== '' },
-          );
-          const foot = h('div', { class: 'hw-row' }, go);
-          if (why) foot.append(h('span', { class: 'hw-why' }, why));
-          body.append(foot);
-        } else {
-          body.append(p('hw-good', line('ui.forge.best')));
+              ),
+              this.costs(next.cost),
+            );
+            const why = next.locked
+              ? ref(next.locked)
+              : next.affordable
+                ? ''
+                : hearthLine('no.cost');
+            const go = this.act(
+              `gear-${row.gear}`,
+              line('ui.forge.ask'),
+              () => {
+                const r = queueUpgrade(this.host.state(), row.gear);
+                if (!r.ok) {
+                  this.refuse({ id: r.reason, params: r.params });
+                  return;
+                }
+                this.ctx.sfx('buildKnock');
+                this.say(
+                  line('hearthScene.toast.asked', {
+                    keeper: KEEPER_NAMES[next.maker],
+                    building: BUILDING_NAMES[next.at],
+                  }),
+                  'good',
+                );
+                this.did();
+              },
+              { primary: true, disabled: why !== '' },
+            );
+            const foot = h('div', { class: 'hw-row' }, go);
+            if (why) foot.append(h('span', { class: 'hw-why' }, why));
+            body.append(foot);
+          } else {
+            body.append(p('hw-good', line('ui.forge.best')));
+          }
+          cards.append(h('div', { class: 'hw-card' }, this.icon(`building:${iconOf}`, 64), body));
         }
-        cards.append(h('div', { class: 'hw-card' }, this.icon(`building:${iconOf}`, 64), body));
-      }
-      root.append(cards, this.closeRow());
-    });
+        root.append(cards, this.closeRow());
+      },
+      undefined,
+      back,
+    );
   }
 
   // ── The store and the pack ─────────────────────────────────────────────────────────────

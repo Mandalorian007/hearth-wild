@@ -201,6 +201,62 @@ describe('offering', () => {
     }
   });
 
+  it('a first meadow: the first mistimed offer costs nothing and is said once', () => {
+    for (const keeper of KEEPERS) {
+      const s = createBefriend(keeper, 6, 4, true);
+      const before = s.trust;
+      const ev = offer(s, 130);
+      expect(ev).toContainEqual({ type: 'taught', mood: 'wary' });
+      expect(ev.some((e) => e.type === 'grudging' || e.type === 'startle')).toBe(false);
+      expect(s.berries).toBe(4);
+      expect(s.berriesSpent).toBe(0);
+      expect(s.offers).toBe(0);
+      expect(s.pushed).toBe(false);
+      expect(s.mood).toBe('wary');
+      // Standing still through the step earned its patience and nothing else moved.
+      expect(s.trust - before).toBeLessThanOrEqual(BEFRIEND[keeper].patience * DT + 1e-9);
+      // The lesson is given once: the next push is the real thing.
+      expect(s.lesson).toBe(false);
+      const next = offer(s, 130);
+      expect(next.some((e) => e.type === 'taught')).toBe(false);
+      expect(next).toContainEqual({
+        type: 'grudging',
+        gain: BEFRIEND[keeper].grudging,
+        hand: false,
+      });
+      expect(s.berries).toBe(3);
+    }
+  });
+
+  it('a first meadow: a first offer at a startled creature is free too', () => {
+    const s = createBefriend('twigjack', 6, 4, true);
+    s.trust = 0.5;
+    s.mood = 'startled';
+    s.moodFor = 2;
+    const ev = offer(s);
+    expect(ev).toContainEqual({ type: 'taught', mood: 'startled' });
+    expect(s.trust).toBeCloseTo(0.5, 6);
+    expect(s.berries).toBe(4);
+    expect(offer(s).some((e) => e.type === 'shied')).toBe(true);
+  });
+
+  it('a first meadow: an offer out of reach or well timed does not use the lesson up', () => {
+    const s = createBefriend('twigjack', 6, 4, true);
+    expect(offer(s, 9999)).toContainEqual({ type: 'tooFar' });
+    expect(s.lesson).toBe(true);
+    run(s, input(), (x) => x.mood === 'curious');
+    expect(offer(s).some((e) => e.type === 'glad')).toBe(true);
+    expect(s.lesson).toBe(true);
+    expect(s.berries).toBe(3);
+  });
+
+  it('later meadows charge from the first push (no lesson)', () => {
+    const s = createBefriend('twigjack', 6, 4);
+    expect(s.lesson).toBe(false);
+    expect(offer(s).some((e) => e.type === 'grudging')).toBe(true);
+    expect(s.berries).toBe(3);
+  });
+
   it('a second push in the same wary look startles it: trust slips, no berry is taken', () => {
     const t = BEFRIEND.twigjack;
     const s = createBefriend('twigjack', 6, 4);

@@ -9,6 +9,7 @@ import {
   ghostCell,
   HERO_RADIUS,
   isHearthState,
+  MEADOW,
   nearestNode,
   nearestSpot,
   resolveWalk,
@@ -42,6 +43,23 @@ describe('walking', () => {
       q.y > store.y * CELL + 56 &&
       q.y < (store.y + 2) * CELL - 34;
     expect(inside).toBe(false);
+  });
+
+  it('the bottom edge of the meadow stops a walk down; it never slides it to the road', () => {
+    const state = createHearth(1);
+    // Far to the left, walking down past the edge (seen in play: -968,1149 → -260,1178).
+    let p = { x: -968, y: 1149 };
+    for (let i = 0; i < 30; i++) {
+      p = resolveWalk({ x: p.x, y: p.y + 6 }, state);
+      expect(p.x).toBe(-968);
+    }
+    expect(p.y).toBe(MEADOW.y1 - 30);
+    // On the road stub, its sides still hold: a step sideways does not jump back up.
+    const q = resolveWalk({ x: SIGN.x + 270, y: SIGN.y + 60 }, state);
+    expect(q).toEqual({ x: SIGN.x + 260, y: SIGN.y + 60 });
+    // And the road is still walked from the meadow straight down.
+    const d = resolveWalk({ x: SIGN.x + 200, y: MEADOW.y1 + 40 }, state);
+    expect(d).toEqual({ x: SIGN.x + 200, y: MEADOW.y1 + 40 });
   });
 });
 

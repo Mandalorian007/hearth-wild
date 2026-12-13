@@ -30,11 +30,13 @@ import { type DestinationId, KEEPER_OF_REGION, REGIONS, type RegionId } from './
 import { createScene as createBefriendScene } from './scenes/befriend';
 import { createScene as createEndingScene } from './scenes/ending';
 import { createScene as createExpeditionScene } from './scenes/expedition';
+import { setRoadQuality } from './scenes/expedition/draw';
 import { createScene as createHearthScene } from './scenes/hearth';
 import { createScene as createHomecomingScene } from './scenes/homecoming';
 import { createScene as createMapScene } from './scenes/map';
 import { createStoryScene } from './scenes/story/story-scene';
 import { createTitleScene } from './scenes/title/title-scene';
+import { installToastPlacement } from './ui/toast-place';
 import { installTouch } from './ui/touch';
 
 /** Every scene the flow can open, by name: `(ctx, params) => scene`. */
@@ -177,6 +179,13 @@ async function main(root: HTMLElement): Promise<void> {
   if (!engine) return;
 
   const ctx = createGameCtx(engine, SCENES);
+  // Settings → Effects: `light` spends less on the road's drifting air and glow.
+  const roadQuality = (s: { effects: string }) => {
+    setRoadQuality(s.effects === 'light' ? 0 : 2);
+    ctx.ui.root.dataset.effects = s.effects;
+  };
+  roadQuality(ctx.settings.get());
+  ctx.settings.onChange(roadQuality);
   // e2e reads this in every build: the layout regions that overflow (expected: none).
   (window as unknown as { __hwOverflows: () => unknown }).__hwOverflows = () =>
     engine.ui.layout.overflows();
@@ -184,6 +193,8 @@ async function main(root: HTMLElement): Promise<void> {
 
   // Touch play: a stick, the hands and pause as DOM, pressed through the engine's input.
   installTouch(ctx);
+  // Toasts step down out of the goal chip's way.
+  installToastPlacement(ctx);
 
   await attachOptional(ctx);
   startGame(ctx);

@@ -10,6 +10,9 @@
  * - startled: it hops back and trust slips a little. It settles by itself; offering again
  *   while it is startled only makes it worse.
  *
+ * In a first meadow the first mistimed offer is free: it is not taken, nothing is spent, and
+ * the page says why (`taught`).
+ *
  * It cannot be failed. With no berries an open hand is worth half a berry, standing still
  * through the wary looks is always worth something, and whatever the traveller does the
  * creature gets used to them: trust never sits below a line that rises to full
@@ -37,6 +40,11 @@ export type BefriendEvent =
   | { type: 'shied'; loss: number }
   /** `setDown`: the berry is on the ground; step back out of the ring. */
   | { type: 'laid' }
+  /**
+   * The first mistimed offer of a first meadow: it did not take it. Nothing was spent and no
+   * trust moved; the page says why, once.
+   */
+  | { type: 'taught'; mood: 'wary' | 'startled' }
   /** An offer that did nothing and cost nothing: out of reach, or its mouth is full. */
   | { type: 'tooFar' }
   | { type: 'busy' }
@@ -74,6 +82,8 @@ export interface BefriendState {
   /** `setDown`: a berry lies on the ground, and whether it was a berry or an open hand. */
   laid: boolean;
   laidHand: boolean;
+  /** A first meadow: the first mistimed offer is still owed its free lesson. */
+  lesson: boolean;
   /** Berries left in the pack, and how many were given. */
   berries: number;
   berriesSpent: number;
@@ -88,7 +98,16 @@ export interface BefriendState {
   events: BefriendEvent[];
 }
 
-export function createBefriend(keeper: KeeperId, seed: number, berries = 0): BefriendState {
+/**
+ * `lesson`: this is the traveller's first meadow, so the first mistimed offer costs nothing
+ * (the rule is taught before it is charged for).
+ */
+export function createBefriend(
+  keeper: KeeperId,
+  seed: number,
+  berries = 0,
+  lesson = false,
+): BefriendState {
   const first = Math.min(BEFRIEND_RULES.firstWary, BEFRIEND[keeper].wary[0]);
   return {
     keeper,
@@ -104,6 +123,7 @@ export function createBefriend(keeper: KeeperId, seed: number, berries = 0): Bef
     come: 0,
     laid: false,
     laidHand: false,
+    lesson,
     berries: Math.max(0, Math.floor(berries)),
     berriesSpent: 0,
     offers: 0,
@@ -211,6 +231,10 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
         }
         s.events.push({ type: 'laid' });
       } else glad(s, t, hand);
+    } else if (s.lesson) {
+      // The rule, before it costs anything: the hand comes back with the berry still in it.
+      s.lesson = false;
+      s.events.push({ type: 'taught', mood: s.mood === 'wary' ? 'wary' : 'startled' });
     } else if (s.mood === 'wary') {
       if (s.pushed) startle(s, t, 'pushed');
       else {

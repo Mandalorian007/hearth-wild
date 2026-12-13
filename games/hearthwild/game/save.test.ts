@@ -8,6 +8,7 @@ import {
   hasProgress,
   newStoryData,
   repairSave,
+  repairSettings,
   SAVE_GAME_ID,
   SAVE_SLOT,
   SAVE_VERSION,
@@ -65,7 +66,14 @@ describe('save', () => {
     expect(data.progress.stages).toEqual({});
     expect(data.hearth).toBeNull();
     expect(data.run).toBeNull();
-    expect(data.settings).toMatchObject({ textScale: 150, reducedMotion: null, screenShake: true });
+    expect(data.settings).toMatchObject({
+      textScale: 150,
+      reducedMotion: null,
+      screenShake: true,
+      effects: 'full',
+    });
+    expect(repairSettings({ effects: 'light' }).effects).toBe('light');
+    expect(repairSettings({ effects: 'none' }).effects).toBe('full');
   });
 
   it('keeps only a real hearth state and a real run', () => {

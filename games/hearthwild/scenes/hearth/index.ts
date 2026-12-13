@@ -109,6 +109,10 @@ import {
 } from './world';
 
 const ZOOM = 0.8;
+/** The Hollow arrow rides this far inside the page (design px): clear of chips, cards, prompt. */
+const ARROW_INSET = 84;
+const ARROW_TOP = 250;
+const ARROW_BOTTOM = 300;
 /** The treeline's horizon, above the meadow's top edge. */
 const HORIZON = MEADOW.y0 - 150;
 const GOLD = '#ffd983';
@@ -144,7 +148,10 @@ const HUD_EVERY = 1;
 const HERO_EVERY = 0.08;
 /** Hold this long beside a keeper to greet it; the hop and hearts last `GREET_SECONDS`. */
 const GREET_HOLD = 0.6;
-const GREET_SECONDS = 0.9;
+const GREET_SECONDS = 1.2;
+/** The hearts start this far above a keeper's feet (clear of antlers and hats), this far apart. */
+const GREET_LIFT = 262;
+const GREET_GAP = 60;
 /** How long a keeper waits beside the traveller before it goes back to what it was doing. */
 const LINGER_SECONDS = 2.5;
 /** A press at a hold prompt starts the ring this far, and it falls back over `KICK_SECONDS`. */
@@ -726,15 +733,19 @@ class HearthScene implements GameScene {
       this.hud.point(false);
       return;
     }
-    // It stands in the clear middle of the page, clear of the chips, notes and prompts.
+    // It sits on the edge of the page toward the Hollow, inside the chips, cards and prompt.
+    const x1 = w - ARROW_INSET;
+    const y0 = ARROW_TOP;
+    const y1 = h - ARROW_BOTTOM;
     const cx = w / 2;
-    const cy = h / 2 - 20;
+    const cy = (y0 + y1) / 2;
     const a = Math.atan2(sy - cy, sx - cx);
-    const k = Math.min(
-      (w / 2 - 330) / Math.max(0.001, Math.abs(Math.cos(a))),
-      (h / 2 - 300) / Math.max(0.001, Math.abs(Math.sin(a))),
-    );
-    this.hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a);
+    const kx = (x1 - cx) / Math.max(0.001, Math.abs(Math.cos(a)));
+    const ky = (y1 - cy) / Math.max(0.001, Math.abs(Math.sin(a)));
+    const k = Math.min(kx, ky);
+    const edge =
+      kx <= ky ? (Math.cos(a) < 0 ? 'left' : 'right') : Math.sin(a) < 0 ? 'top' : 'bottom';
+    this.hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a, edge);
   }
 
   private tickEffects(dt: number): void {
@@ -2257,29 +2268,26 @@ class HearthScene implements GameScene {
     s.sprite(id, x, y, o as SpriteOpts);
   }
 
-  /** A greeting answered: two warm hearts rise and gold sparks open round them. */
+  /**
+   * A greeting answered: two hearts rise side by side above the keeper's head, each with a
+   * small gold spark outside it. `(x, y)` is the clear air over the head.
+   */
   private greetMarks(s: Stage, x: number, y: number, u: number): void {
     for (let i = 0; i < 2; i++) {
-      const ph = Math.min(1, u * 1.15 - i * 0.2);
+      const ph = Math.min(1, u * 1.15 - i * 0.18);
       if (ph <= 0) continue;
+      const side = i === 0 ? -GREET_GAP : GREET_GAP;
+      const hx = x + side + Math.sin(ph * 5 + i * 2) * 6;
+      const hy = y - ph * 60;
+      const fade = ph < 0.7 ? 1 : 1 - (ph - 0.7) / 0.3;
       const o = this.so();
-      o.alpha = 1 - ph * ph;
-      o.scale = 2 + ph * 0.8;
-      const side = i === 0 ? -24 : 26;
-      s.fx.sprite(
-        'fx.heart',
-        x + side + Math.sin(ph * 5 + i * 2) * 10,
-        y - ph * 70,
-        o as SpriteOpts,
-      );
-    }
-    for (let i = 0; i < 3; i++) {
-      const o = this.so();
-      o.alpha = 1 - u;
-      o.scale = 2.4;
-      const a = -Math.PI / 2 + (i - 1) * 0.9;
-      const r = 46 + u * 44;
-      s.fx.sprite('fx.spark', x + Math.cos(a) * r, y + 10 + Math.sin(a) * r, o as SpriteOpts);
+      o.alpha = fade;
+      o.scale = 2.4 + Math.min(1, ph * 4) * 0.6;
+      s.fx.sprite('fx.heart', hx, hy, o as SpriteOpts);
+      const k = this.so();
+      k.alpha = fade * 0.9;
+      k.scale = 1.5;
+      s.fx.sprite('fx.spark', hx + side * 0.75, hy - 30, k as SpriteOpts);
     }
   }
 
@@ -2523,7 +2531,7 @@ class HearthScene implements GameScene {
         o.hop = Math.sin(Math.min(1, this.greetT * 1.6) * Math.PI) * 30;
       }
       this.draw(s, k.id, body.x, body.y, o);
-      if (greeted) this.greetMarks(s, body.x, body.y - 185 - (o.hop ?? 0), this.greetT);
+      if (greeted) this.greetMarks(s, body.x, body.y - GREET_LIFT - (o.hop ?? 0), this.greetT);
       if (!body.moving && k.activity === 'sleep')
         effects.zz(s, body.x + 30, body.y - 90, t, i * 0.3);
     }

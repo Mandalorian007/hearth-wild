@@ -18,7 +18,7 @@ import { line } from '../content/lines';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
-import { TEXT_SCALES } from '../game/save';
+import { EFFECTS_LEVELS, TEXT_SCALES } from '../game/save';
 import { button, confirmPanel, keyboardLabel, keyGlyph, openPanel, padLabel, toast } from './kit';
 import { inputMode, touchLabel, touchSettingsSection } from './touch';
 
@@ -127,6 +127,31 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
     settings.set({ screenShake: on }),
   );
 
+  const effectButtons = EFFECTS_LEVELS.map((level) => {
+    const b = button(ctx, line(`shell.settings.effects.${level}`), () => {
+      settings.set({ effects: level });
+      syncEffects();
+    });
+    b.dataset.effects = level;
+    return b;
+  });
+  const syncEffects = () => {
+    for (const b of effectButtons) {
+      b.setAttribute('aria-pressed', String(b.dataset.effects === settings.get().effects));
+    }
+  };
+  syncEffects();
+  const effectsRow = h(
+    'div',
+    { class: 'tc-field' },
+    h('span', { id: 'hw-effects-label' }, line('shell.settings.effects')),
+    h(
+      'div',
+      { class: 'hw-seg', role: 'group', 'aria-labelledby': 'hw-effects-label' },
+      ...effectButtons,
+    ),
+  );
+
   const reset = button(ctx, line('shell.settings.reset'), () =>
     confirmPanel(ctx, {
       title: line('shell.settings.resetTitle'),
@@ -153,7 +178,7 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
     h('h3', null, line('shell.settings.sound')),
     h('div', { class: 'hw-col' }, ...volumes),
     h('h3', null, line('shell.settings.comfort')),
-    h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element),
+    h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element, effectsRow),
     ...(touch ? [touchSettingsSection(ctx)] : []),
     h(
       'div',
@@ -409,24 +434,7 @@ export function createPanels(ctx: GameCtx): Panels {
       button(ctx, line('shell.pause.resume'), finish, { variant: 'primary' }),
       button(ctx, line('shell.settings'), () => settings()),
       button(ctx, line('shell.howToPlay'), () => howToPlay()),
-      ...(away
-        ? [
-            button(ctx, line('shell.pause.retreat'), () => {
-              // A scene that still puts its own question in front of `flow.retreat` (the old
-              // `guardRetreat` seam replaces the method on the flow itself) asks instead of
-              // this panel, so the question is never asked twice.
-              if (Object.hasOwn(ctx.flow, 'retreat')) {
-                finish();
-                ctx.flow.retreat();
-                // The scene's question says what is kept; what it costs goes under it.
-                const said = ctx.ui.root.querySelector('.tc-panel[data-confirm="retreat"] p');
-                if (said && !said.parentElement?.querySelector('[data-role="cost"]')) {
-                  said.after(walkHomeCost(ctx, state === 'befriend'));
-                }
-              } else askWalkHome();
-            }),
-          ]
-        : []),
+      ...(away ? [button(ctx, line('shell.pause.retreat'), askWalkHome)] : []),
       button(ctx, line('shell.pause.toTitle'), () => {
         finish();
         ctx.flow.toTitle();

@@ -42,6 +42,9 @@ export const MEADOW = {
 /** The road leaves the meadow to the south; the sign stands on it, off the grid. */
 export const SIGN = { x: 0, y: MEADOW.y1 + 120 } as const;
 
+/** Half the width of the road stub below the meadow, world px. */
+const ROAD_HALF = 260;
+
 /** Where the traveller may walk: the meadow and the stub of road down to the sign. */
 export const WALK = {
   x0: MEADOW.x0 + 40,
@@ -171,10 +174,14 @@ export function resolveWalk(p: Vec, state: HearthState): Vec {
   }
   p.x = Math.max(WALK.x0, Math.min(WALK.x1, p.x));
   p.y = Math.max(WALK.y0, Math.min(WALK.y1, p.y));
-  // The road is a narrow stub below the meadow.
-  if (p.y > MEADOW.y1 - 30) {
-    const half = 260;
-    p.x = Math.max(SIGN.x - half, Math.min(SIGN.x + half, p.x));
+  // The road is a narrow stub below the meadow. Past the meadow's bottom edge and off the stub,
+  // the nearer edge stops the walk: the meadow's edge for a walk down beside the road (never a
+  // slide sideways onto it), the stub's side for a step sideways on the road.
+  const edge = MEADOW.y1 - 30;
+  const over = Math.abs(p.x - SIGN.x) - ROAD_HALF;
+  if (p.y > edge && over > 0) {
+    if (p.y - edge <= over) p.y = edge;
+    else p.x = SIGN.x + (p.x < SIGN.x ? -ROAD_HALF : ROAD_HALF);
   }
   return p;
 }

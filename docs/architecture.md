@@ -78,7 +78,7 @@ Ids for elements, keepers, blessings, regions, resources, buildings, jobs; `Tier
 - Save (`game/save.ts`), version 1, game id `hearthwild`, slot `main`, through the engine save store (`localStorage`): `{ progress: ProgressState, hearth: HearthState | null, run, settings }`. `run` is what the traveller carries and has banked on the road (D-026). `repairSave` fills or mends anything an older or damaged save lacks, and the player is told when it had to.
 - Settings: volumes, `textScale` (100, 115, 130, 150), `reducedMotion` (null follows the system), `screenShake`. Reset story keeps settings.
 - Scenes are made through a `SCENES` factory table in `main.ts`, keyed by `SCENE_NAMES`.
-- `game/actions.ts`: 21 action names and their default key and pad bindings. Pause is handled once, in the game's update hook, with a 0.25 s cooldown.
+- `game/actions.ts`: 21 action names and their default key and pad bindings. Pause is handled once, in the game's update hook, and the press that closed a panel is swallowed until it is released.
 - UI kit (`ui/`): parchment theme CSS, `chip`, `note`, `panel`, `keyGlyph`, `objectiveChip`, `promptChip`, toasts, pause/settings/how-to-play panels.
 
 ### C7 — copy (`content/lines/`)
