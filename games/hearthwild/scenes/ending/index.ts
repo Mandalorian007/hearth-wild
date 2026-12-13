@@ -466,8 +466,12 @@ class EndingScene implements GameScene {
         ),
       );
     }
-    // The Stormwatch lane adds its one row here ("Link Discord"): an empty, named place.
-    next.append(h('div', { class: 'hw-next-row hw-next-slot', 'data-slot': 'stormwatch' }));
+    // Stormwatch's one row ("Link Discord") goes in this named place. Off (the default) it is
+    // null: the place stays empty and takes no room.
+    const slot = h('div', { class: 'hw-next-row hw-next-slot', 'data-slot': 'stormwatch' });
+    const row = ctx.stormwatch?.section();
+    if (row) slot.append(row);
+    next.append(slot);
 
     return h(
       'article',
