@@ -15,6 +15,18 @@ export async function boot(page: Page, url: string = PREVIEW_URL): Promise<void>
   await expect(page.locator('#app[data-ready="true"]')).toBeVisible();
 }
 
+/**
+ * Press a game key the way a hand does: held across at least two frames. The game polls input
+ * once a frame, so a zero-length press can fall between frames on a loaded machine.
+ */
+export async function tap(page: Page, key: string): Promise<void> {
+  await page.keyboard.down(key);
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await page.keyboard.up(key);
+}
+
 /** A full-frame scene root by name: title, story, stub, kit. */
 export const screen = (page: Page, name: string): Locator =>
   page.locator(`.hw-screen[data-screen="${name}"]`);
