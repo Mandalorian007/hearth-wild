@@ -99,6 +99,16 @@ export interface Atlas {
   bakeMs: number;
   /** The on-demand page, when any sprite is lazy. */
   bank: Bank | null;
+  /**
+   * The page of sprites that can be painted again (`SpriteDef.fit`), or -1. Its canvas is kept
+   * for the life of the game.
+   */
+  live: number;
+  /**
+   * Paint a `fit` sprite's frames again, as its painter draws them now. Returns the page to
+   * upload again, or -1 when the sprite is not on the live page.
+   */
+  repaint(id: string): number;
 }
 
 const PAGE = 4096;
@@ -159,8 +169,16 @@ export async function bakeAtlas(onProgress?: (u: number) => void): Promise<Atlas
         m.clearRect(0, 0, MW, MH);
         m.translate(MX, MY);
         setCtx(m);
-        setSeed(boilSeed(i));
-        paintFrame(d, P, i);
+        if (d.fit) {
+          // Every look it can take, one over another: the box holds them all.
+          d.fit(() => {
+            setSeed(boilSeed(i));
+            paintFrame(d, P, i);
+          });
+        } else {
+          setSeed(boilSeed(i));
+          paintFrame(d, P, i);
+        }
         const px = m.getImageData(0, 0, MW, MH).data;
         let ax = MW;
         let ay = MH;
@@ -201,7 +219,12 @@ export async function bakeAtlas(onProgress?: (u: number) => void): Promise<Atlas
   const items = list.map((f) => ({ w: Math.ceil(f.w * f.d.res), h: Math.ceil(f.h * f.d.res) }));
   // Frames of lazy sprites are measured now and painted later, into the bank page.
   const core: number[] = [];
-  for (let k = 0; k < list.length; k++) if (!list[k]!.d.lazy) core.push(k);
+  const liveKs: number[] = [];
+  for (let k = 0; k < list.length; k++) {
+    const d = list[k]!.d;
+    if (d.fit) liveKs.push(k);
+    else if (!d.lazy) core.push(k);
+  }
   const corePack = packShelves(
     core.map((k) => items[k]!),
     PAGE,
@@ -209,6 +232,22 @@ export async function bakeAtlas(onProgress?: (u: number) => void): Promise<Atlas
   );
   const pack = { slots: new Array<PackSlot | undefined>(list.length), heights: corePack.heights };
   for (let n = 0; n < core.length; n++) pack.slots[core[n]!] = corePack.slots[n]!;
+  // Sprites that are painted again get one page of their own, after the core pages.
+  let live = -1;
+  if (liveKs.length > 0) {
+    const livePack = packShelves(
+      liveKs.map((k) => items[k]!),
+      PAGE,
+      PAD,
+    );
+    if (livePack.heights.length !== 1) throw new Error('art: the live sprites need one page');
+    live = pack.heights.length;
+    pack.heights = [...pack.heights, livePack.heights[0]!];
+    for (let n = 0; n < liveKs.length; n++) {
+      const s = livePack.slots[n]!;
+      pack.slots[liveKs[n]!] = { page: live, x: s.x, y: s.y };
+    }
+  }
   const pages: HTMLCanvasElement[] = [];
   const ctxs: Ctx2D[] = [];
   for (const h of pack.heights) {
@@ -349,6 +388,20 @@ export async function bakeAtlas(onProgress?: (u: number) => void): Promise<Atlas
     };
     bank = self;
   }
+  const repaint = (id: string): number => {
+    const sp = sprites.get(id);
+    if (!sp?.def.fit || live < 0) return -1;
+    const g = ctxs[live]!;
+    const ph = pages[live]!.height;
+    for (const k of liveKs) {
+      if (list[k]!.d !== sp.def) continue;
+      const s = pack.slots[k]!;
+      const it = items[k]!;
+      g.clearRect(s.x, s.y, it.w, it.h);
+      paintAt(k, g, live, s.x, s.y, ph);
+    }
+    return live;
+  };
   onProgress?.(1);
-  return { pages, frames, sprites, bakeMs: performance.now() - t0, bank };
+  return { pages, frames, sprites, bakeMs: performance.now() - t0, bank, live, repaint };
 }

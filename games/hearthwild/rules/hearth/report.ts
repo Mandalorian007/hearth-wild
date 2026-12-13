@@ -124,7 +124,14 @@ function buildReport(
         say('home.upgraded', 'good', { building: e.kind, level: e.level });
         break;
       case 'gearFinished':
-        say(gearLine(e.gear, e.level), 'good', { keeper: e.keeper, gear: e.gear, level: e.level });
+        // A piece nobody was needed for (the first staff) names no keeper: the bench made it.
+        say(
+          gearLine(e.gear, e.level),
+          'good',
+          e.keeper
+            ? { keeper: e.keeper, gear: e.gear, level: e.level }
+            : { gear: e.gear, level: e.level },
+        );
         break;
       case 'tierRose':
         say(e.tier === 3 ? 'home.tier3' : 'home.tier2', 'good', {

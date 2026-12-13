@@ -16,7 +16,7 @@ import {
   tierOfSkill,
   waitingTotal,
 } from './core';
-import { applyTask, chooseTask, deliver, evalJob, nonZero } from './keepers';
+import { applyTask, benchWork, chooseTask, deliver, evalJob, nonZero } from './keepers';
 import type { BuildingState, HearthEvent, HearthState } from './types';
 
 const TICK = HEARTH.tickSeconds;
@@ -180,6 +180,7 @@ export function tick(state: HearthState): void {
 
   const phase = phaseOf(state);
   for (const k of state.keepers) chooseTask(state, k, phase);
+  benchWork(state, TICK);
   const pailican = keeperOf(state, 'pailican');
   const watered = pailican?.activity === 'work' && pailican.job === 'watering';
   for (const k of state.keepers) applyTask(state, k, TICK, watered);

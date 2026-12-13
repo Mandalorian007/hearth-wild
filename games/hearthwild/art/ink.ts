@@ -246,6 +246,13 @@ export interface PaintOpts {
   cold?: number;
   /** The traveller's hand held out, empty (the plate draws what it holds). */
   offer?: number;
+  /**
+   * The traveller's staff, cloak and pack levels for this drawing. Left out, the traveller wears
+   * what the game says (`painters/worn.ts`): level 0 of each at first.
+   */
+  staff?: number;
+  cloak?: number;
+  pack?: number;
 }
 export type Painter = (t: number, o: PaintOpts) => void;
 

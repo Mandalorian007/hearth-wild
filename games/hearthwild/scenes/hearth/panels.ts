@@ -6,14 +6,12 @@
  */
 import { h, type PanelHandle } from '@thunderclap-engine/engine/ui';
 import { BUILDING_DEFS } from '../../content/buildings';
-import { GEAR_DEFS } from '../../content/gear';
 import { SLOT_RANKS } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
 import { line } from '../../content/lines';
 import {
   BLESSING_NAMES,
   BUILDING_NAMES,
-  GEAR_NAMES,
   hearthLine,
   JOB_NAMES,
   KEEPER_NAMES,
@@ -28,7 +26,6 @@ import {
   cancelPlan,
   effortOf,
   fillPack,
-  gearRows,
   type HearthState,
   type HomecomingReport,
   hasNest,
@@ -52,6 +49,7 @@ import {
   BLESSING_OF_KEEPER,
   type BlessingId,
   type BuildingId,
+  type GearId,
   type JobId,
   KEEPER_OF_BLESSING,
   type KeeperId,
@@ -61,6 +59,7 @@ import {
   type Stock,
 } from '../../rules/types';
 import { button, openPanel } from '../../ui/kit';
+import { renderGear } from './gear/panel';
 import { iconImg } from './hud';
 import { levelLines } from './space';
 import { comfortOf, warmthFill, workersOf } from './world';
@@ -801,90 +800,35 @@ export class HomePanels {
 
   // ── Gear ───────────────────────────────────────────────────────────────────────────────
 
-  /** `back`: where closing it returns to, when it was opened from another panel. */
-  gear(back?: () => void): void {
+  /**
+   * `back`: where closing it returns to, when it was opened from another panel. `here`: the
+   * piece whose bench the traveller stands at (its row is marked and holds focus).
+   */
+  gear(back?: () => void, here: GearId | null = null): void {
     this.show(
       'gear',
-      line('hearthScene.gear.title'),
+      line('gear.panel.title'),
       (root) => {
-        const state = this.host.state();
-        root.append(p('hw-lead', line('ui.forge.lead')));
-        const cards = h('div', { class: 'hw-cards', 'data-gear': '' });
-        for (const row of gearRows(state)) {
-          const names = GEAR_NAMES[row.gear] as readonly string[];
-          const body = h('div', { class: 'hw-card-body' });
-          body.append(
-            h(
-              'h4',
-              null,
-              line(`ui.forge.${row.gear}`),
-              h('small', null, line(`ui.forge.${row.gear}.effect`)),
-            ),
-            p(null, `${line('ui.forge.now')}: ${names[row.level] ?? ''}`),
-          );
-          let iconOf: BuildingId = 'sawmill';
-          if (row.progress !== null) {
-            const step = GEAR_DEFS[row.gear][row.level];
-            if (step) iconOf = step.at;
-            body.append(
-              p(null, `${line('ui.forge.working')}: ${names[row.level + 1] ?? ''}`),
-              this.bar(row.progress),
-            );
-          } else if (row.next) {
-            const next = row.next;
-            iconOf = next.at;
-            body.append(
-              p(null, `${line('ui.forge.next')}: ${names[next.level] ?? ''}`),
-              p(
-                'hw-dim',
-                line('hearthScene.gear.maker', {
-                  keeper: KEEPER_NAMES[next.maker],
-                  building: BUILDING_NAMES[next.at],
-                }),
-              ),
-              this.costs(next.cost),
-            );
-            const why = next.locked
-              ? ref(next.locked)
-              : next.affordable
-                ? ''
-                : hearthLine('no.cost');
-            const go = this.act(
-              `gear-${row.gear}`,
-              line('ui.forge.ask'),
-              () => {
-                const r = queueUpgrade(this.host.state(), row.gear);
-                if (!r.ok) {
-                  this.refuse({ id: r.reason, params: r.params });
-                  return;
-                }
-                this.ctx.sfx('buildKnock');
-                this.say(
-                  line('hearthScene.toast.asked', {
-                    keeper: KEEPER_NAMES[next.maker],
-                    building: BUILDING_NAMES[next.at],
-                  }),
-                  'good',
-                );
-                this.did();
-              },
-              { primary: true, disabled: why !== '' },
-            );
-            const foot = h('div', { class: 'hw-row' }, go);
-            if (why) foot.append(h('span', { class: 'hw-why' }, why));
-            body.append(foot);
-            // Short of fibre: say where fibre comes from, here where it is first needed.
-            if (!next.locked && (next.cost.fibre ?? 0) > state.stock.fibre) {
-              body.append(p('hw-dim', line('hearthScene.gear.fibre')));
+        renderGear(root, {
+          state: this.host.state(),
+          still: this.host.tutorial(),
+          here,
+          button: (id, label, run, primary) => this.act(id, label, run, { primary }),
+          costs: (cost) => this.costs(cost),
+          start: (gear) => {
+            const r = queueUpgrade(this.host.state(), gear);
+            if (!r.ok) {
+              this.refuse({ id: r.reason, params: r.params });
+              return;
             }
-          } else {
-            body.append(p('hw-good', line('ui.forge.best')));
-          }
-          cards.append(h('div', { class: 'hw-card' }, this.icon(`building:${iconOf}`, 64), body));
-        }
-        root.append(cards, this.closeRow());
+            // The row itself turns to "the bench is working": no second line under the panel.
+            this.ctx.sfx('buildKnock');
+            this.did();
+          },
+        });
+        root.append(this.closeRow());
       },
-      undefined,
+      here ? `gear-${here}` : undefined,
       back,
     );
   }

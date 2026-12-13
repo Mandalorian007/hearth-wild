@@ -244,22 +244,23 @@ describe('the sky and the clock', () => {
 
 describe('one job for E at a bench', () => {
   it('keeps a bench making gear as the gear spot, though goods wait there', () => {
-    const state = home(['twigjack'], { berries: 40, wood: 80, stone: 80, fibre: 80 });
+    // The cloak is the piece with a bench of its own (the first staff is bound at the store).
+    const state = home(['twigjack', 'tumblemoss'], { berries: 40, wood: 80, stone: 80, fibre: 80 });
     nestAll(state);
-    const mill = build(state, 'sawmill');
+    const bed = build(state, 'gardenBed');
     run(state, 2);
     const spots: Spot[] = [];
-    mill.waiting.wood = 5;
+    bed.waiting.fibre = 5;
     let n = collectSpots(state, [], spots);
     expect(
-      spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
+      spots.slice(0, n).find((s) => s.id === bed.uid && s.kind !== 'node' && s.kind !== 'keeper')
         ?.kind,
     ).toBe('haul');
-    expect(queueUpgrade(state, 'staff').ok).toBe(true);
-    mill.waiting.wood = 5;
+    expect(queueUpgrade(state, 'cloak').ok).toBe(true);
+    bed.waiting.fibre = 5;
     n = collectSpots(state, [], spots);
     expect(
-      spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
+      spots.slice(0, n).find((s) => s.id === bed.uid && s.kind !== 'node' && s.kind !== 'keeper')
         ?.kind,
     ).toBe('craft');
   });

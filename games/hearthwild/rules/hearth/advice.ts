@@ -11,6 +11,7 @@ import {
   JOBS_OF_KEEPER,
   type KeeperId,
   RESOURCES,
+  type ResourceId,
   type Stock,
 } from '../types';
 import { gearLock, planCost, planLock } from './actions';
@@ -73,7 +74,7 @@ export interface GearAdvice {
   gear: GearId;
   /** The level the next step reaches. */
   level: number;
-  maker: KeeperId;
+  maker: KeeperId | null;
   at: BuildingId;
   /** What the step still lacks; null when the store can pay. */
   short: Partial<Stock> | null;
@@ -101,6 +102,29 @@ export function gearAdvice(state: HearthState): GearAdvice[] {
     });
   }
   return rows;
+}
+
+/**
+ * The first piece that could be started but for goods, and the first good it lacks: what the
+ * chip names when there is nothing else to do about it at home (H-5).
+ */
+export function gearWaits(
+  state: HearthState,
+): { gear: GearId; level: number; res: ResourceId; short: number } | null {
+  for (const g of gearAdvice(state)) {
+    if (g.locked !== null || !g.short) continue;
+    for (const res of RESOURCES) {
+      const short = g.short[res] ?? 0;
+      if (short > 0) return { gear: g.gear, level: g.level, res, short };
+    }
+  }
+  return null;
+}
+
+/** Every piece is at its top level: nothing more is made at any bench (H-7). */
+export function gearAllDone(state: HearthState): boolean {
+  for (const gear of GEAR) if (state.gear[gear] < GEAR_DEFS[gear].length) return false;
+  return true;
 }
 
 export type Suggestion =

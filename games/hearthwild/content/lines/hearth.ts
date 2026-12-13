@@ -136,7 +136,7 @@ export const HEARTH_LINES = {
   'home.built': 'The {building} is raised.',
   'home.upgraded': 'The {building} was built up to level {level}.',
   'home.unbuilt': 'The {building} is not finished. Nobody was free to raise it.',
-  'home.gear.staff1': '{keeper} finished binding your staff.',
+  'home.gear.staff1': 'Your bound staff is ready.',
   'home.gear.staff2': '{keeper} finished tempering your staff.',
   'home.gear.staff3': '{keeper} finished tempering your staff again.',
   'home.gear.cloak1': '{keeper} finished your travelling cloak.',
