@@ -809,6 +809,14 @@ const CSS = /* css */ `
 .tc-overlay .hw-tb[data-touch="sidestep"] { font-size: max(11px, calc(var(--s, 56px) * 0.19)); letter-spacing: -0.01em; }
 
 .tc-overlay .hw-touch-blessings .hw-tb { border-radius: 16px 18px 15px 19px; background: var(--hw-paper); --cd: 0; }
+/* The open ring is this blessing's own (the HUD slot's data-ring): lantern gold, never frost. */
+.tc-overlay .hw-touch-blessings .hw-tb[data-ring] {
+  background: #fff3c9; z-index: 1;
+  box-shadow: 0 0 0 5px var(--hw-glow), 0 0 26px 8px rgba(255, 201, 77, 0.85);
+  animation: hw-tb-ring 0.7s ease-in-out infinite;
+}
+@keyframes hw-tb-ring { 50% { box-shadow: 0 0 0 9px var(--hw-glow), 0 0 40px 16px rgba(255, 201, 77, 0.95); } }
+@media (prefers-reduced-motion: reduce) { .tc-overlay .hw-touch-blessings .hw-tb[data-ring] { animation: none; } }
 .tc-overlay .hw-touch-blessings .hw-tb img { width: 78%; height: 78%; display: block; pointer-events: none; }
 .tc-overlay .hw-tb b {
   position: absolute; right: 2px; bottom: 1px; font-size: 11px; line-height: 1.3; padding: 0 4px; border-radius: 8px;
@@ -1159,6 +1167,8 @@ interface BlessingButton {
   state: string;
   /** Mirrors the HUD slot's `data-dimmed`: it still casts, a tier lower, with its sweep. */
   dimmed: boolean;
+  /** Mirrors the HUD slot's `data-ring`: the open ring is this blessing's own, cast it now. */
+  ring: boolean;
   cd: string;
 }
 
@@ -1278,7 +1288,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     const sweep = h('i', { class: 'hw-tb-sweep' });
     const el = make(TOUCH_BUTTONS[4 + i]!, line('touch.blessing', { n: i + 1 }), img, sweep);
     el.hidden = true;
-    blessings.push({ el, img, sweep, from: null, state: '', dimmed: false, cd: '' });
+    blessings.push({ el, img, sweep, from: null, state: '', dimmed: false, ring: false, cd: '' });
     blessingRow.append(el);
   }
   const pause = make('pause', line('touch.pause'), h('i'), h('i'));
@@ -2154,6 +2164,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
       if (dimmed !== b.dimmed) {
         b.dimmed = dimmed;
         b.el.toggleAttribute('data-dimmed', dimmed);
+      }
+      const ring = from.hasAttribute('data-ring');
+      if (ring !== b.ring) {
+        b.ring = ring;
+        b.el.toggleAttribute('data-ring', ring);
       }
       const cd = from.style.getPropertyValue('--cd');
       if (cd !== b.cd) {

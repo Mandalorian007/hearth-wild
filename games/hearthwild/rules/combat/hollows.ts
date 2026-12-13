@@ -21,6 +21,7 @@ import {
   isLive,
   resolveBody,
   setState,
+  sweepBody,
 } from './core';
 import { hasNav, wayToTraveller } from './nav';
 import type { CombatState, Hollow } from './types';
@@ -328,6 +329,9 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
   }
 }
 
+/** Scratch: each Hollow's place at the start of a step (x, y pairs; grows with the field). */
+const FROM: number[] = [];
+
 export function stepHollows(s: CombatState, dt: number): void {
   // Frost shields from Wicks.
   for (const h of s.hollows) {
@@ -349,6 +353,12 @@ export function stepHollows(s: CombatState, dt: number): void {
   }
 
   const count = s.hollows.length;
+  // Where each stood when the step began: the bodies are swept from there at the end, so a
+  // shove, a lunge or a crowd never leaves one beyond a thin wall.
+  for (let i = 0; i < count; i++) {
+    FROM[i * 2] = s.hollows[i]!.x;
+    FROM[i * 2 + 1] = s.hollows[i]!.y;
+  }
   for (let i = 0; i < count; i++) {
     const h = s.hollows[i]!;
     if (h.broken) continue;
@@ -402,6 +412,8 @@ export function stepHollows(s: CombatState, dt: number): void {
         b.y += (dx / d) * push * b.spin;
       }
     }
-    resolveBody(s, a, fliesOver(s, a));
+    // (A Hollow that rose during this step was put on open ground as it rose.)
+    if (i < count) sweepBody(s, a, FROM[i * 2]!, FROM[i * 2 + 1]!, fliesOver(s, a));
+    else resolveBody(s, a, fliesOver(s, a));
   }
 }
