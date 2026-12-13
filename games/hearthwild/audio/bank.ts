@@ -279,17 +279,18 @@ const SFX: Record<SfxName, Recipe> = {
     maxVoices: 2,
     render: () =>
       mix([
-        [decay(osc(0.3, 'sine', glide(190, 80, 0.12)), 0.002, 0.06), 1, 0],
-        [decay(filter(noise(0.1, 41), 'lowpass', 900), 0.001, 0.015), 0.5, 0],
-        [pluck(hz(66), 0.35, 0.5, 0.3, 42), 0.35, 0.02],
-        [pluck(hz(62), 0.4, 0.6, 0.25, 43), 0.3, 0.11],
+        [decay(osc(0.3, 'sine', glide(190, 80, 0.12)), 0.002, 0.06), 0.8, 0],
+        [decay(osc(0.2, 'sine', glide(520, 300, 0.08)), 0.002, 0.03), 0.35, 0],
+        [decay(filter(noise(0.1, 41), 'lowpass', 900), 0.001, 0.015), 0.6, 0],
+        [pluck(hz(66), 0.35, 0.5, 0.3, 42), 1.3, 0.02],
+        [pluck(hz(62), 0.4, 0.6, 0.25, 43), 1.1, 0.11],
       ]),
   },
 
   /** The lantern gutters: three plucks stepping down into a low bell. Sad, not harsh. */
   fall: {
     bus: 'sfx',
-    level: 0.4,
+    level: 0.32,
     render: () =>
       room(
         mix([
@@ -318,7 +319,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** Two soft bites. */
   eat: {
     bus: 'sfx',
-    level: 0.3,
+    level: 0.44,
     vary: 50,
     render: () => {
       const bite = (seed: number) =>
@@ -368,7 +369,7 @@ const SFX: Record<SfxName, Recipe> = {
    */
   flameLow: {
     bus: 'sfx',
-    level: 0.22,
+    level: 0.2,
     minGap: 6,
     maxVoices: 1,
     render: () =>
@@ -537,7 +538,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** A Warden is itself again: a deep bell, the home chord opening above it. */
   wardenFreed: {
     bus: 'sfx',
-    level: 0.42,
+    level: 0.44,
     render: () =>
       room(
         mix([
@@ -636,12 +637,16 @@ const SFX: Record<SfxName, Recipe> = {
         [creakLen - 0.02, 1],
         [creakLen, 0],
       ]);
-      return mix([
-        [creak, 0.8, 0],
-        [wood(760, 131, 0.2, 0.03), 1, creakLen],
-        [wood(410, 132, 0.25, 0.05), 0.7, creakLen + 0.004],
-        [decay(filter(noise(0.12, 133), 'highpass', 2500), 0.0005, 0.02), 0.3, creakLen],
-      ]);
+      // The snap is all edge; rounding it off lets the whole sound sit as loud as the others.
+      return saturate(
+        mix([
+          [creak, 0.8, 0],
+          [wood(760, 131, 0.2, 0.03), 1, creakLen],
+          [wood(410, 132, 0.25, 0.05), 0.7, creakLen + 0.004],
+          [decay(filter(noise(0.12, 133), 'highpass', 2500), 0.0005, 0.02), 0.3, creakLen],
+        ]),
+        0.8,
+      );
     },
   },
 
@@ -692,9 +697,10 @@ const SFX: Record<SfxName, Recipe> = {
             ),
             1,
           ],
-          [decay(osc(0.2, 'sine', freq * 2.3), 0.001, 0.025), 0.3],
+          [decay(osc(0.2, 'sine', freq * 2.3), 0.001, 0.04), 0.8],
+          [decay(osc(0.2, 'sine', freq * 4.1), 0.001, 0.03), 0.55],
           [decay(filter(noise(0.2, seed, 'brown'), 'lowpass', 1400), 0.001, 0.035), 0.9],
-          [decay(filter(noise(0.05, seed + 1), 'bandpass', 3000, 1), 0.0005, 0.006), 0.25],
+          [decay(filter(noise(0.08, seed + 1), 'bandpass', 1800, 0.8), 0.0005, 0.012), 0.4],
         ]);
       return mix([
         [rock(118, 151), 1, 0],
@@ -733,7 +739,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** Spark: a crackle, then the zip as it jumps from one to the next. */
   chainSpark: {
     bus: 'sfx',
-    level: 0.34,
+    level: 0.4,
     vary: 60,
     maxVoices: 3,
     render: () => {
@@ -838,7 +844,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** Supper: a spoon on a pot, twice, and the home third. */
   supper: {
     bus: 'sfx',
-    level: 0.34,
+    level: 0.26,
     render: () =>
       room(
         mix([
@@ -854,7 +860,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** The lamps come on at dusk: small flames catching one after another. */
   lampsOn: {
     bus: 'sfx',
-    level: 0.32,
+    level: 0.3,
     render: () => {
       const catchFlame = (seed: number) =>
         mix([
@@ -878,7 +884,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** The hearth grows a rank: the theme's first rise on bells over a low one. */
   rankUp: {
     bus: 'sfx',
-    level: 0.4,
+    level: 0.44,
     render: () =>
       room(
         mix([
@@ -928,7 +934,7 @@ const SFX: Record<SfxName, Recipe> = {
    */
   curious: {
     bus: 'sfx',
-    level: 0.2,
+    level: 0.15,
     vary: 30,
     maxVoices: 2,
     render: () =>
@@ -1020,7 +1026,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** A page of the book turns. */
   pageTurn: {
     bus: 'ui',
-    level: 0.2,
+    level: 0.18,
     vary: 60,
     maxVoices: 2,
     render: () => {

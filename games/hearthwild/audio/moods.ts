@@ -1,7 +1,8 @@
 /**
  * The music moods and the planner that writes each bar.
  *
- * One tune (see `theory.ts`), nine ways of playing it. `planBar` is pure: the same mood, bar
+ * One tune (see `theory.ts`), fifteen ways of playing it: nine for the book and the hearth,
+ * and one for each region of the road, each in its own key, at its own pace, in its own voice. `planBar` is pure: the same mood, bar
  * number and seed always give the same notes, so it is unit-tested and the tests can mix
  * minutes of any mood offline. The director (`music.ts`) only turns its notes into voices.
  *
@@ -9,6 +10,7 @@
  * wandered around, or left out so the accompaniment can breathe, and the small notes
  * underneath are rolled per bar.
  */
+import type { DestinationId, RegionId } from '../rules/types';
 import { type BedName, INSTRUMENTS, type InstrumentId } from './bank';
 import {
   BEATS_PER_BAR,
@@ -31,12 +33,42 @@ export const MOODS = [
   'finale',
   'endingWarm',
   'endingCold',
+  // the road, one for each region (the same ids as `REGIONS`)
+  'highDraught',
+  'greenwake',
+  'lowFens',
+  'shalefall',
+  'cinderSteps',
+  'stormfield',
 ] as const;
 export type Mood = (typeof MOODS)[number];
+
+/** The moods of the road, in road order. */
+export const REGION_MOODS = [
+  'highDraught',
+  'greenwake',
+  'lowFens',
+  'shalefall',
+  'cinderSteps',
+  'stormfield',
+] as const satisfies readonly RegionId[];
+
+/**
+ * The mood for the glades of a place on the road: each region has its own, and the Ringworks
+ * (where all six rings are) plays the plain blight. A Warden's ground plays `warden`, the last
+ * ground `finale`, as before.
+ */
+export const regionMood = (destination: DestinationId): Mood =>
+  destination === 'ringworks' ? 'blight' : destination;
 
 export interface MoodDef {
   /** Beats a minute; a bar is three beats. */
   bpm: number;
+  /**
+   * The key, in semitones from home (D). The tune, the notes under it and the bed all move
+   * together. Home and the book stay in D; each region of the road is somewhere else.
+   */
+  key?: number;
   scale: ScaleId;
   bed: BedName;
   /** Bed loop gain, 0..1. */
@@ -217,6 +249,117 @@ export const MOOD_DEFS: Readonly<Record<Mood, MoodDef>> = {
     detune: 26,
     loose: 0.06,
   },
+
+  // ------------------------------------------------------------------ the road
+  // Every region is the blight (the minor tune on glass over the cold bed), and each is its
+  // own place: a key no other has, its own pace, and its stolen element in the playing.
+
+  /** Wind, in E: the tune high and thin, almost nothing under it. Fast air, slow notes. */
+  highDraught: {
+    bpm: 58,
+    key: 2,
+    scale: 'minor',
+    bed: 'bedCold',
+    bedGain: 0.58,
+    lead: 'glass',
+    leadGain: 0.5,
+    leadShift: 12,
+    theme: 0.45,
+    wander: 0.5,
+    arp: { inst: 'glass', gain: 0.14, chance: 0.1 },
+    detune: 20,
+    loose: 0.06,
+  },
+  /** Leaf, in C: plucked roots creeping under the glass, a knock of wood now and then. */
+  greenwake: {
+    bpm: 64,
+    key: -2,
+    scale: 'minor',
+    bed: 'bedCold',
+    bedGain: 0.6,
+    lead: 'glass',
+    leadGain: 0.54,
+    leadShift: 0,
+    theme: 0.45,
+    wander: 0.5,
+    arp: { inst: 'pluck', gain: 0.22, chance: 0.32 },
+    bass: { inst: 'bell', gain: 0.24, every: 2 },
+    pulse: { inst: 'knock', gain: 0.12, beats: [1, 2], chance: 0.3 },
+    detune: 16,
+    loose: 0.04,
+  },
+  /** Water, in E flat (a half step off home): the slowest, each note answered by a drip above. */
+  lowFens: {
+    bpm: 46,
+    key: 1,
+    scale: 'minor',
+    bed: 'bedCold',
+    bedGain: 0.62,
+    lead: 'glass',
+    leadGain: 0.54,
+    leadShift: 0,
+    theme: 0.4,
+    wander: 0.45,
+    echo: { inst: 'bell', gain: 0.2, chance: 0.6 },
+    arp: { inst: 'bell', gain: 0.13, chance: 0.1 },
+    bass: { inst: 'bell', gain: 0.26, every: 2 },
+    detune: 24,
+    loose: 0.06,
+  },
+  /** Stone, in G: the lowest, a slow heavy step on every bar and a bell under it. */
+  shalefall: {
+    bpm: 50,
+    key: -7,
+    scale: 'minor',
+    bed: 'bedCold',
+    bedGain: 0.6,
+    lead: 'glass',
+    leadGain: 0.56,
+    leadShift: 0,
+    theme: 0.45,
+    wander: 0.4,
+    arp: { inst: 'glass', gain: 0.14, chance: 0.1 },
+    bass: { inst: 'bell', gain: 0.3, every: 1 },
+    pulse: { inst: 'thump', gain: 0.4, beats: [0], chance: 0.9 },
+    detune: 12,
+    loose: 0.02,
+  },
+  /** Fire, in F: restless small notes that never settle, ticking off the beat. */
+  cinderSteps: {
+    bpm: 76,
+    key: 3,
+    scale: 'minor',
+    bed: 'bedCold',
+    bedGain: 0.58,
+    lead: 'glass',
+    leadGain: 0.54,
+    leadShift: 0,
+    theme: 0.5,
+    wander: 0.6,
+    arp: { inst: 'pluck', gain: 0.22, chance: 0.62 },
+    bass: { inst: 'bell', gain: 0.26, every: 2 },
+    pulse: { inst: 'knock', gain: 0.1, beats: [0.5, 1.5, 2.5], chance: 0.5 },
+    detune: 14,
+    loose: 0.03,
+  },
+  /** Spark, in A: the quickest, the tune high with glass glittering under it, badly in tune. */
+  stormfield: {
+    bpm: 88,
+    key: -5,
+    scale: 'minor',
+    bed: 'bedCold',
+    bedGain: 0.58,
+    lead: 'glass',
+    leadGain: 0.5,
+    leadShift: 12,
+    theme: 0.5,
+    wander: 0.7,
+    arp: { inst: 'glass', gain: 0.14, chance: 0.24 },
+    bass: { inst: 'bell', gain: 0.26, every: 2 },
+    pulse: { inst: 'thump', gain: 0.3, beats: [0], chance: 0.5 },
+    detune: 26,
+    loose: 0.05,
+  },
 };
 
 export interface NoteEvent {
@@ -305,12 +448,17 @@ export function planBar(mood: Mood, bar: number, seed = 1): NoteEvent[] {
       pan,
     });
   };
-  const leadRoot = HOME_ROOT + def.leadShift;
+  const home = HOME_ROOT + (def.key ?? 0);
+  const leadRoot = home + def.leadShift;
 
   // --- the tune
   if (kind === 'theme') {
     // Some statements go up an octave, some are sung softer: the same tune, another day.
-    const lift = phrase > 0 && hash01(seed, phrase, 13) < 0.25 && def.leadShift <= 0 ? 12 : 0;
+    // (Only where the whole tune still fits the voice an octave up: a folded note breaks it.)
+    const bases = INSTRUMENTS[def.lead];
+    const room = degreeToMidi(leadRoot + 12, def.scale, 5) <= bases[bases.length - 1]! + 3;
+    const lift =
+      phrase > 0 && hash01(seed, phrase, 13) < 0.25 && def.leadShift <= 0 && room ? 12 : 0;
     const soft = phrase > 0 && hash01(seed, phrase, 14) < 0.3 ? 0.8 : 1;
     for (const note of themeBar(barIn)) {
       if (def.unresolved && barIn >= 6) break;
@@ -345,11 +493,7 @@ export function planBar(mood: Mood, bar: number, seed = 1): NoteEvent[] {
     for (let slot = 0; slot < BEATS_PER_BAR * 2; slot++) {
       if (roll() >= def.arp.chance * thin) continue;
       const tone = CHORD[ARP_SHAPE[(slot + (bar & 1)) % ARP_SHAPE.length]!]!;
-      const midi = degreeToMidi(
-        HOME_ROOT - 12,
-        def.scale,
-        bassDegree + tone + (roll() < 0.2 ? 5 : 0),
-      );
+      const midi = degreeToMidi(home - 12, def.scale, bassDegree + tone + (roll() < 0.2 ? 5 : 0));
       push(
         slot / 2,
         def.arp.inst,
@@ -362,13 +506,7 @@ export function planBar(mood: Mood, bar: number, seed = 1): NoteEvent[] {
 
   // --- the low note
   if (def.bass && bar % def.bass.every === 0) {
-    push(
-      0,
-      def.bass.inst,
-      degreeToMidi(HOME_ROOT - 24, def.scale, bassDegree + 5),
-      def.bass.gain,
-      0,
-    );
+    push(0, def.bass.inst, degreeToMidi(home - 24, def.scale, bassDegree + 5), def.bass.gain, 0);
   }
 
   // --- the pulse

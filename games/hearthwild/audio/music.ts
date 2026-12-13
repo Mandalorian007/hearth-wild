@@ -90,7 +90,15 @@ export function createMusicDirector(
     if (!ctx) return;
     const now = ctx.currentTime;
     const def = MOOD_DEFS[mood];
-    if (!bed) bed = engine.loop(def.bed, { bus: 'music', gain: def.bedGain, fadeIn });
+    if (!bed) {
+      // The bed is bent to the mood's key, so the drone under a region is that region's own.
+      bed = engine.loop(def.bed, {
+        bus: 'music',
+        gain: def.bedGain,
+        rate: rateFor(def.key ?? 0),
+        fadeIn,
+      });
+    }
     // First bar of a mood, or the clock ran on without us (a hidden tab): start from here.
     if (nextBarAt < 0 || nextBarAt < now - 0.05) nextBarAt = now + 0.3;
     const len = barSeconds(def.bpm);

@@ -7,7 +7,7 @@ import type { RenderedSound, SoundName } from './bank';
 import { MOOD_DEFS, type Mood } from './moods';
 import { scheduleBar } from './music';
 import { type Channels, SAMPLE_RATE } from './synth';
-import { barSeconds } from './theory';
+import { barSeconds, rateFor } from './theory';
 
 export function mixdown(
   mood: Mood,
@@ -20,11 +20,19 @@ export function mixdown(
   const n = Math.round(bars * barLen * SAMPLE_RATE);
   const out: Channels = [new Float32Array(n), new Float32Array(n)];
 
+  // The bed loops at the mood's key, wrapping round its seam as the engine's loop does.
   const bed = sound(def.bed).channels;
+  const bedRate = rateFor(def.key ?? 0);
   for (let c = 0; c < 2; c++) {
     const src = bed[c] ?? bed[0]!;
     const dst = out[c]!;
-    for (let i = 0; i < n; i++) dst[i] = src[i % src.length]! * def.bedGain;
+    const len = src.length;
+    for (let i = 0; i < n; i++) {
+      const pos = (i * bedRate) % len;
+      const j = pos | 0;
+      const a = src[j]!;
+      dst[i] = (a + (src[j + 1 === len ? 0 : j + 1]! - a) * (pos - j)) * def.bedGain;
+    }
   }
 
   for (let bar = 0; bar < bars; bar++) {
