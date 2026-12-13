@@ -423,3 +423,16 @@ code as it is.
 - **Status:** Accepted (details D-057; amends non-negotiable 6's guard)
 - **Decision:** `check-dist` allows exactly the https origin of `DISCORD_INVITE_URL` (`content/ending.ts`) to appear in the bundle. It is an anchor the player presses on the closed book, opened in a new tab; the game never requests it, and the ending's e2e asserts that no request leaves. Every other address off the game's origin still fails the build. The user approved the guard change.
 - **Why:** The ending's Discord button needs its address in the bundle; the guard forbade all addresses.
+
+## D-062 Warden blows are drawn and timed; Hollows are things to use
+- **Date:** 2026-12-13
+- **Status:** Accepted (built on `ws/wardens-r8`; answers the sixth playtest)
+- **Decision:** (1) Every Warden blow shows its true footprint in frost, a frost clock draining on it, and a frost ring on the Warden's hand; the first time a move comes, one line names its answer and key, and it goes for the fight once answered. Gold on a Warden means only "open, strike now". (2) A Warden's blow that lands on its own Hollow throws the Hollow down for 9 s, opens the guard for 4 s and makes blows land 25% harder ("caught"). (3) Some rounds call a stilled Hollow back, at most twice a fight: no endless respawn. (4) Hollows in Warden fights are tougher and hit softer so they stay on the field to be used; Warden guards rise to keep lengths (means 50–77 s, ceiling 90 s). (5) Sluice's Hollow carries the cold wick in round 3; the Ringwright's rings crack to the ring's own blessing cast in an opening.
+- **Why:** "bosses need more telegraphing and interest. The hollows the boss have go down quck maybe think about how to use them more tactically."
+- **Source:** `docs/workstreams/wardens-r8.md`. Open: the ring lesson shown to a player (`ws/walls-r8`); guard packs 600 px back from the start; a voice per move.
+
+## D-063 Lanes prove their own work; the PM proves the whole
+- **Date:** 2026-12-13
+- **Status:** Accepted
+- **Decision:** The operating rules in `docs/workstreams/_round8.md`: a lane runs `pnpm check` and only the specs that cover its change; the whole browser suite and the whole-story walker run once, on the merged branch, on a quiet machine; `ws/tests-r8` owns the suite's make and the gate. A tap walk that ends in a wind lane is carried like any standing traveller.
+- **Why:** Eight lanes running every suite at once put the machine at load 13, left lanes waiting on their shells, and made tests fail that pass alone.

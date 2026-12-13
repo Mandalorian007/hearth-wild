@@ -220,7 +220,7 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
 
   const first = options.resume?.at ?? 0;
   const last = Math.min(ROAD.length, options.stopAfter ?? ROAD.length);
-  const atHome = (next: DestinationId | undefined) => {
+  const atHome = (next: DestinationId | undefined, fell = false) => {
     if (style === 'ideal') {
       chores(state, step);
       step(POTTER_SECONDS);
@@ -232,6 +232,14 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
       }
     } else {
       step(POTTER_SECONDS);
+      // After a fall the road sign says the pack is light and offers "Pick more": even the
+      // traveller who never tends home picks the bushes then (the store keeps supper, D-055,
+      // so nothing is left for the road once six keepers eat from it).
+      if (fell) {
+        for (const n of state.nodes) {
+          if (n.res === 'berries') while (gatherByHand(state, n.id).ok) {}
+        }
+      }
     }
     pack(state);
   };
@@ -260,7 +268,7 @@ export function playStory(style: StoryStyle, seed: number, options: StoryOptions
       // The lantern guttered: wake at the hearthstone, see to home, set out again.
       story.falls++;
       watch();
-      atHome(from);
+      atHome(from, true);
     }
 
     const tiers: Partial<Record<KeeperId, Tier>> = {};

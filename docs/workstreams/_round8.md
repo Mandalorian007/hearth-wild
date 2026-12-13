@@ -51,3 +51,20 @@ Sent to design-r8c: the hearth HUD gets a fixed place for each thing and a teste
 9. **Wardens: louder telegraphs, more to do, and their Hollows matter.** A Warden's Hollows are part of the duel, not fodder: the player uses them (and the Warden uses them) in ways that change the fight. → `wardens-r8`.
 10. **The ending lands.** A real finale: what the player did, shown; a thank-you for playing; a way on to the ThunderClap Discord. → `ending-r8`.
 11. **Stormwatch**, as in The Last Rune: game events and Link Discord through the engine's Stormwatch client, built switched off (no hub URL, no UI, no requests) until the hub knows this game and the user turns it on. → `stormwatch-r8`.
+
+## The owner on testing and on organisation (2026-12-13)
+
+> The testing has been consistently failing and not clean have a targeted agent adjust and polish this
+
+> get organized and bring this project home I see so many things waiting on shells instead of having the work well organized and polished you are the PM direct work efficiently and use the correct agents for the correct tasks
+
+PM's take: eight lanes each ran the whole browser suite and the 30 minute whole-story walker on one machine (load average 13). Lanes sat waiting on their own shells, and the contention itself made tests fail. From now on:
+
+### Operating rules for every lane (these replace the round-6 hand-back gates)
+
+1. **A lane proves its own work, the PM proves the whole.** Before hand-back run `pnpm check`, then only the spec files (or `-g` tests) that cover what you changed, once, in the foreground. Do not run the whole browser suite. Do not run `full-run.spec.ts`. Do not run `pnpm build` more than once.
+2. **One Playwright run at a time per lane, never in the background while you idle.** If a run takes more than a few minutes, you picked too wide a set.
+3. **Commit small and often.** Nothing finished sits uncommitted. A lane that is stopped must leave a branch the PM can merge.
+4. **Hand back the moment your own specs pass**, with: branch, hash, what changed, what you ran and its counts, what is red and whose it is. Integration failures come back to you as a named test with its failing line.
+5. **Stop what you start.** Dev servers, previews and test runners are stopped by pid before hand-back.
+6. **The trains.** Home train: `ws/hearth-r8` carries craft-r7, econ-r8 and menus-r8 and owns the only whole-story run. Road train: road-seams-r8, wardens-r8, road-r8b, road-r8c merge in that order. `ws/tests-r8` owns the suite's make (config, shared helpers, the gate) and runs whole-suite measurements only when the PM says the machine is quiet.
