@@ -336,6 +336,8 @@ export class HearthGear {
     this.revealT += dt;
     if (this.revealT < REVEAL_AFTER) return;
     this.revealT = 0;
+    // A hold just begun at the bench is not a tap when the moment breaks it off.
+    this.bench.rest();
     if (this.welcome) {
       const keeper = this.welcome;
       this.welcome = null;

@@ -612,6 +612,48 @@ async function holdWhile(
   return !(await on());
 }
 
+/**
+ * For a failure's message: note each page (`.tc-panel`) as it opens, with what the hearth said
+ * and the last keys, so "a page was left open" says what opened it. Installed once per document.
+ */
+async function watchPages(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __e2ePages?: string[] };
+    if (w.__e2ePages) return;
+    const log: string[] = [];
+    w.__e2ePages = log;
+    const keys: string[] = [];
+    const key = (e: KeyboardEvent): void => {
+      keys.push(`${e.type === 'keydown' ? '+' : '-'}${e.key}@${Math.round(performance.now())}`);
+      if (keys.length > 8) keys.shift();
+    };
+    window.addEventListener('keydown', key, true);
+    window.addEventListener('keyup', key, true);
+    new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.addedNodes) {
+          if (!(n instanceof HTMLElement)) continue;
+          const panel = n.matches('.tc-panel') ? n : n.querySelector('.tc-panel');
+          if (!panel) continue;
+          const hud = document.querySelector<HTMLElement>('[data-screen="hearth"]');
+          log.push(
+            `${panel.className.split(' ').pop()}@${Math.round(performance.now())} prompt=${hud?.dataset.prompt} step=${hud?.dataset.step} moments=${document.querySelectorAll('.hw-moment').length} keys=${keys.join(',')}`,
+          );
+          if (log.length > 4) log.shift();
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/** The pages `watchPages` saw open, newest last. */
+async function pageLog(page: Page): Promise<string> {
+  const log = await page.evaluate(
+    () => (window as unknown as { __e2ePages?: string[] }).__e2ePages ?? [],
+  );
+  return `pages opened: ${log.join(' | ') || 'none seen'}`;
+}
+
 /** What the chores did, for the spec to assert on and to print. */
 export interface Chores {
   steps: string[];
@@ -640,6 +682,7 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
     gear: [],
     gaveUp: null,
   };
+  await watchPages(page);
   let nest = 0;
   let same = 0;
   let before = '';
@@ -755,11 +798,17 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       if (at === 'haul') {
         await tap(page, 'e');
         await settles(page, async () => (await hearthFact(page, 'prompt')) !== 'haul', 2000);
+        // A keeper may carry the goods off between the look and the press: the spot is then a
+        // bench, and a tap at a bench shows the gear page. Close it and read the chip again.
+        if ((await panel(page, 'hw-gear-panel').count()) > 0) await closePanel(page);
         continue;
       }
       if (at === 'bench-start') {
         // The bench has a piece it can start: a one-second hold starts it (D-049.5), and the
-        // chip on the hearth names the piece being made.
+        // chip on the hearth names the piece being made. Anything owed is taken first: a
+        // press let go at once (for a moment) would be a tap, and a tap opens the gear page.
+        await settleWon(page);
+        if ((await hearthFact(page, 'prompt')) !== 'bench-start') continue;
         const started = await holdWhile(
           page,
           'e',
@@ -855,7 +904,7 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
   if ((await open.count()) > 0) {
     const name = (await open.first().getAttribute('class')) ?? '';
     throw new Error(
-      `the chores left a page open (${name}) after: ${out.steps.slice(-4).join(' ')}`,
+      `the chores left a page open (${name}) after: ${out.steps.slice(-4).join(' ')}; ${await pageLog(page)}`,
     );
   }
   return out;
