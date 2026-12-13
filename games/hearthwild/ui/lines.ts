@@ -66,13 +66,13 @@ export const SHELL_LINES = {
     'Your lantern is your life. Blight dims it. A berry from your pack fills some of it again. If it goes out you wake at home, and the stages you finished stay cleared.',
   'shell.how.hearth': 'At the hearth',
   'shell.how.hearthBody':
-    'Hold {use} to gather. Set down plans and give each keeper its work. The note at the top of the screen says what to do next. Every fighting button works here too: try them on the straw Hollow by the hearthstone. Nothing you try at home is spent.',
+    'Hold {use} to gather. Set down plans and give each keeper its work. The note at the top of the screen says what to do next. Every fighting button works here too: try them on the straw Hollow by the south road. It never hits back.',
   'shell.how.road': 'On the road',
   'shell.how.roadBody':
     'Strike with {strike}: the lantern finds the nearest Hollow by itself. Slip out of reach with {sidestep}. Eat a berry with {eat} to heal. Hold {use} to gather.',
-  'shell.how.meadow': 'In a meadow',
+  'shell.how.meadow': 'Making a friend',
   'shell.how.meadowBody':
-    'Watch the creature. Stand still while it looks away. When it is curious and you are in its ring, tap {use} to offer a berry. You cannot fail.',
+    'When a Warden falls, a creature comes out. Watch it. Stand still while it looks away. When it is curious and you are in its ring, tap {use} to offer a berry. You cannot fail.',
   'shell.how.controls': 'Controls',
   'shell.how.colAction': 'To do this',
   'shell.how.colKeys': 'Keys and mouse',

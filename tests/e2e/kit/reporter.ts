@@ -73,7 +73,13 @@ export function reason(err: TestError | undefined): string {
     return l ? one(l, 120) : '';
   };
   // A list compared with a list prints as a diff: its added lines are what was found.
-  const found = lines.filter((l) => /^\+\s+\S/.test(l) && !l.startsWith('+ Received'));
+  // (Not the brackets of the list itself: "+ Array [" and "+ ]".)
+  const found = lines.filter(
+    (l) =>
+      /^\+\s+\S/.test(l) &&
+      !l.startsWith('+ Received') &&
+      !/^\+\s+(Array \[|\]|Object \{|\})$/.test(l),
+  );
   const diff = found.length
     ? `found: ${found
         .slice(0, 4)

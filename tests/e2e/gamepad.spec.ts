@@ -12,7 +12,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
+import { boot, DEV_URL, panel, screen, shot } from './helpers';
 import { fastForward } from './kit';
 import { setQuery } from './play-steps';
 
