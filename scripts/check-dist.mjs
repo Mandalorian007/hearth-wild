@@ -25,7 +25,10 @@ const FORBIDDEN_TEXT = [
     /\.(?:get|has)\(\s*["'`](?:scene|nogpu|bot|seed|kit|dest|stage|region|chapter|woke)["'`]\s*\)/g,
     'a dev route query read',
   ],
-  [/createUiKitScene|createGalleryScene|createAudioScene|createMomentScene/g, 'a dev scene factory'],
+  [
+    /createUiKitScene|createGalleryScene|createAudioScene|createMomentScene/g,
+    'a dev scene factory',
+  ],
   [/data-kit\b|gallery-labels|gallery-ref|moment-room/g, 'dev scene markup'],
   [/__APP_(?:VERSION|COMMIT)__/g, 'a build-time global left unreplaced'],
 ];
