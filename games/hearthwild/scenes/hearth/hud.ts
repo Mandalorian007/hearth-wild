@@ -139,6 +139,10 @@ export class HearthHud {
 
     this.objective.element.append(this.count);
     this.noteEl.classList.add('hw-hearth-note');
+    // A toast steps down below these rather than cover them (ui/toast-place).
+    this.noteEl.dataset.toastClear = '';
+    this.keepers.dataset.toastClear = '';
+    this.stock.dataset.toastClear = '';
     this.noteEl.hidden = true;
     this.noteEl.setAttribute('role', 'status');
     root.append(

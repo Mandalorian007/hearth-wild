@@ -35,6 +35,7 @@ import { createScene as createHomecomingScene } from './scenes/homecoming';
 import { createScene as createMapScene } from './scenes/map';
 import { createStoryScene } from './scenes/story/story-scene';
 import { createTitleScene } from './scenes/title/title-scene';
+import { installToastPlacement } from './ui/toast-place';
 import { installTouch } from './ui/touch';
 
 /** Every scene the flow can open, by name: `(ctx, params) => scene`. */
@@ -184,6 +185,8 @@ async function main(root: HTMLElement): Promise<void> {
 
   // Touch play: a stick, the hands and pause as DOM, pressed through the engine's input.
   installTouch(ctx);
+  // Toasts step down out of the goal chip's way.
+  installToastPlacement(ctx);
 
   await attachOptional(ctx);
   startGame(ctx);
