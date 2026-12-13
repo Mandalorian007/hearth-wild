@@ -71,7 +71,7 @@ export interface SpriteOpts {
   tint?: readonly [number, number, number];
   /** Lift off the ground, in world px (the sort point stays at the feet). */
   hop?: number;
-  /** Explicit frame of the pose (wraps). */
+  /** Explicit frame of the pose (wraps). `NaN`, like leaving it out, plays the pose by the clock. */
   frame?: number;
   /** 0..1 through a play-once pose (strikes, attacks). */
   progress?: number;
@@ -85,8 +85,68 @@ export interface SpriteOpts {
   reveal?: number;
   /** Feeds the bloom. Default 0. */
   emissive?: number;
-  /** Sort as if the feet were at this y. */
+  /** Sort as if the feet were at this y. `NaN`, like leaving it out, sorts by the feet. */
   sortY?: number;
+}
+
+/** A sprite options object with every field present: what `spriteOpts()` makes. */
+export type SpriteScratch = { -readonly [K in keyof SpriteOpts]-?: SpriteOpts[K] };
+
+/**
+ * One layout for every options object the stage reads. Fractions first, so every number field is
+ * laid out as a double from the start and a later fractional value never changes the layout.
+ */
+class Scratch {
+  pose = 'idle';
+  flip = false;
+  scale = 0.5;
+  alpha = 0.5;
+  tint: readonly [number, number, number] = WHITE;
+  hop = 0.5;
+  frame = 0.5;
+  progress = 0.5;
+  phase = 0.5;
+  flash = 0.5;
+  grey = 0.5;
+  reveal = 0.5;
+  emissive = 0.5;
+  sortY = 0.5;
+}
+
+/**
+ * The options object to keep and reuse for `stage.sprite`: every field present, at its default.
+ * Make one per scene (or per module), set what a sprite needs, call `resetSpriteOpts` between
+ * sprites.
+ *
+ * Use this for anything drawn every frame, instead of an object literal. The stage reads thirteen
+ * fields per sprite. Handed objects of more than four different layouts (a literal with other
+ * fields, or the same fields in another order, is another layout), V8 falls back to a generic
+ * read that makes a small heap object for every fractional number it reads: about 80 bytes per
+ * sprite, measured, for the rest of the session. Objects from here share one layout, and the
+ * stage copies any other object into one of these first (`adopt`), so only the sprites drawn
+ * with a literal pay that price.
+ */
+export function spriteOpts(): SpriteScratch {
+  return resetSpriteOpts(new Scratch());
+}
+
+/** Put every field of a `spriteOpts()` object back to its default. Returns the object. */
+export function resetSpriteOpts(o: SpriteScratch): SpriteScratch {
+  o.pose = 'idle';
+  o.flip = false;
+  o.scale = 1;
+  o.alpha = 1;
+  o.tint = WHITE;
+  o.hop = 0;
+  o.frame = Number.NaN;
+  o.progress = 0;
+  o.phase = 0;
+  o.flash = 0;
+  o.grey = 0;
+  o.reveal = 1;
+  o.emissive = 0;
+  o.sortY = Number.NaN;
+  return o;
 }
 
 /** Where a backdrop comes from; `ArtBackdrops` in `backdrops-gpu.ts` supplies them lazily. */
@@ -106,7 +166,33 @@ const MAX_SPRITES = 2048;
 const MAX_FX_SPRITES = 512;
 const MAX_DECALS = 1024;
 const WHITE: readonly [number, number, number] = [1, 1, 1];
-const NO_OPTS: SpriteOpts = {};
+/** What a sprite drawn without options gets: the shared layout, all defaults. Never written. */
+const NO_OPTS: SpriteOpts = spriteOpts();
+/** Where `adopt` puts the options of a sprite drawn with some other object. */
+const STRAY = new Scratch();
+
+/**
+ * Copy options that are not a `spriteOpts()` object into one. Kept out of `pushSprite` so the
+ * generic reads (and what they allocate) stay here, charged only to the callers that need them.
+ */
+function adopt(opts: SpriteOpts): Scratch {
+  const o = STRAY;
+  o.pose = opts.pose ?? 'idle';
+  o.flip = opts.flip ?? false;
+  o.scale = opts.scale ?? 1;
+  o.alpha = opts.alpha ?? 1;
+  o.tint = opts.tint ?? WHITE;
+  o.hop = opts.hop ?? 0;
+  o.frame = opts.frame ?? Number.NaN;
+  o.progress = opts.progress ?? 0;
+  o.phase = opts.phase ?? 0;
+  o.flash = opts.flash ?? 0;
+  o.grey = opts.grey ?? 0;
+  o.reveal = opts.reveal ?? 1;
+  o.emissive = opts.emissive ?? 0;
+  o.sortY = opts.sortY ?? Number.NaN;
+  return o;
+}
 /** Harm's colour, and nothing else's. */
 const FROST = '#bfeee6';
 /** How much a companion's lit frost feeds the bloom. */
@@ -501,6 +587,8 @@ export class Stage {
   private readonly world = new SpriteList(MAX_SPRITES);
   /** Lazy sprites asked for and not yet painted; loaded at the next `begin`. */
   private readonly wanted: AtlasSprite[] = [];
+  /** The wall clock, read once a frame in `begin`: the sprite cache's "last asked for" stamp. */
+  private now = 0.5;
   private bankTex: Texture | null = null;
   private readonly fxSprites = new SpriteList(MAX_FX_SPRITES);
   private readonly decals = new DecalList(MAX_DECALS);
@@ -615,6 +703,7 @@ export class Stage {
     this.viewH = H / z;
     this.viewX = camera.x + W / 2 - this.viewW / 2;
     this.viewY = camera.y + H / 2 - this.viewH / 2;
+    this.now = performance.now();
     if (this.wanted.length > 0) this.loadWanted();
     this.world.n = 0;
     this.fxSprites.n = 0;
@@ -786,34 +875,34 @@ export class Stage {
     this.pushSprite(this.world, id, x, y, opts);
   }
 
-  /** @internal */
+  /**
+   * @internal
+   * Called a hundred times a frame: nothing in here may allocate. The rare paths (a sprite still
+   * to paint, a frost twin, options that are not a `spriteOpts()` object) live in their own
+   * functions.
+   */
   pushSprite(
     list: SpriteList,
     id: string,
     x: number,
     y: number,
-    opts: SpriteOpts,
+    given: SpriteOpts,
     mode: number = SPRITE_PAINT,
     rgb?: ArrayLike<number>,
   ): void {
     const sp = this.atlas.sprites.get(id);
     if (!sp || list.n >= list.cap) return;
-    if (sp.lazy) {
-      // Painted on demand: asked for now, on stage from the next frame.
-      if (!sp.ready) {
-        if (!this.wanted.includes(sp)) this.wanted.push(sp);
-        return;
-      }
-      sp.used = performance.now();
-    }
+    if (sp.lazy && !this.onStage(sp)) return;
+    // One layout from here on, every field a value, whatever the caller handed over.
+    const opts = given instanceof Scratch ? given : adopt(given);
     let pose: AtlasPose = sp.idle;
-    const name = opts.pose;
-    if (name !== undefined && name !== 'idle') pose = sp.poses.get(name) ?? sp.idle;
-    const t = this.time + (opts.phase ?? 0);
+    if (opts.pose !== 'idle') pose = sp.poses.get(opts.pose) ?? sp.idle;
+    const t = this.time + opts.phase;
+    // NaN is "no frame given": the pose plays by the clock.
+    const fixed = !Number.isNaN(opts.frame);
     let f: number;
-    if (opts.frame !== undefined) f = ((Math.floor(opts.frame) % pose.n) + pose.n) % pose.n;
-    else if (pose.once)
-      f = Math.min(pose.n - 1, Math.max(0, Math.floor((opts.progress ?? 0) * pose.n)));
+    if (fixed) f = ((Math.floor(opts.frame) % pose.n) + pose.n) % pose.n;
+    else if (pose.once) f = Math.min(pose.n - 1, Math.max(0, Math.floor(opts.progress * pose.n)));
     else if (this.reducedMotion && pose.fps < 4) f = 0;
     else if (pose.fps < 4 && pose.n > 2) {
       // Slow boils play there and back, so a breath never jumps at the loop.
@@ -821,47 +910,61 @@ export class Stage {
       f = Math.floor(t * pose.fps) % span;
       if (f >= pose.n) f = span - f;
     } else f = Math.floor(t * pose.fps) % pose.n;
-    if (pose === sp.idle && sp.blink && opts.frame === undefined) {
-      // A blink every few seconds, out of step between sprites.
-      if ((t * 1.07 + (opts.phase ?? 0) * 2.3) % 3.7 < 0.14) {
-        pose = sp.blink;
-        f = 0;
-      }
+    // A blink every few seconds, out of step between sprites.
+    if (pose === sp.idle && sp.blink && !fixed && (t * 1.07 + opts.phase * 2.3) % 3.7 < 0.14) {
+      pose = sp.blink;
+      f = 0;
     }
     const d = list.data;
     const i = list.n++;
     const o = i * S_STRIDE;
-    const tint: ArrayLike<number> = rgb ?? opts.tint ?? WHITE;
+    const tint: ArrayLike<number> = rgb ?? opts.tint;
     d[o] = pose.start + f;
     d[o + 1] = x;
-    d[o + 2] = y - (opts.hop ?? 0);
-    d[o + 3] = (opts.scale ?? 1) * (opts.flip ? -1 : 1);
-    d[o + 4] = opts.alpha ?? 1;
+    d[o + 2] = y - opts.hop;
+    d[o + 3] = opts.flip ? -opts.scale : opts.scale;
+    d[o + 4] = opts.alpha;
     d[o + 5] = tint[0]!;
     d[o + 6] = tint[1]!;
     d[o + 7] = tint[2]!;
-    d[o + 8] = opts.flash ?? 0;
-    d[o + 9] = opts.grey ?? 0;
-    d[o + 10] = opts.reveal ?? 1;
-    d[o + 11] = opts.emissive ?? 0;
+    d[o + 8] = opts.flash;
+    d[o + 9] = opts.grey;
+    d[o + 10] = opts.reveal;
+    d[o + 11] = opts.emissive;
     d[o + 12] = mode;
-    list.key[i] = opts.sortY ?? y;
-    // A companion's frost is its own light: the same frame again, frost only, over the light map.
-    if (mode === SPRITE_PAINT && sp.def.frostLit && list === this.world) {
-      const fx = this.fxSprites;
-      if (fx.n < fx.cap) {
-        const fd = fx.data;
-        const q = fx.n++ * S_STRIDE;
-        for (let k = 0; k < 12; k++) fd[q + k] = d[o + k]!;
-        fd[q + 5] = 1;
-        fd[q + 6] = 1;
-        fd[q + 7] = 1;
-        fd[q + 8] = 0;
-        fd[q + 9] = 0;
-        fd[q + 11] = FROST_EMISSIVE;
-        fd[q + 12] = SPRITE_FROST;
-      }
+    // NaN is "no sort point given": the feet. Two stores, not one of `a ? b : c`: choosing
+    // between a number read from a field and an argument made V8 box the field's number first
+    // (12 bytes a sprite, measured).
+    const sortY = opts.sortY;
+    if (Number.isNaN(sortY)) list.key[i] = y;
+    else list.key[i] = sortY;
+    if (mode === SPRITE_PAINT && sp.def.frostLit && list === this.world) this.frostTwin(d, o);
+  }
+
+  /** A sprite painted on demand: asked for now, on stage from the next frame. */
+  private onStage(sp: AtlasSprite): boolean {
+    if (!sp.ready) {
+      if (!this.wanted.includes(sp)) this.wanted.push(sp);
+      return false;
     }
+    sp.used = this.now;
+    return true;
+  }
+
+  /** A companion's frost is its own light: the same frame again, frost only, over the light map. */
+  private frostTwin(d: Float32Array, o: number): void {
+    const fx = this.fxSprites;
+    if (fx.n >= fx.cap) return;
+    const fd = fx.data;
+    const q = fx.n++ * S_STRIDE;
+    for (let k = 0; k < 12; k++) fd[q + k] = d[o + k]!;
+    fd[q + 5] = 1;
+    fd[q + 6] = 1;
+    fd[q + 7] = 1;
+    fd[q + 8] = 0;
+    fd[q + 9] = 0;
+    fd[q + 11] = FROST_EMISSIVE;
+    fd[q + 12] = SPRITE_FROST;
   }
 
   /**
