@@ -9,6 +9,7 @@
 import type { Camera } from '@thunderclap-engine/engine/render';
 import { AMBIENT, PALETTE, PICTURE_BOOK_POST } from '../../art';
 import { regionMood } from '../../audio';
+import { BEFRIEND_RULES } from '../../content/befriend';
 import { BLESSING_META, TRAVELLER } from '../../content/blessings';
 import { GATHER } from '../../content/gather';
 import { AWAY_DAYS } from '../../content/hearth';
@@ -30,17 +31,38 @@ import {
   companionMood,
   createBot,
   createCombat,
+  gladeSeat,
   type Hollow,
   MAX_STEP,
+  openMended,
   pointInShape,
+  settleGlade,
+  standOff,
   stepCombat,
+  walkGlade,
   wardenGuard,
 } from '../../rules/combat';
 import { hasNav, NAV_CELL, walkDistance, wayToward } from '../../rules/combat/nav';
 import { clearLine } from '../../rules/combat/walls';
-import { type BlessingId, KEEPER_OF_BLESSING, type ResourceId } from '../../rules/types';
+import {
+  type BlessingId,
+  KEEPER_OF_BLESSING,
+  KEEPER_OF_REGION,
+  type RegionId,
+  type ResourceId,
+} from '../../rules/types';
+import { Befriending, type GladeHost } from '../befriend/befriending';
 import { drawnTall, StageDraw, spriteOf, type View } from './draw';
 import { FX, FxPool } from './fx';
+import {
+  createGlade,
+  createMendedGlade,
+  type GladeClock,
+  gladeFall,
+  ringDrawn,
+  stepGlade,
+  steppedOut,
+} from './glade-phase';
 import { Hud, keyText } from './hud';
 import {
   answerLesson,
@@ -51,7 +73,16 @@ import {
   hintStale,
   hurtLesson,
 } from './lessons';
-import { bankedSoFar, fall, openRun, resultOf, stageCleared } from './run-seam';
+import { MEND_FRONT } from './mend';
+import {
+  bankedSoFar,
+  creatureWaits,
+  fall,
+  openRun,
+  resultOf,
+  stageCleared,
+  wardenFell,
+} from './run-seam';
 
 /** The screen root, carrying the hooks the touch layer may call. */
 type HollowPick = HTMLElement & {
@@ -159,6 +190,10 @@ const FOE_HEAD_ROOM = 200;
 const FOE_FOOT_ROOM = 330;
 /** Only a Hollow this near the traveller moves the camera, world px. */
 const FOE_FRAME_REACH = 640;
+/** In the befriending the camera sits between the two, no farther from the traveller than this. */
+const PAIR_X = 560;
+const PAIR_UP = 250;
+const PAIR_DOWN = 130;
 
 let runs = 0;
 
@@ -199,7 +234,21 @@ class ExpeditionScene implements GameScene {
     ringFly: 0,
     ringX: 0,
     ringY: 0,
+    mend: 0,
+    mendX: 0,
+    mendY: 0,
+    glade: false,
+    offer: false,
   };
+  // The glade after the Warden (D-064): the ground mends, a ring brings the creature, and the
+  // befriending is played here. `gladeOn` once the fight's rules are no longer stepped.
+  private glade: GladeClock = createGlade();
+  private gladeOn = false;
+  private friend: Befriending | null = null;
+  private hudGone = false;
+  private readonly seat = { x: 0, y: 0 };
+  private readonly fallAt = { x: 0, y: 0 };
+  private host!: GladeHost;
   private bot: Bot | null = null;
   private restoreRetreat: (() => void) | null = null;
   private phase: Phase = 'play';
@@ -278,6 +327,7 @@ class ExpeditionScene implements GameScene {
   private strikeKeep = 0;
   private slowLeft = FIRST_FROST_SECONDS;
   private ringWait = 0;
+  private tookRing = false;
   /** A stage lesson waiting for its subject to be on the page. */
   private owedId = '';
   private targetShown = -2;
@@ -343,6 +393,34 @@ class ExpeditionScene implements GameScene {
     (this.hud.root as HollowPick).hwWayTo = this.wayTo;
     this.prepare(stage.destination === 'ringworks');
     ctx.post?.set(PICTURE_BOOK_POST);
+    const s = this.s;
+    this.host = {
+      feet: s.traveller,
+      seat: this.seat,
+      walk: (mx, my, speed, step) => walkGlade(s, mx, my, speed, step),
+    };
+    if (this.params.mended && stage.destination !== 'ringworks') {
+      // A keeper left waiting: the Warden stays fallen, and the glade opens already mended,
+      // with the ring about to draw.
+      this.bot = null;
+      openMended(s, this.fallAt);
+      this.glade = createMendedGlade();
+      this.gladeOn = true;
+      const v = this.view;
+      v.freed = true;
+      v.warm = this.warmTo = 1;
+      v.over = true;
+      v.mend = 1;
+      v.mendX = this.fallAt.x;
+      v.mendY = this.fallAt.y;
+      this.draw.mend.place(s, this.fallAt.x, this.fallAt.y);
+      gladeSeat(s, this.fallAt.x, this.fallAt.y, this.seat);
+      standOff(s, this.seat, BEFRIEND_RULES.startGap);
+      this.draw.remember();
+      this.startFriend('');
+      this.snap();
+      return;
+    }
     ctx.music(stage.ground === 'finale' ? 'finale' : regionMood(stage.destination));
     ctx.sound?.ambience('blightWind');
     this.snap();
@@ -353,7 +431,9 @@ class ExpeditionScene implements GameScene {
     this.restoreRetreat?.();
     this.restoreRetreat = null;
     this.ctx.sound?.ambience(null);
-    this.hud.dispose();
+    this.friend?.close();
+    this.friend = null;
+    if (!this.hudGone) this.hud.dispose();
     const cam = this.camera;
     if (cam) {
       cam.x = this.camWas.x;
@@ -487,6 +567,11 @@ class ExpeditionScene implements GameScene {
       this.freeIn -= dt;
       if (this.freeIn <= 0) this.view.freed = true;
     }
+    this.mendBeat(dt);
+    if (this.friend) {
+      this.befriend(dt);
+      return;
+    }
     if (this.bannerT > 0) {
       this.bannerT -= dt;
       if (this.bannerT <= 0) this.hud.banner(null);
@@ -556,8 +641,108 @@ class ExpeditionScene implements GameScene {
     return input.pressed('strike') || input.pressed('interact') || input.pressed('sidestep');
   }
 
+  /**
+   * The glade's clock: the ground mends from where the Warden fell, then (with a keeper to
+   * befriend) the ring draws, closes, and the creature steps out. The ring waits for the
+   * banner to clear and the Warden's own ring to reach the traveller's hand.
+   */
+  private mendBeat(dt: number): void {
+    const g = this.glade;
+    if (g.phase !== 'mending' && g.phase !== 'ring') return;
+    const v = this.view;
+    const ready =
+      this.s.status === 'cleared' && this.bannerT <= 0 && this.ringWait <= 0 && v.ringFly <= 0;
+    const entered = stepGlade(g, dt, {
+      cleared: ready,
+      creature: this.gladeOn,
+      reducedMotion: this.ctx.settings.reducedMotion,
+    });
+    v.mend = g.mend;
+    if (g.mend >= MEND_FRONT) v.freed = true;
+    if (entered === 'ring') {
+      // Beside where the Warden kneels, away from the traveller: there is a walk in.
+      gladeSeat(this.s, this.fallAt.x, this.fallAt.y, this.seat);
+      this.startFriend(this.tookRing ? line('expedition.ring.taken') : '');
+    }
+    if (g.closed) {
+      // The ring closes: a short, proud sound, and a wash of warm light.
+      this.ctx.sfx('befriended', { gain: 0.7, rate: 1.26 });
+      this.fx.add(FX.wash, this.seat.x, this.seat.y - 60, 1.1);
+      this.fx.add(FX.motes, this.seat.x, this.seat.y - 70, 1, 10);
+    }
+    if (entered === 'befriend') this.friend?.begin();
+  }
+
+  /** The expedition's page comes down and the befriending's goes up, on the same ground. */
+  private startFriend(note: string): void {
+    const dest = this.s.stage.destination as RegionId;
+    this.restoreRetreat?.();
+    this.restoreRetreat = null;
+    this.hud.dispose();
+    this.hudGone = true;
+    this.view.glade = true;
+    this.view.ringFly = 0;
+    const friend = new Befriending({ region: dest, keeper: KEEPER_OF_REGION[dest] }, this.host);
+    friend.open(this.ctx, note);
+    // A tap to walk goes round the glade's rocks here too.
+    (friend.element as HollowPick).hwWayTo = this.wayTo;
+    this.friend = friend;
+  }
+
+  /** The befriending, hosted: its rules and page are its own; the feet and camera are ours. */
+  private befriend(dt: number): void {
+    const friend = this.friend;
+    if (!friend) return;
+    this.draw.remember();
+    friend.update(dt);
+    this.view.offer = friend.offering;
+    this.follow(dt);
+  }
+
+  /**
+   * The fight is over and a creature is coming: the fight's rules are not stepped again (no
+   * strike, step, blessing or berry does anything, and nothing can harm). The traveller walks.
+   */
+  private mendWalk(dt: number): void {
+    const s = this.s;
+    this.draw.remember();
+    let mx = 0;
+    let my = 0;
+    if (!this.bot) {
+      this.ctx.input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.stick);
+      mx = this.stick[0];
+      my = this.stick[1];
+    }
+    walkGlade(s, mx, my, TRAVELLER.speed, Math.min(dt, MAX_STEP));
+    this.view.ringHold = 0;
+    this.lowFlame(dt);
+    this.ringBeat(dt);
+  }
+
+  /**
+   * The Warden's ground is cleared with a keeper to befriend: the fight is settled for good
+   * (what was left to gather goes in the pack), the stage is banked, and the flow is told the
+   * befriending follows here.
+   */
+  private settle(): void {
+    const s = this.s;
+    settleGlade(s);
+    for (const e of s.events) this.on(e);
+    s.events.length = 0;
+    if (!wardenFell(this.ctx, resultOf(s))) return;
+    this.gladeOn = true;
+    this.view.glade = true;
+    // Walking home from here is the meadow's question now (the stage is already banked).
+    this.restoreRetreat?.();
+    this.restoreRetreat = null;
+  }
+
   private play(dt: number): void {
     const s = this.s;
+    if (this.gladeOn) {
+      this.mendWalk(dt);
+      return;
+    }
     const input = this.readInput();
     this.draw.remember();
     if (this.hitStop > 0) {
@@ -604,6 +789,8 @@ class ExpeditionScene implements GameScene {
       this.blessingPress(input.blessing);
     stepCombat(s, input, step);
     for (const e of s.events) this.on(e);
+    if (s.status === 'cleared' && this.glade.phase === 'mending' && creatureWaits(this.ctx))
+      this.settle();
     // The eat lesson, once a berry would do some good.
     if (this.eatOwed && t.nextEat && t.flame <= t.maxFlame - TRAVELLER.berry.flame) {
       this.eatOwed = false;
@@ -1224,7 +1411,15 @@ class ExpeditionScene implements GameScene {
         ctx.music(s.stage.ground === 'finale' ? 'finale' : 'meadow');
         this.stop(0.25);
         this.shake(1);
-        this.freeIn = this.ctx.settings.reducedMotion ? 0.01 : 0.7;
+        if (s.stage.destination === 'ringworks') {
+          this.freeIn = this.ctx.settings.reducedMotion ? 0.01 : 0.7;
+        } else {
+          // A region's Warden: the ground mends outward from where it fell (`./mend`).
+          gladeFall(this.glade);
+          this.fallAt.x = this.view.mendX = e.x;
+          this.fallAt.y = this.view.mendY = e.y;
+          this.draw.mend.place(s, e.x, e.y);
+        }
         this.warmTo = 1;
         this.focusX = e.x;
         this.focusY = e.y;
@@ -1237,6 +1432,7 @@ class ExpeditionScene implements GameScene {
           this.view.ringX = e.x;
           this.view.ringY = e.y;
           this.ringWait = RING_WAIT;
+          this.tookRing = true;
         }
         break;
       case 'ringReturned': {
@@ -1283,7 +1479,7 @@ class ExpeditionScene implements GameScene {
         ctx.sfx('stageClear');
         ctx.sound?.ambience(null);
         this.warmTo = 1;
-        if (!this.view.freed && this.freeIn <= 0) {
+        if (!this.view.freed && this.freeIn <= 0 && this.glade.phase === 'fight') {
           // A glade with no Warden: the colour comes back here too, under a wash of light.
           fx.add(FX.wash, t.x, t.y - 60, 1.2);
           fx.add(FX.motes, t.x, t.y - 80, 1, 8);
@@ -1523,6 +1719,18 @@ class ExpeditionScene implements GameScene {
     const t = s.traveller;
     let x = t.x + t.fx * 70;
     let y = t.y + t.fy * 40 - 40;
+    const friend = this.friend;
+    if (friend) {
+      // The traveller and the creature, both on the page: the middle of the two, as far as the
+      // traveller stays clear of the page's edges and its top and bottom rows.
+      x = Math.max(t.x - PAIR_X, Math.min(t.x + PAIR_X, (t.x + friend.creatureX) / 2));
+      y = Math.max(t.y - PAIR_UP, Math.min(t.y + PAIR_DOWN, (t.y + friend.creatureY) / 2 - 70));
+      const maxX = Math.max(-160, s.stage.width - VIEW_W + 160);
+      const maxY = Math.max(-TOP_ROOM, s.stage.height - VIEW_H + 150);
+      this.focusX2 = Math.max(-160, Math.min(maxX, x - VIEW_W / 2));
+      this.focusY2 = Math.max(-TOP_ROOM, Math.min(maxY, y - VIEW_H / 2));
+      return;
+    }
     if (this.focusT > 0) {
       // Look toward what is speaking, without losing the traveller.
       x = (x + this.focusX) / 2;
@@ -1621,6 +1829,7 @@ class ExpeditionScene implements GameScene {
     );
     hud.fact('status', s.status);
     hud.fact('scene', this.phase);
+    hud.fact('glade', this.glade.phase);
 
     let live = 0;
     for (const h of s.hollows) {
@@ -1681,7 +1890,8 @@ class ExpeditionScene implements GameScene {
     }
 
     // The way on: gold once it is open; an arrow when it is off the page.
-    const open = s.status === 'cleared' || s.status === 'left';
+    // (Not while a creature is coming: the befriending is here, and home follows it.)
+    const open = (s.status === 'cleared' || s.status === 'left') && !this.gladeOn;
     this.view.exitOpen = open;
     const ex = s.stage.exit;
     const dExit = Math.hypot(t.x - ex.x, t.y - ex.y);
@@ -1902,7 +2112,7 @@ class ExpeditionScene implements GameScene {
         }
       }
     }
-    if (dExit < 200) {
+    if (dExit < 200 && !this.gladeOn) {
       if (s.status === 'active') {
         hud.prompt('exitShut', null, this.pShut);
         return;
@@ -1919,6 +2129,8 @@ class ExpeditionScene implements GameScene {
     } else if (this.hintT > 0 && hud.captionLeft <= 0) {
       hud.prompt(this.hintId, null, this.hintText);
       if (this.hintId === RING_LESSON) this.ringRead += dt;
+    } else if (this.gladeOn) {
+      hud.prompt(null);
     } else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
       // Won, and nothing else to say: what to do next, for as long as it is true.
       hud.prompt('next', null, this.hasWarden ? this.pNextMeadow : this.pNextOn, 'lantern');
@@ -2007,6 +2219,18 @@ class ExpeditionScene implements GameScene {
       this.view.warm,
     );
     this.draw.draw(stage, a, this.view);
+    const friend = this.friend;
+    if (friend) {
+      const calm = stage.reducedMotion;
+      friend.draw(
+        stage,
+        a,
+        this.draw.tx,
+        this.draw.ty,
+        ringDrawn(this.glade, calm),
+        steppedOut(this.glade, calm),
+      );
+    }
     this.fx.draw(stage, this.draw.tx + this.s.traveller.fx * 18, this.draw.ty - 58);
     // A blow is a breath of frost over the page: brief, thin, and the traveller shows through.
     if (this.hurtFlash > 0) {

@@ -6,8 +6,8 @@ import {
   gladeDone,
   gladeFall,
   ringDrawn,
-  steppedOut,
   stepGlade,
+  steppedOut,
 } from './glade-phase';
 
 const DT = 1 / 60;

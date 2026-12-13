@@ -25,9 +25,8 @@ import {
   startGame,
 } from './game/ctx';
 import { SCENE_NAMES, type SceneName } from './game/flow';
-import { DESTINATIONS, stageCheckpoint } from './rules/progress';
+import { DESTINATIONS, stageCheckpoint, stageCount } from './rules/progress';
 import { type DestinationId, KEEPER_OF_REGION, REGIONS, type RegionId } from './rules/types';
-import { createScene as createBefriendScene } from './scenes/befriend';
 import { createScene as createEndingScene } from './scenes/ending';
 import { createScene as createExpeditionScene } from './scenes/expedition';
 import { setRoadQuality } from './scenes/expedition/draw';
@@ -46,7 +45,14 @@ export const SCENES: Scenes = {
   hearth: createHearthScene,
   map: createMapScene,
   expedition: createExpeditionScene,
-  befriend: createBefriendScene,
+  // The befriending is played where the Warden fell (D-064): a keeper left waiting opens the
+  // region's last ground already mended, with the ring about to draw.
+  befriend: (ctx, p) =>
+    createExpeditionScene(ctx, {
+      destination: p.region,
+      stage: stageCount(p.region),
+      mended: true,
+    }),
   homecoming: createHomecomingScene,
   ending: createEndingScene,
 };

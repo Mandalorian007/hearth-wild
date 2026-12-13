@@ -351,6 +351,14 @@ export class GameFlow<S> {
     }
   }
 
+  /** This stage is a region's last and its keeper is still to befriend: `wardenFell` would say yes. */
+  creatureWaits(): boolean {
+    const ex = this.expedition;
+    if (!ex || this.current !== 'expedition') return false;
+    if (ex.destination === 'ringworks' || ex.stage < stageCount(ex.destination)) return false;
+    return !isFreed(this.save.get().progress, ex.destination);
+  }
+
   /**
    * The Warden fell and its creature is about to step out of the ring, on the same ground
    * (D-064: no scene change, no page between). Banks the stage as `stageCleared` does. True
@@ -361,9 +369,7 @@ export class GameFlow<S> {
    */
   wardenFell(result?: StageResult): boolean {
     const ex = this.expedition;
-    if (!ex || this.current !== 'expedition') return false;
-    if (ex.destination === 'ringworks' || ex.stage < stageCount(ex.destination)) return false;
-    if (isFreed(this.save.get().progress, ex.destination)) return false;
+    if (!ex || ex.destination === 'ringworks' || !this.creatureWaits()) return false;
     this.mutate((d) => {
       d.run = bankStage(d.run ?? newRun(ex.destination), result);
       if (ex.stage > stagesCleared(d.progress, ex.destination)) {

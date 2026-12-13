@@ -79,7 +79,8 @@ export function openRun(ctx: GameCtx, destination: DestinationId): ExpeditionRun
   // dims its blessings, so a dimmed slot can be seen without starving a keeper first).
   if (import.meta.env.DEV) {
     const q = new URLSearchParams(location.search);
-    if (q.get('scene') === 'expedition' && q.get('kit') !== 'save') {
+    const scene = q.get('scene');
+    if ((scene === 'expedition' || scene === 'befriend') && q.get('kit') !== 'save') {
       return { kit: dimKit(defaultKit(destination), q.get('dim')), carry: null };
     }
   }
@@ -124,6 +125,19 @@ export function resultOf(s: CombatState): StageResult {
 
 export function stageCleared(ctx: GameCtx, result: StageResult): void {
   runFlow(ctx).stageCleared(result);
+}
+
+/** A keeper is still to befriend on this, the region's last stage (see `flow.creatureWaits`). */
+export function creatureWaits(ctx: GameCtx): boolean {
+  return ctx.flow.creatureWaits();
+}
+
+/**
+ * The Warden fell with a keeper to befriend: the stage is banked and the befriending follows on
+ * the same ground (see `flow.wardenFell`). False when the scene should walk on as before.
+ */
+export function wardenFell(ctx: GameCtx, result: StageResult): boolean {
+  return ctx.flow.wardenFell(result);
 }
 
 export function fall(ctx: GameCtx, result: StageResult): void {

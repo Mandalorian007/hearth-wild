@@ -20,6 +20,7 @@ export const LINES = {
   'befriend.prompt.glad': 'It loved the berry. Let it eat.',
   'befriend.prompt.gladHand': 'It sniffed your hand. Wait for its next look.',
   'befriend.prompt.arriving': 'It has not seen you yet. Stand still and watch it.',
+  'befriend.prompt.ring': 'The glade is safe now. Watch the ring of light.',
   'befriend.prompt.drawn': 'Stand still, lantern up. It will drift over to you.',
   'befriend.walkHome': 'Walk home together',
 
