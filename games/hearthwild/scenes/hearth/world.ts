@@ -142,8 +142,14 @@ export function resolveWalk(p: Vec, state: HearthState): Vec {
   for (let pass = 0; pass < 2; pass++) {
     pushFromCircle(p, 0, 0, STONE_RADIUS + r);
     pushFromCircle(p, SIGN.x, SIGN.y, SIGN_RADIUS + r);
-    for (const n of state.nodes) pushFromCircle(p, nodeX(n), nodeY(n), NODE_RADIUS + r);
-    for (const b of state.buildings) {
+    const nodes = state.nodes;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]!;
+      pushFromCircle(p, nodeX(n), nodeY(n), NODE_RADIUS + r);
+    }
+    const buildings = state.buildings;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i]!;
       if (!b.built) continue;
       const def = BUILDING_DEFS[b.kind];
       pushFromRect(
@@ -221,10 +227,14 @@ export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out:
   let n = 0;
   put(out, n++, 'hearthstone', -1, 0, 0).reach = REACH.hearthstone;
   put(out, n++, 'sign', -1, SIGN.x, SIGN.y).reach = REACH.sign;
-  for (const node of state.nodes) {
+  const nodes = state.nodes;
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
     put(out, n++, 'node', node.id, nodeX(node), nodeY(node)).reach = REACH.node;
   }
-  for (const b of state.buildings) {
+  const buildings = state.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
     const kind = spotKindOf(b);
     if (!kind) continue;
     const def = BUILDING_DEFS[b.kind];
@@ -265,7 +275,8 @@ export function nearestSpot(spots: readonly Spot[], n: number, x: number, y: num
     const d = spotDistance(s, x, y);
     if (d > s.reach) continue;
     // A keeper standing at a building should not hide the building: prefer the smaller box.
-    const score = d + (s.kind === 'keeper' ? 30 : 0);
+    // Nor should one waiting by the hearthstone take the hearthstone's place under E.
+    const score = d + (s.kind === 'keeper' ? 30 : s.kind === 'hearthstone' ? -60 : 0);
     if (score < bestD) {
       bestD = score;
       best = s;
@@ -309,7 +320,10 @@ export function workersOf(kind: BuildingId): KeeperId[] {
 export function keeperSpot(state: HearthState, k: KeeperState, index: number, out: Vec): Vec {
   const t = k.target;
   if (t.place === 'wild') {
-    const n = state.nodes.find((node) => node.id === t.uid);
+    let n: HearthState['nodes'][number] | undefined;
+    for (let i = 0; i < state.nodes.length; i++) {
+      if (state.nodes[i]!.id === t.uid) n = state.nodes[i];
+    }
     if (n) {
       out.x = nodeX(n) + 58;
       out.y = nodeY(n) + 34;

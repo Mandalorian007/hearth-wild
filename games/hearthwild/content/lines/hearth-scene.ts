@@ -15,13 +15,14 @@ export const HEARTH_SCENE = {
   'hearthScene.prompt.putAway': 'Press {key} to put the plan away',
   'hearthScene.prompt.grows': 'Nothing left to pick. It grows back',
   'hearthScene.prompt.signNotYet': 'The road waits. First: {objective}',
-  'hearthScene.prompt.signTurnBack': 'Turn back the last page',
+  'hearthScene.prompt.signTurnBack': 'Press {key} to turn back the last page and choose again',
   'hearthScene.prompt.signDone': 'Every road is walked. The hearth is yours',
 
   // ── Objectives the tutorial copy does not cover ────────────────────────────────────
-  'hearthScene.objective.nestFor': '{keeper} needs a nest. Open your plans',
   'hearthScene.objective.gatherFor': 'Gather {goods} for the {building}',
   'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
+  'hearthScene.objective.told': 'The story is told. The hearth is yours',
+  'hearthScene.objective.nightHollow': 'A Hollow is at the edge of the light. Strike it',
 
   // ── Setting a plan down ────────────────────────────────────────────────────────────
   'hearthScene.place.walk': 'Walk to carry the plan. It sits a step in front of you',
@@ -35,7 +36,8 @@ export const HEARTH_SCENE = {
   'hearthScene.toast.light': 'The hearth took back {light} light.',
   'hearthScene.toast.dusk': 'Dusk. The keepers come in for supper.',
   'hearthScene.toast.night': 'Night. The keepers sleep.',
-  'hearthScene.toast.hollowNear': 'Something cold is at the edge of the light.',
+  'hearthScene.toast.hollowNear':
+    'A Hollow came for the light. Strike it and the hearth takes its light back.',
   'hearthScene.toast.takenUp': 'The {building} plan is back in your plans.',
   'hearthScene.toast.asked': '{keeper} will make it at the {building}.',
 
@@ -57,9 +59,11 @@ export const HEARTH_SCENE = {
   'hearthScene.plans.free': 'Free',
   'hearthScene.plans.workers': 'Worked by {keepers}',
   'hearthScene.plans.progress': '{percent} percent raised',
+  'hearthScene.keeper.toBed': 'Going to bed',
+  'hearthScene.keeper.toSupper': 'Coming in for supper',
   'hearthScene.keeper.nest': 'Has a nest of its own',
-  'hearthScene.keeper.pinned': 'Work set to {job}.',
-  'hearthScene.keeper.auto': 'It chooses its own work again.',
+  'hearthScene.keeper.pinned': '{keeper} is set to {job}.',
+  'hearthScene.keeper.auto': '{keeper} chooses its own work again.',
   'hearthScene.keeper.lends': 'Lends you {blessing}',
   'hearthScene.keeper.mended': 'Kept whole by the mending bench',
   'hearthScene.keeper.mastery': 'Mastery',
@@ -91,6 +95,7 @@ export const HEARTH_SCENE_KEYS = {
   'hearthScene.prompt.keeper': 'interact',
   'hearthScene.prompt.bench': 'interact',
   'hearthScene.prompt.putAway': 'build',
+  'hearthScene.prompt.signTurnBack': 'interact',
 } as const satisfies Partial<Record<HearthSceneLineId, 'interact' | 'build' | 'confirm'>>;
 
 /** Registry pickup (content/lines/index.ts globs for `LINES`). */

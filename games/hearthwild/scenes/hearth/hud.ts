@@ -112,6 +112,7 @@ export class HearthHud {
   private hintKey = '';
   private hold = -1;
   private packKey = '';
+  private packN = 0;
   private want = '';
 
   constructor(
@@ -127,7 +128,13 @@ export class HearthHud {
     this.noteEl.hidden = true;
     this.noteEl.setAttribute('role', 'status');
     root.append(
-      h('div', { class: 'hw-hearth-goal' }, this.objective.element, this.stock, this.noteEl),
+      h(
+        'div',
+        { class: 'hw-hearth-goal' },
+        this.objective.element,
+        this.stock,
+        h('div', { class: 'hw-hearth-side' }, this.keepers, this.noteEl),
+      ),
     );
 
     this.clock.classList.add('hw-hearth-clock');
@@ -138,8 +145,6 @@ export class HearthHud {
     );
     this.rankBox.append(this.rankTitle, this.rankMeter.element, this.rankSub);
     root.append(h('div', { class: 'hw-hearth-home' }, this.clock, this.rankBox));
-
-    root.append(this.keepers);
 
     this.prompt.classList.add('hw-prompt');
     this.prompt.hidden = true;
@@ -288,11 +293,10 @@ export class HearthHud {
       const b = h(
         'button',
         { class: 'hw-hearth-keeper', type: 'button', tabindex: '-1', 'data-keeper': r.id },
-        ...(iconImg(this.ctx, `keeper:${r.id}`, 46)
-          ? [iconImg(this.ctx, `keeper:${r.id}`, 46)!]
-          : []),
         h('div', null, h('b', null, r.name), h('span', null, r.doing)),
       ) as HTMLButtonElement;
+      const img = iconImg(this.ctx, `keeper:${r.id}`, 46);
+      if (img) b.prepend(img);
       if (r.care) b.dataset.care = '';
       b.addEventListener('pointerdown', () => this.actions.pressed());
       b.addEventListener('click', () => {
@@ -344,7 +348,14 @@ export class HearthHud {
   setPack(count: number, max: number): void {
     const key = `${count}/${max}`;
     if (key === this.packKey) return;
+    const more = this.packKey !== '' && count > this.packN;
     this.packKey = key;
+    this.packN = count;
+    if (more) {
+      delete this.pack.dataset.bump;
+      void this.pack.offsetWidth;
+      this.pack.dataset.bump = '';
+    }
     this.packText.textContent =
       count === 0 ? line('ui.hud.packEmpty') : line('hearthScene.hud.packCount', { count, max });
     this.pack.toggleAttribute('data-empty', count === 0);
