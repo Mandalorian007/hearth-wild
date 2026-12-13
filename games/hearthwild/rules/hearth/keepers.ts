@@ -2,7 +2,7 @@
  * Keepers at work: how much each job is needed, which task a keeper takes this tick (Auto
  * or pinned), and what that task does to the hearth.
  */
-import { GEAR_DEFS } from '../../content/gear';
+import { BENCH, GEAR_DEFS } from '../../content/gear';
 import { HEARTH } from '../../content/hearth';
 import {
   CHARGE_PER_DAY,
@@ -417,6 +417,9 @@ export function chooseTask(state: HearthState, k: KeeperState, phase: Phase): vo
     if (!best || c.need > best.need) best = c;
     if (c.activity === k.activity && c.job === k.job) current = c;
   }
+  // A piece on the bench calls its maker at once (D-049.5): an awake maker goes to it before
+  // any other work and stays until it is done, so no piece is left a day behind the beds.
+  if (cands[0]?.activity === 'craft') best = cands[0];
   if (!best) {
     if (phase === 'night') {
       settle(state, k, 'sleep', null, -1, restTarget(state, k));
@@ -429,7 +432,8 @@ export function chooseTask(state: HearthState, k: KeeperState, phase: Phase): vo
   // Fetching loose goods is never held on to: any real work takes its place at once.
   const stopgap = current !== null && current.job === 'hauling' && current.need === FORAGE.need;
   const margin = stopgap ? 0 : HEARTH.switchMargin;
-  const pick = current && best.need <= current.need + margin ? current : best;
+  const stay = current !== null && best.activity !== 'craft' && best.need <= current.need + margin;
+  const pick = stay && current ? current : best;
   settle(state, k, pick.activity, pick.job, pick.site, targetFor(state, k, pick));
   if (pick.activity === 'work' && pick.job === 'gathering') k.target.uid = pick.node;
 }
@@ -519,8 +523,24 @@ function haulStep(state: HearthState, k: KeeperState, work: number): void {
   }
 }
 
+/**
+ * The benches work on their own: every started piece whose bench stands gains `BENCH.rate`
+ * effort a second, day and night, with nobody at it (D-049.5). Called once a tick, before the
+ * keepers, so time away counts exactly as time at home does.
+ */
+export function benchWork(state: HearthState, dt: number): void {
+  const queue = state.gearQueue;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const job = queue[i]!;
+    const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
+    if (!firstBuilt(state, def.at)) continue;
+    job.progress += BENCH.rate * dt;
+    if (job.progress >= def.effort) finishGear(state, def.maker, job);
+  }
+}
+
 /** Finish a gear step: the traveller's gear goes up a level. */
-export function finishGear(state: HearthState, keeper: KeeperId, job: GearJob): void {
+export function finishGear(state: HearthState, keeper: KeeperId | null, job: GearJob): void {
   state.gearQueue.splice(state.gearQueue.indexOf(job), 1);
   state.gear[job.gear] = job.toLevel;
   state.events.push({ type: 'gearFinished', gear: job.gear, level: job.toLevel, keeper });

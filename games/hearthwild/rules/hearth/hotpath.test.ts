@@ -105,8 +105,10 @@ describe('per-frame helpers', () => {
       );
     }
     expect(firstUnderWork(state)).toBe(state.buildings.find((b) => underWork(b)) ?? null);
-    const sawmill = firstBuilt(state, 'sawmill')!;
-    expect(craftAt(state, sawmill.uid)).toBe(state.gearQueue[0]);
+    // The first staff is bound at the store's workbench.
+    const store = firstBuilt(state, 'storeShelf')!;
+    expect(craftAt(state, store.uid)).toBe(state.gearQueue[0]);
+    expect(craftAt(state, firstBuilt(state, 'sawmill')!.uid)).toBeNull();
     expect(craftAt(state, firstBuilt(state, 'quarry')!.uid)).toBeNull();
     expect(canPay(state.stock, { ...state.stock })).toBe(true);
     expect(canPay(state.stock, { ...state.stock, ore: state.stock.ore + 1 })).toBe(false);

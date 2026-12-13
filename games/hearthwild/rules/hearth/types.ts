@@ -172,6 +172,12 @@ export interface HearthState {
   loadout: (BlessingId | null)[];
   gear: Record<GearId, number>;
   gearQueue: GearJob[];
+  /**
+   * The level of each piece the traveller has been shown (the reveal, D-049.5). A finished
+   * piece counts at once; its reveal is owed while this is behind `gear`. Absent on a hearth
+   * that has shown nothing yet.
+   */
+  gearShown?: Record<GearId, number>;
   pack: { berries: number; tonics: number };
   /** Light returned from the blight, in total. */
   light: number;
@@ -214,7 +220,8 @@ export type HearthEvent =
   | { type: 'hauled'; by: KeeperId | 'traveller'; goods: Partial<Stock>; wild?: true }
   | { type: 'built'; uid: number; kind: BuildingId }
   | { type: 'upgraded'; uid: number; kind: BuildingId; level: number }
-  | { type: 'gearFinished'; gear: GearId; level: number; keeper: KeeperId }
+  /** `keeper` is the piece's maker, or null when the bench made it with nobody needed. */
+  | { type: 'gearFinished'; gear: GearId; level: number; keeper: KeeperId | null }
   | { type: 'tierRose'; keeper: KeeperId; blessing: BlessingId; tier: Tier }
   | { type: 'rankRose'; rank: number }
   | { type: 'slotOpened'; slots: number }
@@ -306,12 +313,32 @@ export interface GearRow {
     cost: Partial<Stock>;
     have: Partial<Stock>;
     affordable: boolean;
-    maker: KeeperId;
+    /** Who makes it faster; null when nobody is needed. */
+    maker: KeeperId | null;
     at: BuildingId;
     locked: LineRef | null;
+    /** What the store still lacks for it, or null when it can pay. */
+    short: Partial<Stock> | null;
   } | null;
   /** 0..1 when a step is being made, else null. */
   progress: number | null;
+  /** The step being made: when it will be ready and who is at it. Null when none is. */
+  making: GearMaking | null;
+}
+
+/** When a started piece will be ready, in the words the player is told (never seconds). */
+export type GearWhen = 'minute1' | 'minute2' | 'nightfall' | 'morning' | 'tomorrow';
+
+export interface GearMaking {
+  /** The level being made. */
+  level: number;
+  /** The bench it is made at. */
+  at: BuildingId;
+  /** Whole seconds left at the pace of this moment (the bench, and its maker if at it). */
+  seconds: number;
+  when: GearWhen;
+  /** The maker, when it is at the bench right now; else null (the bench works alone). */
+  keeper: KeeperId | null;
 }
 
 export interface StockChip {

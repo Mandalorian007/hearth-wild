@@ -35,7 +35,7 @@ import {
   unlockPlan,
   waitingTotal,
 } from './core';
-import { finishGear, nonZero } from './keepers';
+import { nonZero } from './keepers';
 import type { GearJob, HearthState, LineRef, Result } from './types';
 
 const OK = { ok: true } as const;
@@ -182,28 +182,12 @@ export function gatherByHand(
   return { ok: true, res: node.res, n, packed, stored: n - packed };
 }
 
-/** The traveller works at a bench on the gear being made there (holding E). */
-export function helpCraft(
-  state: HearthState,
-  uid: number,
-  seconds: number,
-): Result<{ done: boolean; gear: GearId; level: number }> {
-  const job = craftAt(state, uid);
-  if (!job) return no('no.unknown');
-  const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
-  job.progress += seconds * HEARTH.travellerCraftRate;
-  const done = job.progress >= def.effort;
-  if (done) finishGear(state, def.maker, job);
-  return { ok: true, done, gear: job.gear, level: job.toLevel };
-}
-
-/** The gear step in the making at this building, if any (its maker is at home). */
+/** The gear step in the making at this building, if any. The bench works with nobody at it. */
 export function craftAt(state: HearthState, uid: number): GearJob | null {
   const queue = state.gearQueue;
   for (let i = 0; i < queue.length; i++) {
     const job = queue[i]!;
     const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
-    if (!keeperOf(state, def.maker)) continue;
     if (firstBuilt(state, def.at)?.uid === uid) return job;
   }
   return null;
@@ -264,14 +248,19 @@ export function gearLock(state: HearthState, gear: GearId): LineRef | null {
   if (state.gearQueue.some((j) => j.gear === gear)) return { id: 'no.busy', params: {} };
   const def = GEAR_DEFS[gear][state.gear[gear]];
   if (!def) return { id: 'no.maxLevel', params: {} };
-  if (!keeperOf(state, def.maker)) return { id: 'no.notHome', params: { keeper: def.maker } };
+  if (def.maker && !keeperOf(state, def.maker)) {
+    return { id: 'no.notHome', params: { keeper: def.maker } };
+  }
   const at = firstBuilt(state, def.at);
   if (!at) return { id: 'no.needsBuilding', params: { building: def.at } };
   if (at.level < def.atLevel) return { id: 'no.needsBuildingLevel', params: { building: def.at } };
   return null;
 }
 
-/** Queue the next step of the staff, cloak or pack. Its maker finishes it over time. */
+/**
+ * Start the next step of the staff, cloak or pack. The cost is paid at once; the bench then
+ * works on it alone, day and night, at home or away, and its maker makes it faster.
+ */
 export function queueUpgrade(state: HearthState, gear: GearId): Result<{ level: number }> {
   const lock = gearLock(state, gear);
   if (lock) return no(lock.id, lock.params);
@@ -281,6 +270,12 @@ export function queueUpgrade(state: HearthState, gear: GearId): Result<{ level: 
   pay(state, def.cost);
   state.gearQueue.push({ gear, toLevel: level, progress: 0 });
   return { ok: true, level };
+}
+
+/** The traveller has been shown this piece as it now is: its reveal is no longer owed. */
+export function markGearShown(state: HearthState, gear: GearId): void {
+  state.gearShown ??= { staff: 0, cloak: 0, pack: 0 };
+  state.gearShown[gear] = state.gear[gear];
 }
 
 /** How much food the pack carries. */

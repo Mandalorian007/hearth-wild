@@ -255,7 +255,7 @@ describe('simulateAway', () => {
     const second = away(state);
     expect(line(second, 'home.gear.staff1')).toMatchObject({
       tone: 'good',
-      params: { keeper: 'twigjack', gear: 'staff', level: 1 },
+      params: { gear: 'staff', level: 1 },
     });
     const third = away(state);
     expect(line(third, 'home.tier2')?.params).toMatchObject({

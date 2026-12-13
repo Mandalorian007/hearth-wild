@@ -14,6 +14,7 @@ import {
   spark4,
 } from './ink';
 import { grub, hero, hollow, kiln, moss, moth, pail, twig, wright } from './painters/characters';
+import { workbench } from './painters/gear';
 import { brute, companion, flit, spitter, wick } from './painters/hollows';
 import { elementRing, PLAN, PROP_PAINTERS, planGhost, TREES, treePainter } from './painters/props';
 import { warden } from './painters/wardens';
@@ -228,6 +229,13 @@ def('hearth', PROP_PAINTERS.hearth!, {
 }
 def('lamp', PROP_PAINTERS.lamp!, { idle: still(), unlit: still({ kind: 1 }) });
 def('berryBush', PROP_PAINTERS.berryBush!, { idle: still(), picked: still({ kind: 1 }) });
+// The store's workbench (craft-r7): `staff`, `cloak`, `pack` lay the piece being made on it.
+def('workbench', workbench, {
+  idle: still(),
+  staff: still({ kind: 1 }),
+  cloak: still({ kind: 2 }),
+  pack: still({ kind: 3 }),
+});
 for (const e of ELEMENTS) def(`ring.${e}`, () => elementRing(e as ElementKey), { idle: still() });
 
 // Small marks for the unlit effects layer.

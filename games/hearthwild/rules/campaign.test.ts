@@ -181,11 +181,14 @@ describe.each(SEEDS)('a neglectful player, seed %i', (seed) => {
     expect(c.story.falls).toBeLessThanOrEqual(2);
   });
 
-  it('pays for it: fewer slots, dimmed blessings, no gear', () => {
+  it('pays for it: fewer slots, dimmed blessings, no gear past the opening\u2019s staff', () => {
     const end = at(c, 'ringworks');
     expect(end.slots).toBeLessThan(MAX_SLOTS);
     expect(end.dimmed.length).toBeGreaterThan(0);
-    expect(firstTrip(c, 'ringworks').kit).toMatchObject({ maxFlame: 100, staffLevel: 0 });
+    // The bound staff is a step of the opening (D-049.5), so every traveller has it; nothing
+    // else is ever started.
+    expect(firstTrip(c, 'ringworks').kit).toMatchObject({ maxFlame: 100, staffLevel: 1 });
+    expect(end.gear).toEqual({ staff: 1, cloak: 0, pack: 0 });
     const idealEnd = at(ideal[seed - 1]!, 'ringworks');
     expect(end.rank).toBeLessThan(idealEnd.rank);
   });

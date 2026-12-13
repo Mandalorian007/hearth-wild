@@ -102,6 +102,8 @@ describe('the ideal story: a traveller who looks after home', () => {
       }
       expect(story.state.buildings.filter((b) => b.kind === 'nest' && b.built)).toHaveLength(6);
       const end = at(story, 'ringworks');
+      // Started in the opening and bound by the bench alone: ready at the first homecoming.
+      expect(at(story, 'highDraught').gear.staff).toBe(1);
       expect(at(story, 'greenwake').gear.staff).toBe(1);
       expect(at(story, 'stormfield').gear.staff).toBeGreaterThanOrEqual(2);
       expect(end.gear.staff).toBeGreaterThanOrEqual(3);

@@ -47,6 +47,8 @@ describe('what to do next', () => {
   it('points to the road when the pack is ready and nobody is home yet', () => {
     const state = createHearth(1);
     state.pack.berries = 4;
+    // The first staff is a step of the opening (D-049.5): it is behind any hearth that is left.
+    state.gear.staff = 1;
     expect(nextGoal(state, view())).toEqual({ step: 'takeRoad', working: false });
   });
 
@@ -64,6 +66,7 @@ describe('what to do next', () => {
   it('says to stay when there is no road left', () => {
     const state = createHearth(1);
     state.pack.berries = 4;
+    state.gear.staff = 1;
     expect(nextGoal(state, view({ roadAhead: false })).step).toBe('stay');
   });
 
@@ -141,22 +144,30 @@ describe('never at a loose end (hearth-truth)', () => {
   });
 
   it('asks for gear once its bench stands, then for a hand while it is made', () => {
-    const state = settled({ berries: 40, wood: 60, stone: 60, fibre: 60 });
-    const mill = build(state, 'sawmill');
+    // The cloak is the piece with a bench of its own (the first staff is bound at the store).
+    const state = home(['twigjack', 'tumblemoss'], { berries: 40, wood: 60, stone: 60, fibre: 60 });
+    nestAll(state);
+    state.pack.berries = 6;
+    state.loadout[0] = 'galeStep';
+    state.loadout[1] = 'rootSnare';
+    state.gear.staff = 1;
+    build(state, 'sawmill');
+    const bed = build(state, 'gardenBed');
     run(state, 2);
-    expect(nextGoal(state, view())).toMatchObject({ step: 'makeGear', gear: 'staff', level: 1 });
-    expect(queueUpgrade(state, 'staff').ok).toBe(true);
+    expect(nextGoal(state, view())).toMatchObject({ step: 'makeGear', gear: 'cloak', level: 1 });
+    expect(queueUpgrade(state, 'cloak').ok).toBe(true);
     run(state, 2);
     expect(nextGoal(state, view())).toEqual({
       step: 'helpGear',
-      gear: 'staff',
+      gear: 'cloak',
       level: 1,
-      uid: mill.uid,
+      uid: bed.uid,
     });
   });
 
   it('asks for hands on a plan only when no keeper will raise it', () => {
     const state = settled({ berries: 40, wood: 60, stone: 60, fibre: 60 });
+    state.gear.staff = 1;
     const r = placePlan(state, 'sawmill', 4, -4);
     if (!r.ok) throw new Error('setup');
     // Twigjack raises it by day: hands are only offered ("lend a hand"), after any errand.
