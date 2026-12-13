@@ -59,6 +59,12 @@ export const HEARTH_SCENE = {
   'hearthScene.objective.haul': 'Carry the waiting goods to the store',
   'hearthScene.objective.roadWork': 'Set out: work carries on while you are away',
   'hearthScene.objective.rest': 'Rest at the hearthstone until morning',
+  // A plan waits on goods the meadow has none of: the good, and the road that has it (H-5).
+  'hearthScene.objective.roadFor': 'Fetch {goods} for the {building} on the road to {region}',
+  'hearthScene.objective.roadAgain':
+    'Fetch {goods} for the {building}: walk the road to {region} again',
+  // Nothing is left to build (H-7): said once, warmly, and the chip asks for nothing more.
+  'hearthScene.objective.whole': 'Every plan stands. The hearth is whole, and yours',
   'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
   'hearthScene.objective.told': 'The story is told. The hearth is yours',
   'hearthScene.objective.feedPack': '{keeper} went hungry. Give it supper at the store',

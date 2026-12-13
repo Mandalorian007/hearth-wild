@@ -92,7 +92,13 @@ import {
 } from '../../rules/hearth';
 import { kitFromHearth } from '../../rules/kit';
 import { nextDestination } from '../../rules/progress';
-import { type BuildingId, type KeeperId, RESOURCES, type ResourceId } from '../../rules/types';
+import {
+  type BuildingId,
+  type DestinationId,
+  type KeeperId,
+  RESOURCES,
+  type ResourceId,
+} from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
 import { clearMoments } from '../../ui/moment';
 import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
@@ -104,6 +110,7 @@ import {
   hungryKeeper,
   nextGoal,
   packLight,
+  roadWith,
   sameGoal,
   type TutorialStep,
   workUnderWay,
@@ -2655,19 +2662,33 @@ class HearthScene implements GameScene {
       }
       case 'takeRoad': {
         const dest = nextDestination(this.ctx.save.get().progress);
+        // A plan waiting on goods the road ahead has: the chip names the good and the road.
+        const lack = this.roadLine(goal.res, goal.short, goal.building, dest);
         // With work under way, the chip says it will carry on without you.
-        text = goal.working
-          ? line('hearthScene.objective.roadWork')
-          : line('tutorial.objective.takeRoad', {
-              region: dest ? line(regionInline(dest)) : '',
-            });
+        text =
+          lack ||
+          (goal.working
+            ? line('hearthScene.objective.roadWork')
+            : line('tutorial.objective.takeRoad', {
+                region: dest ? line(regionInline(dest)) : '',
+              }));
         this.pointAt(SIGN.x, SIGN.y);
         break;
       }
-      case 'rest':
-        text = line('hearthScene.objective.rest');
-        this.pointAt(0, 0);
+      case 'rest': {
+        // After the last road a freed one can be walked again for what a plan is short of;
+        // and when nothing is left to build the chip says so and asks for nothing.
+        const lack = this.roadLine(goal.res, goal.short, goal.building, null);
+        if (lack) {
+          text = lack;
+          this.pointAt(SIGN.x, SIGN.y);
+        } else if (goal.whole) text = line('hearthScene.objective.whole');
+        else {
+          text = line('hearthScene.objective.rest');
+          this.pointAt(0, 0);
+        }
         break;
+      }
       case 'stay':
         // Once the story is told the chip says so; the sign turns the last page back.
         text =
@@ -2677,6 +2698,24 @@ class HearthScene implements GameScene {
         break;
     }
     this.showGoal(text, count, want, goal.step);
+  }
+
+  /** "Fetch 6 wood for the sawmill on the road to …", or '' when no road in reach has it. */
+  private roadLine(
+    res: ResourceId | null,
+    short: number,
+    building: BuildingId | null,
+    dest: DestinationId | null,
+  ): string {
+    if (!res || !building) return '';
+    const road = roadWith(res, dest, this.ctx.save.get().progress.freed);
+    // While the story's road is ahead it is the only one the chip sends the traveller down.
+    if (!road || (road.again && dest !== null)) return '';
+    return line(road.again ? 'hearthScene.objective.roadAgain' : 'hearthScene.objective.roadFor', {
+      goods: `${short} ${RESOURCE_NAMES[res][short === 1 ? 0 : 1]}`,
+      building: BUILDING_NAMES[building],
+      region: line(regionInline(road.region)),
+    });
   }
 
   private showGoal(text: string, count: string, want: string, step: string): void {
