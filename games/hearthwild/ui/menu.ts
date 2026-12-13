@@ -47,6 +47,8 @@ export interface MenuSpec {
   walkHome?: () => void;
   /** Not on the title: what "Close the book" does once its question is answered yes. */
   closeBook?: () => void;
+  /** The line under the tabs, on every page ("Ready now"). Null: the row is not there. */
+  strip?: (menu: () => FrameHandle) => Node | null;
   onPage?: (id: string) => void;
   onClose?: () => void;
   className?: string;
@@ -124,7 +126,9 @@ export function openMenu(ctx: GameCtx, spec: MenuSpec): MenuHandle {
     tabs: pages.map(tabOf),
     selected: byId(spec.page ?? '').id,
     page: (id) => {
-      const page = byId(id).draw(menu);
+      const drawn = byId(id).draw(menu);
+      const strip = spec.strip?.(menu) ?? null;
+      const page = strip ? { ...drawn, strip } : drawn;
       if (spec.place !== 'road' || !walkHome) return page;
       const walk = button(ctx, line('menu.gear.walkHome'), walkHome);
       walk.dataset.action = 'walk-home';

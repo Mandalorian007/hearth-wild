@@ -300,10 +300,14 @@ const lightPack = (page: Page): Locator => page.locator('.tc-panel.hw-confirm');
 async function settle(page: Page, step: string): Promise<void> {
   await expect(async () => {
     if ((await data(page, 'step')) === 'openLedger') {
-      await tap(page, 'Tab');
-      await expect(panel(page, 'hw-ledger-panel')).toBeVisible({ timeout: 1500 });
+      // The keepers are a page of the book (menus-r8): Esc, then its tab.
+      await tap(page, 'Escape');
+      const book = panel(page, 'hw-menu-panel');
+      await expect(book).toBeVisible({ timeout: 1500 });
+      await book.locator('[role="tab"][data-tab="keepers"]').click();
+      await expect(book.locator('[data-page="keepers"]')).toBeVisible();
       await action(page, 'close').click();
-      await expect(panel(page, 'hw-ledger-panel')).toHaveCount(0);
+      await expect(book).toHaveCount(0);
     }
     expect(await data(page, 'step')).toBe(step);
   }).toPass({ timeout: 20_000 });

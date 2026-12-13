@@ -891,8 +891,12 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
         await closePanel(page);
       }
     } else if (step === 'openLedger') {
-      await tap(page, 'Tab');
-      await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
+      // The keepers are a page of the book (menus-r8): Esc, then its tab.
+      await tap(page, 'Escape');
+      const book = panel(page, 'hw-menu-panel');
+      await expect(book).toBeVisible();
+      await book.locator('[role="tab"][data-tab="keepers"]').click();
+      await expect(book.locator('[data-page="keepers"]')).toBeVisible();
       await closePanel(page);
     } else {
       out.gaveUp = step;

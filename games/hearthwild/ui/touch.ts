@@ -40,8 +40,6 @@ export const TOUCH_LINES = {
   'touch.strike': 'Strike',
   'touch.sidestep': 'Sidestep',
   'touch.eat': 'Eat',
-  'touch.plans': 'Plans',
-  'touch.ledger': 'Ledger',
   'touch.pause': 'Menu',
   'touch.back': 'Back',
   'touch.move': 'your left thumb',
@@ -109,8 +107,6 @@ const LABEL: Partial<Record<Action, keyof typeof TOUCH_LINES>> = {
   strike: 'touch.strike',
   sidestep: 'touch.sidestep',
   eat: 'touch.eat',
-  build: 'touch.plans',
-  ledger: 'touch.ledger',
   pause: 'touch.pause',
   cancel: 'touch.back',
 };

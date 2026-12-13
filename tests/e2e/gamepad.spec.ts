@@ -372,8 +372,6 @@ test.describe('gamepad', () => {
       'B',
       'LBRBLTRT',
       'Y',
-      'R3(press the right stick)',
-      'Select',
       'Start',
       'D-pad or stick to move. A chooses, B goes back.',
     ]);
@@ -411,8 +409,6 @@ test.describe('gamepad', () => {
       'Circle',
       'L1R1L2R2',
       'Triangle',
-      'R3(press the right stick)',
-      'Share',
       'Options',
       'D-pad or stick to move. Cross chooses, Circle goes back.',
     ]);
@@ -438,8 +434,6 @@ test.describe('gamepad', () => {
       'A',
       'LRZLZR',
       'X',
-      'R3(press the right stick)',
-      '-',
       '+',
       'D-pad or stick to move. B chooses, A goes back.',
     ]);
@@ -601,8 +595,6 @@ test.describe('gamepad', () => {
       'B',
       'LBRBLTRT',
       'Y',
-      'R3(press the right stick)',
-      'Select',
       'Start',
       'D-pad or stick to move. A chooses, B goes back.',
     ]);
@@ -616,9 +608,9 @@ test.describe('gamepad', () => {
           row.querySelector('td[data-col="pad"]')?.textContent ?? '',
         ]),
       );
-    expect(cells.length).toBeGreaterThan(8);
+    expect(cells.length).toBeGreaterThan(6);
     for (const [keys, pad] of cells) if (keys) expect(pad).not.toBe(keys);
-    expect(cells.map(([, pad]) => pad)).toContain('Select');
+    expect(cells.map(([, pad]) => pad)).toContain('Start');
   });
 
   test('the whole fighting kit at the hearth, by pad: the road buttons, and nothing is spent', async ({

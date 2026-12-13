@@ -155,3 +155,50 @@ well, so `hud-fit.spec.ts` finds it either way; count it once.
   on the merge. PM: say which of us goes first.
 - Docs sync: How to play still has the rows "Build" and "Ledger" until commit 4, and
   `menu.howto.*` in `content/lines/menu.ts` is not used yet.
+
+## Commits 3 to 5 (done)
+
+- (3) `34e548f` Gear page. (4) `d3a7da6` Hearth, Keepers, Plans pages; `build` and `ledger` unbound
+  (the `Action` entries stay until lane B's reads are gone). (5) `6e17937` (+ `9ecc6ef`) the
+  "Ready now" line, the tab dots, the Menu button's dot, the five-second e2e. Specs the book changed:
+  `0665fa3`, `53568b7`, and the touch scroll test after them.
+- PM answers taken: all proposed decisions accepted; `build`/`ledger` unbound, not deleted; the
+  touch spec fixes are this lane's; the ending is a request (below).
+- The line: with something ready it says "Ready now: <name>" (or "<n> things") and goes to the first
+  row; with nothing ready it says "Nearest: <name>, <n> more <good>", from the first hour on. It
+  never names a row the pages do not show.
+- A plan in hand: Esc, Start or the Menu button puts it away first (`MenuHost.putAway`), then opens
+  the book on the next press.
+- Outside the lane A table: `scenes/dev/ui-kit-scene.ts` (one `keyGlyph(ctx, 'ledger')` removed);
+  `tests/e2e/touch.spec.ts` (PM item c: Resume is the frame's Close, Settings is a tab, the story
+  group is not in the road's Settings order check, the scroll test drags inside the page body);
+  `tests/e2e/settings.spec.ts` (How to play has 8 rows, not 10); `tests/e2e/gamepad.spec.ts` (the
+  R3 and Select rows are gone from the three pad lists; the keys/pad check looks for Start);
+  `tests/e2e/play-steps.ts` and `tests/e2e/hearth.spec.ts` (the Tab-for-ledger step opens the
+  book's Keepers page).
+
+## Requests (after commit 5)
+
+- `game/flow.ts`: a `readEnding()` that plays the chapter of `progress.ending` and returns to where
+  it was called, without reopening the choice. "Read the ending again" in Settings' story group
+  waits for it; `playChapter` is private and `chooseEnding` would undo the choice.
+- Lane B (hearth-r8):
+  - call `ctx.panels.pages(() => homePages(ctx, host), () => host.state())` with a real `MenuHost`
+    whose `changed()` saves at once (the scene reloads the saved hearth on `resume()`) and which has
+    `putAway`; then delete `sceneHost` in `scenes/hearth/menu/index.ts`;
+  - remove the scene's own `build` binding (`scenes/hearth/index.ts`, the `pushContext('hearth', …)`
+    with KeyB and R3): until then B and R3 still open the old Plans at home; remove the `build` and
+    `ledger` reads, the HUD Plans and Ledger buttons, and `HomePanels.gear/plans/ledger/hearthstone`;
+    then the two `Action` entries can go;
+  - give placing a touch "Put it away" (Esc and the Menu button do it now);
+  - `openGear` becomes `ctx.panels.pause('gear')`; then `gear/panel.ts` and `gear/styles.ts` go;
+  - the tutorial's `openLedger` step and the guide chips open `pause(page)`;
+  - "A new page in your book" moments (`menu.newPage`) when a page first appears;
+  - a "Going up" row should open the site's card.
+- Tests that still use the old panels and are the home train's to move: `gamepad.spec.ts` 'a hearth
+  task: gather by hold, open the plans, set one down, the ledger' (R3 works only through the
+  scene's own binding; Select no longer opens the ledger) and `panels.spec.ts` (the `plans` and
+  `ledger` panels by dev hook). Not run here.
+- Not this lane's: `rules/campaign.test.ts:132` ("keeps the first glades gentle…", 0.0766 against
+  0.08) has been red since the merges of `pm/merge-hearth` and `ws/craft-r7`.
+- econ-r8: the pages read only `state.stock` through `upgradesOf`; nothing here reads `carried`.
