@@ -78,6 +78,27 @@ export const LINES = {
   'expedition.hurt.chain':
     'The chain hit you. Keep off the frost lines between the Hollows ({key} steps out).',
   'expedition.hurt.bolt': 'Its bolt hit you. Step out of the thin frost lane ({key}).',
+  // What to do about a Warden's move, shown with its frost until that move is answered once.
+  'expedition.answer.wardenDash': 'It will rush down the frost lane. Step out sideways ({key}).',
+  'expedition.answer.rootPatch': 'Roots rise in the frost patches. Step off them ({key}).',
+  'expedition.answer.lash': 'It lashes down the frost lane. Step out sideways ({key}).',
+  'expedition.answer.wave': 'A wave rolls down the frost band. Sidestep through it ({key}).',
+  'expedition.answer.wardenSlam': 'It slams the whole frost ring. Get outside it ({key}).',
+  'expedition.answer.boulder': 'A boulder falls on the frost circle. Step out of it ({key}).',
+  'expedition.answer.flameCone': 'She breathes down the frost fan. Go round to her side ({key}).',
+  'expedition.answer.ember': 'Embers fall on the frost circles. Stand between them ({key}).',
+  'expedition.answer.chain': 'The frost lines between her Flits will fire. Stand off them ({key}).',
+  'expedition.answer.bolt': 'A bolt comes down the thin frost lane. Step aside ({key}).',
+  // A Warden's Hollow is part of the duel: each use is said once, when it is first true.
+  'expedition.lesson.lure': 'Its blows hit its own Hollow too. Stand so the frost covers it.',
+  'expedition.lesson.caught': 'Its own blow threw its Hollow. The guard is wide open: strike.',
+  'expedition.lesson.carrier':
+    'Its Hollow carries the cold wick. Lead the wave over it, or still it.',
+  'expedition.lesson.ring': 'This ring is {name}’s. Cast it now ({key}) to crack the ring at once.',
+  'expedition.companion.stands': '{name}',
+  'expedition.companion.lured': '{name}: in the frost',
+  'expedition.companion.thrown': '{name}: thrown down',
+  'expedition.companion.carries': '{name}: carries the cold wick',
   // The lesson before the first Warden: one Hollow whose blow must be stepped out of.
   'expedition.lesson.charge':
     'This one charges down the long frost lane. Step out sideways ({key}) before it comes.',

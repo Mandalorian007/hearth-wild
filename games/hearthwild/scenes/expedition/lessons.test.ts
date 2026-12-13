@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { hasLine, line } from '../../content/lines';
 import type { SlotState } from '../../rules/combat';
 import {
+  answerLesson,
+  answersMove,
   blessingPressNote,
   flameLow,
   gatherOffered,
@@ -87,6 +89,44 @@ describe('a lesson comes down when it stops being true', () => {
     expect(hintStale('expedition.ring.taken', won)).toBe(false);
     expect(hintStale('expedition.hurt.wardenDash', standing())).toBe(false);
     expect(hintStale('', standing())).toBe(false);
+  });
+});
+
+describe('the answer to a Warden move is shown with its frost', () => {
+  it('every Warden blow has an answer of its own that names the key; nothing else does', () => {
+    const said = new Set<string>();
+    for (const a of ['wardenDash', 'rootPatch', 'lash', 'wave', 'wardenSlam'] as const) {
+      const id = answerLesson(a)!;
+      expect(id).toBe(`expedition.answer.${a}`);
+      expect(hasLine(id)).toBe(true);
+      said.add(line(id, { key: 'Space' }));
+      expect(line(id, { key: 'Space' })).toContain('(Space)');
+    }
+    for (const a of ['boulder', 'flameCone', 'ember', 'chain', 'bolt'] as const) {
+      expect(hasLine(answerLesson(a)!)).toBe(true);
+      said.add(line(answerLesson(a)!, { key: 'Space' }));
+    }
+    expect(said.size).toBe(10);
+    for (const a of ['charge', 'lunge', 'peck', 'shard', 'slam', 'gust'] as const)
+      expect(answerLesson(a)).toBeNull();
+  });
+  it('it goes when that frost has landed, and stays while it is on the ground', () => {
+    const up = { status: 'active', telegraphs: [{ attack: 'wave' as const }], hollows: [] };
+    const none = { status: 'active', telegraphs: [], hollows: [] };
+    expect(hintStale('expedition.answer.wave', up)).toBe(false);
+    expect(hintStale('expedition.answer.lash', up)).toBe(true);
+    expect(hintStale('expedition.answer.wave', none)).toBe(true);
+  });
+  it('an opening earned by the move answers it; tiring, or a Hollow or wick put out, does not', () => {
+    for (const c of ['step', 'caught', 'snag', 'drown', 'boulder', 'shell', 'link'])
+      expect(answersMove(c)).toBe(true);
+    for (const c of ['tired', 'companion', 'wick']) expect(answersMove(c)).toBe(false);
+  });
+  it('the Hollow lessons and tags have words', () => {
+    for (const id of ['lure', 'caught', 'carrier', 'ring'])
+      expect(hasLine(`expedition.lesson.${id}`)).toBe(true);
+    for (const id of ['stands', 'lured', 'thrown', 'carries'])
+      expect(line(`expedition.companion.${id}`, { name: 'Its Hollow' })).toContain('Its Hollow');
   });
 });
 
