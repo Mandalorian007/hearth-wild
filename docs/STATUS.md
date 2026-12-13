@@ -2,7 +2,7 @@
 
 _Updated by the PM._
 
-**Now:** feedback rounds 2 and 3 merged on local main (2026-12-13). One hearth e2e test is intermittent after the round-3 merge and is being fixed before the push. Decisions taken: D-001 to D-037.
+**Now:** rounds 2 and 3 are live (`d207a70`; 110 e2e, 952 unit). Round 4 polish is merged on local main and being gated. Two cold reviews (`cold-keys-2`, `cold-touch`) drive round 5, in progress: hearth, road, panels, touch and meadow lanes. Decisions taken: D-001 to D-039. Nothing has been tried by a person on a real phone, pad, gamepad or integrated GPU.
 
 | Workstream | Wave | Branch | State |
 |---|---|---|---|
@@ -23,7 +23,9 @@ _Updated by the PM._
 | build-hygiene / keeper-life / art-audio / shell-truth / touch-arpg / gather-hold | feedback 2 | ws/<name> | ✅ merged and live (`005aee0`, 97 e2e, 900 unit): one hold to gather everywhere (D-033), three touch movement modes (D-034), edition mark (D-035), keepers forage before the sawmill, `check:public` and `check:dist` guards. Not tried on a real phone or pad |
 | warden-length | feedback 2 | ws/warden-length | ✅ merged (D-032): guards 720 to 2400, a careful bot breaks Gale in ~30 s and the Ringwright in ~46 s; thorns are fair. Bot times only |
 | befriend-depth | feedback 2 | ws/befriend-depth | ✅ merged (D-036): read the creature, offer on the curious look. Script times only; no person has played it |
-| expedition-truth / shell-polish / hearth-truth | feedback 3 | ws/<name> | ✅ merged: true Hollow count, Warden round and guard notes, hit and miss marks, walk-home cost stated once (D-037), pause bugs fixed, tap-to-walk steers, touch settings in Settings, live prompts and true reach at the hearth, cold-placement second confirm, keeper greeting. Open: an intermittent hearth e2e test (`ws/hearth-flake`), a small night-Hollow arrow, greeting hearts hard to see, toast over the objective chip at 844×390, Escape closing two nested panels |
+| expedition-truth / shell-polish / hearth-truth | feedback 3 | ws/<name> | ✅ merged: true Hollow count, Warden round and guard notes, hit and miss marks, walk-home cost stated once (D-037), pause bugs fixed, tap-to-walk steers, touch settings in Settings, live prompts and true reach at the hearth, cold-placement second confirm, keeper greeting. The intermittent hearth test was a passing keeper taking the store's prompt, fixed (D-038). Live |
+| round4-polish / cold-keys-2 / cold-touch | feedback 4 | ws/<name> | 🟡 merged on local main, gate running: night-Hollow edge arrow, toasts below the objective chip, one Escape per layer, tap a Hollow to strike, meadow free lesson, Effects setting (D-039). The two cold reviews are docs; their findings are round 5 |
+| hearth-r5 / road-r5 / panels-r5 / touch-r5 / meadow-r5 | feedback 5 | ws/<name> | 🔵 in progress: supper trap, hearth Hollow fights like the road's, time left on builds; Warden targeting and readable state, Hollow damage, brambles; every panel fits a phone; tap-to-walk hold leak and one gather rule; berries worth more than an open hand |
 | perf-audit / cold-keys | feedback 2 | docs only | ✅ `docs/workstreams/perf-audit.md` (CPU 0.08–0.26 ms a frame headless; GPU unmeasured on an integrated chip), `docs/workstreams/cold-keys.md` (17.5 min cold play, top-ten list) |
 | expedition-scene | 2 | ws/expedition-scene | ✅ merged: combat scene, HUD, Wardens, Ringworks, befriending meadow, dev `?bot=1`; 745 unit / 47 e2e. Feel, gamepad and frame rate unverified |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
