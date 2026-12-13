@@ -444,7 +444,7 @@ test.describe('touch', () => {
     await expect(pause).toBeVisible();
     await expect(hands(page)).toBeHidden();
     await shot(page, 'touch-844-pause');
-    await pause.getByRole('button', { name: 'Resume' }).tap();
+    await pause.locator('.hw-frame-close').tap();
     await expect(pause).toHaveCount(0);
     await expect(hands(page)).toBeVisible();
 
@@ -505,7 +505,7 @@ test.describe('touch', () => {
       await frames(page);
       await expect(pause).toBeVisible();
       await expect(hands(page)).toBeHidden();
-      await pause.getByRole('button', { name: 'Resume' }).tap();
+      await pause.locator('.hw-frame-close').tap();
       await expect(pause).toHaveCount(0);
       await expect(hands(page)).toBeVisible();
     }
@@ -1227,22 +1227,16 @@ test.describe('touch', () => {
     await expect(rows.getByLabel('Left-handed buttons')).not.toBeChecked();
     await expect(rows.getByLabel('Buzz on press')).toBeChecked();
     await shot(page, 'touch-arpg/844-settings-touch');
-    // The rows are part of the page: first while playing by touch (panels-r5), before the row
-    // that ends it.
+    // The rows are part of the page: first while playing by touch (panels-r5). (The title's
+    // book has no story to end, and Close is at the top of the sheet: menus-r8.)
     const order = await settings.evaluate((el) => {
-      const all = [...el.querySelectorAll('h3, [data-action="reset-story"], button')];
-      const at = (pick: (e: Element) => boolean) => all.findIndex(pick);
-      return {
-        comfort: at((e) => e.tagName === 'H3' && e.textContent === 'Comfort'),
-        touch: at((e) => e.tagName === 'H3' && e.textContent === 'Touch'),
-        reset: at((e) => (e as HTMLElement).dataset.action === 'reset-story'),
-        close: at((e) => e.textContent === 'Close'),
-      };
+      const all = [...el.querySelectorAll('h3')];
+      const at = (name: string) => all.findIndex((e) => e.textContent === name);
+      return { comfort: at('Comfort'), touch: at('Touch') };
     });
-    expect(order.comfort).toBeGreaterThanOrEqual(0);
+    expect(order.touch).toBeGreaterThanOrEqual(0);
     expect(order.comfort).toBeGreaterThan(order.touch);
-    expect(order.reset).toBeGreaterThan(order.touch);
-    expect(order.close).toBeGreaterThan(order.touch);
+    await expect(settings.locator('[data-action="reset-story"]')).toHaveCount(0);
 
     await rows.locator('[data-move="fixed"]').tap();
     await expect(rows.locator('[data-move="fixed"]')).toHaveAttribute('aria-pressed', 'true');
@@ -1559,7 +1553,7 @@ test.describe('touch, round 5', () => {
     await hand(page, 'pause').tap();
     const pause = panel(page, 'hw-pause-panel');
     await expect(pause).toBeVisible();
-    await pause.getByRole('button', { name: 'Settings' }).tap();
+    await pause.getByRole('tab', { name: 'Settings' }).tap();
     const settings = panel(page, 'hw-settings-panel');
     await expect(settings).toBeVisible();
     const scroller = settings.locator('.tc-panel-body, .hw-panel-body').first();
