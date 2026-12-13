@@ -89,7 +89,17 @@ The patch for (a) is saved outside the repo. It is about 20 lines: `content/ward
 
 ## Gates
 
-See the report at the end of this file.
+- `pnpm check`: 49 files, 1035 tests passed, no lint warnings.
+- `pnpm build`: ok (check-dist ok).
+- `E2E_SKIP_BUILD=1 pnpm exec playwright test` on expedition, touch, befriend and hearth: 65 tests.
+  - Run 1: 63 passed and 2 failed, the hearth `raiseNest` flake (see Requests).
+  - Run 2: all passed.
+  - Run 3: 63 passed and 2 flaky (hearth "while work is under way", touch "a tap on a Hollow
+    strikes it (stick)"). Both passed on retry. Other agents' runs were loading the machine.
+- `full-run.spec.ts`: 1 passed (16.8 min).
+  - The chip was followed through `helpRaise` (visit 1) and `feed` (visit 1 once, visit 2 twice).
+  - Every give-up is now at `buildWork` or `makeGear`. These are not chip cases: `setDownWork` and
+    `askForGear` cover them.
 
 ## Requests
 
