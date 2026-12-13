@@ -766,4 +766,41 @@ test.describe('the hearth', () => {
     await expect(hud(page)).toContainText('Twigjack');
     expect(await greeted()).toBe(1);
   });
+
+  test('Escape closes one panel at a time: gear, then the hearthstone, then it pauses', async ({
+    page,
+  }) => {
+    await laterDay(page);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('hearthstone');
+    await tap(page, 'e');
+    await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
+    await action(page, 'open-gear').click();
+    await expect(panel(page, 'hw-gear-panel')).toBeVisible();
+    await expect(panel(page, 'hw-hearthstone-panel')).toHaveCount(0);
+
+    // One press: the gear closes and the hearthstone it was opened from is back.
+    await tap(page, 'Escape');
+    await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
+    await expect(panel(page, 'hw-gear-panel')).toHaveCount(0);
+    await expect(action(page, 'open-gear')).toBeFocused();
+
+    // A second closes the hearthstone; only a third pauses.
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await tap(page, 'Escape');
+    await expect(panel(page, 'hw-pause-panel')).toBeVisible();
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+
+    // The ledger's plans go back to the ledger the same way; choosing a plan leaves both.
+    await tap(page, 'Tab');
+    await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
+    await action(page, 'open-plans').click();
+    await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+    await action(page, 'close').click();
+    await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
+    await action(page, 'open-plans').click();
+    await action(page, 'plan-nest').click();
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+  });
 });
