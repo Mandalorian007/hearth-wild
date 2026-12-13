@@ -87,6 +87,7 @@ export const UI = {
   'ui.hearthstone.bench': 'On the bench',
   'ui.hearthstone.benchEmpty': 'Every blessing you have is carried.',
   'ui.hearthstone.slot': 'Slot {slot}',
+  'ui.hearthstone.noKeepers': 'A keeper you bring home lends a blessing. You set it here.',
   'ui.hearthstone.unopened': 'Unopened',
   'ui.hearthstone.opensAt': 'Hearth level {rank}',
   'ui.hearthstone.opensWithKeeper': 'Opens when a keeper comes home',

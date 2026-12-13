@@ -76,6 +76,17 @@ export const GEAR_LINES = {
   'moment.building.level': 'Level {n}',
   'moment.keeper.home': 'Lives at your hearth now',
   'moment.keeper.lends': 'Lends {blessing}',
+  'moment.keeper.plan': 'It brought a plan. Open Plans to set it down.',
+  'moment.keeper.gear': 'It can make your {gear}.',
+  'moment.tonic.title': 'Tonics',
+  'moment.tonic.what':
+    '{keeper} brewed the first tonic. A tonic mends more flame than a berry, and your strikes land harder.',
+  'moment.tonic.how':
+    'The road sign packs them. Out there, {key} drinks one when your flame is low.',
+  'moment.pack.title': 'Food for the road',
+  'moment.pack.what': 'The road sign packs what supper does not need',
+  'moment.key.eat': 'Eat',
+  'moment.aKeeper': 'A keeper',
   'moment.blessing.tier': 'Tier {n}',
 } as const;
 

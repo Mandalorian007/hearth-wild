@@ -339,7 +339,7 @@ export class HearthGear {
     if (this.welcome) {
       const keeper = this.welcome;
       this.welcome = null;
-      void keeperMoment(this.ctx, keeper, BLESSING_OF_KEEPER[keeper]);
+      void keeperMoment(this.ctx, keeper, BLESSING_OF_KEEPER[keeper], state);
     }
     for (let i = 0; i < GEAR.length; i++) {
       const gear = GEAR[i]!;

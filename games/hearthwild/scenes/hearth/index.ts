@@ -74,6 +74,7 @@ import {
   roadPack,
   STAND_SECONDS,
   setFigure,
+  shown,
   siteHelpers,
   siteSecondsLeft,
   stepHearth,
@@ -87,7 +88,13 @@ import {
 import { figureInReach } from '../../rules/hearth/practice';
 import { kitAtHome } from '../../rules/kit';
 import { nextDestination } from '../../rules/progress';
-import type { BuildingId, DestinationId, KeeperId, ResourceId } from '../../rules/types';
+import {
+  type BuildingId,
+  type DestinationId,
+  JOBS_OF_KEEPER,
+  type KeeperId,
+  type ResourceId,
+} from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
 import { clearMoments } from '../../ui/moment';
 import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
@@ -106,7 +113,7 @@ import {
   workUnderWay,
 } from './guide';
 import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
-import { blessingMoment, buildingMoment } from './moments';
+import { blessingMoment, buildingMoment, packMoment, tonicMoment } from './moments';
 import { HomePanels, type PanelName } from './panels';
 import { momentWillSay, Space } from './space';
 import { ensureHearthStyles } from './styles';
@@ -153,6 +160,12 @@ const INK = '#3a2e3f';
 const PATH = '#e8cf9c';
 const LIGHT_HOLD = 1.2;
 const KEEPER_SPEED = 170;
+/**
+ * What the player has been told of already (D-054's once-only record). It lives for the session,
+ * so a tonic brewed while the traveller was on the road is greeted at homecoming; a story loaded
+ * with the thing already there is not told again.
+ */
+let told: { pack: boolean; tonics: boolean } | null = null;
 /** A keeper that has brought a bundle in stays at its work this long before the next (s). */
 const BRING_EVERY = 14;
 /** The bundle a keeper carries in, by what it made: a small prop, held in front. */
@@ -1356,6 +1369,38 @@ class HearthScene implements GameScene {
       this.bringing = bringing;
       this.hud.root.dataset.bringing = String(bringing);
     }
+  }
+
+  /**
+   * A thing that has just begun to work arrives as a moment saying what it does and how
+   * (D-054), once: a hearth that already had it when the scene took it up is not told again.
+   */
+  private arrivals(pack: boolean, tonics: boolean): void {
+    if (!told) {
+      told = { pack, tonics };
+      return;
+    }
+    // A new story in the same sitting has it all to learn again.
+    if (!pack) told.pack = false;
+    if (!tonics) told.tonics = false;
+    if (tonics && !told.tonics) {
+      told.tonics = true;
+      // Tonics are food: their moment says the pack's words too.
+      told.pack = true;
+      void tonicMoment(this.ctx, this.brewer());
+    } else if (pack && !told.pack) {
+      told.pack = true;
+      void packMoment(this.ctx);
+    }
+  }
+
+  /** The keeper whose work is the still, when it is home. */
+  private brewer(): KeeperId | null {
+    const keepers = this.state.keepers;
+    for (let i = 0; i < keepers.length; i++) {
+      if (JOBS_OF_KEEPER[keepers[i]!.id].includes('brewing')) return keepers[i]!.id;
+    }
+    return null;
   }
 
   /**
@@ -2821,6 +2866,10 @@ class HearthScene implements GameScene {
     this.roadTonics = road.tonics;
     this.roadLight = road.berries + road.tonics < packWanted(state);
     hud.setPack(road.berries, road.tonics, packCapacity(state));
+    // Nothing is shown before it works (D-054): the rules say what exists yet.
+    const hasPack = shown(state, 'pack');
+    hud.setHas(shown(state, 'plans'), shown(state, 'ledger'), hasPack, shown(state, 'bite'));
+    this.arrivals(hasPack, shown(state, 'goods:tonics'));
     // What is worn and carried is what is practised with: the road's own numbers.
     refitPractice(this.practice, kitAtHome(state, this.ctx.save.get().progress));
     setFigure(this.practice, this.step === null && this.lit, FIGURE_AT.x, FIGURE_AT.y);

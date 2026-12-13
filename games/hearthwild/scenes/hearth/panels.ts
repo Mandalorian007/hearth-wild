@@ -665,7 +665,13 @@ export class HomePanels {
           this.did();
         };
         let empty = -1;
-        for (let i = 0; i < MAX_SLOTS; i++) {
+        // Nothing before it works (D-054): the open slots and the next one with what opens
+        // it. With no keeper home there is nothing to set, and one line says why.
+        if (state.keepers.length === 0) {
+          slots.append(p('hw-dim', line('ui.hearthstone.noKeepers')));
+        }
+        const drawn = state.keepers.length === 0 ? 0 : Math.min(MAX_SLOTS, open + 1);
+        for (let i = 0; i < drawn; i++) {
           const blessing = i < open ? (state.loadout[i] ?? null) : null;
           const el = h(
             'div',

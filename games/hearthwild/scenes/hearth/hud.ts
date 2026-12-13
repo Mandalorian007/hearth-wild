@@ -128,6 +128,10 @@ export class HearthHud {
   /** The road's own action slots, in the road's place. */
   private readonly fightBar: ActionBar;
   private fightOn = false;
+  private hasKey = '';
+  private lit = false;
+  private hasPack = false;
+  private readonly eatKey: HTMLElement;
   private fightOff = false;
   private eatingShown = false;
   private readonly stockLabel = h('span', { class: 'hw-hearth-stock-label' });
@@ -214,7 +218,9 @@ export class HearthHud {
     root.append(h('div', { class: 'hw-hearth-fight' }, this.fightBar.el));
 
     // Eat is the road's key here too: the pack wears it.
-    this.pack.append(keyGlyph(ctx, 'eat'));
+    this.eatKey = keyGlyph(ctx, 'eat');
+    this.eatKey.hidden = true;
+    this.pack.append(this.eatKey);
     const bag = iconImg(ctx, 'resource:berries', 34);
     if (bag) this.pack.append(bag);
     // Berries are what mends you out there: the pack says so, with a warm mark.
@@ -267,7 +273,8 @@ export class HearthHud {
       el.toggleAttribute('data-off', off);
     }
     if (on) {
-      this.fightBar.fit(t);
+      // Only the slots a keeper can bless are drawn at home (D-054).
+      this.fightBar.fit(t, false);
       this.fightBar.update(t);
       // For the touch layer, as the road says them: what a strike would reach, what Eat has.
       if (t.target !== this.targetShown) {
@@ -308,10 +315,31 @@ export class HearthHud {
 
   /** Show or hide the home controls (hidden until the hearthstone is lit). */
   setHome(lit: boolean): void {
+    this.lit = lit;
     this.bar.hidden = !lit;
     this.rankBox.hidden = !lit;
     this.stock.hidden = !lit;
-    this.pack.hidden = !lit;
+    this.pack.hidden = !lit || !this.hasPack;
+  }
+
+  /**
+   * Nothing is shown before it works (D-054): the scene asks the rules (`shown`) and says here
+   * which controls exist yet. A thing that does not is not drawn at all.
+   */
+  setHas(plans: boolean, ledger: boolean, pack: boolean, bite: boolean): void {
+    const key = `${plans ? 1 : 0}${ledger ? 1 : 0}${pack ? 1 : 0}${bite ? 1 : 0}`;
+    if (key === this.hasKey) return;
+    this.hasKey = key;
+    this.plansBtn.hidden = !plans;
+    this.ledgerBtn.hidden = !ledger;
+    this.hasPack = pack;
+    this.pack.hidden = !this.lit || !pack;
+    this.eatKey.hidden = !bite;
+    const d = this.root.dataset;
+    d.hasPlans = plans ? '1' : '0';
+    d.hasLedger = ledger ? '1' : '0';
+    d.hasPack = pack ? '1' : '0';
+    d.hasBite = bite ? '1' : '0';
   }
 
   setObjective(text: string, done = false): void {
