@@ -309,12 +309,35 @@ export function spotDistance(s: Spot, x: number, y: number): number {
   return boxDistance(x, y, s.x, s.y, s.hw, s.hh);
 }
 
-/** The nearest spot within its reach, or null. */
-export function nearestSpot(spots: readonly Spot[], n: number, x: number, y: number): Spot | null {
+/**
+ * The nearest spot within its reach, or null.
+ *
+ * `keptKind`/`keptId` name the spot that has the prompt while the traveller stands still. If it
+ * is a fixed thing (not a keeper), still in reach and still of use, no keeper is offered: the
+ * prompt changes because the traveller moved, never because a keeper walked by.
+ */
+export function nearestSpot(
+  spots: readonly Spot[],
+  n: number,
+  x: number,
+  y: number,
+  keptKind: SpotKind | null = null,
+  keptId = -1,
+): Spot | null {
+  let noKeepers = false;
+  if (keptKind !== null && keptKind !== 'keeper') {
+    for (let i = 0; i < n; i++) {
+      const s = spots[i]!;
+      if (s.kind !== keptKind || s.id !== keptId) continue;
+      noKeepers = !s.dull && spotDistance(s, x, y) <= s.reach;
+      break;
+    }
+  }
   let best: Spot | null = null;
   let bestD = Number.POSITIVE_INFINITY;
   for (let i = 0; i < n; i++) {
     const s = spots[i]!;
+    if (noKeepers && s.kind === 'keeper') continue;
     const d = spotDistance(s, x, y);
     if (d > s.reach) continue;
     // A keeper standing at a building should not hide the building: prefer the smaller box.

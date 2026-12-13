@@ -172,3 +172,47 @@ is `ask`, `sure` or empty.
 7. **`art/ink.ts:341`:** the heart mark is ember red (`#d9623a`). The brief asked for a gold
    heart; I drew it larger with gold sparks. A gold variant of `fx.heart` would need a new
    sprite in `art/sprites.ts:233`.
+
+## Follow-up: the chip test that failed now and then (`ws/hearth-flake`)
+
+**Fault.** `tests/e2e/hearth.spec.ts`, "while work is under way the chip always names a next
+thing to do", failed about once in 15 to 30 runs under load. It was a fault in the game, not in
+the test.
+
+**Cause.** A keeper walking past took the prompt from a fixed thing the traveller stood at.
+`nearestSpot` gave a keeper only a 30 px handicap, so one passing nearer than the store's edge
+won. Twigjack now fetches from the first morning and carries to the store, so it walks through
+that spot, and the 2.5 s wait added in hearth-truth then held it there with the prompt.
+E then went to the keeper: either the pack stayed empty, or the press filled the pack and the
+release, with the prompt changed under the held key, counted as a tap on the keeper and opened
+its card. An open card takes B and Tab, which is the second failure the PM saw.
+
+**Evidence.**
+- Reproduced on `main` (`fad8b41`): hearth spec, `--repeat-each=5 --workers=10`, 29 passed,
+  1 failed, in this test. The page at the failure had Twigjack's card open, the pack at 4 of
+  4, and the step at `openLedger`; Tab could not open the ledger.
+- The new e2e test sets Twigjack beside a traveller standing at the store. With the fix taken
+  out it fails with `data-berries` expected "4", received "0": the PM's first error, on demand.
+
+**Rule now.** The prompt changes because the traveller moved, never because a keeper did.
+While the traveller stands still, a fixed thing that has the prompt (store, sign, hearthstone,
+site, node, bench) keeps it while it is in reach and of use; no keeper is offered. Walking, the
+old scoring holds, so walking up to a keeper beside a building still offers the keeper. Also: a
+press of E that began on anything but a keeper never greets one or opens its card.
+
+**Changes.** `scenes/hearth/world.ts` (`nearestSpot` takes the kept spot),
+`scenes/hearth/index.ts` (passes it when not walking; disarms the greeting for a press begun
+elsewhere), `world.test.ts` (2 tests), `tests/e2e/hearth.spec.ts` (1 test: "a keeper passing by
+never takes the prompt of the store you walked to").
+
+**After the fix.** Hearth spec (7 tests) under the same load: 28 of 28 (`--repeat-each=4
+--workers=8`), then 70 of 70 and 70 of 70 (`--repeat-each=10 --workers=10`): 168 in a row, 24
+runs of the whole spec. `pnpm check` 42 files, 952 tests; `pnpm build` ok.
+
+**Not confirmed.**
+- The key press lost in one slow frame: not seen. Read only: the engine's input keeps a key
+  that went down and up between two ticks (`keysTapped`) and reports it pressed on the next
+  tick, so `tap` should not lose a press. Not tested under a forced slow frame.
+- The older failure (`data-placing` still "sawmill" after Enter) was not reproduced. A keeper
+  card cannot open while placing, so it may have another cause.
+- A walking traveller can still be offered a keeper that crosses the path; this is as before.
