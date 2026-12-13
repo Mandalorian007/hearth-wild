@@ -50,8 +50,11 @@ export {
   type Ambient,
   type AmbientId,
   type LightKind,
+  resetSpriteOpts,
   type SpriteOpts,
+  type SpriteScratch,
   Stage,
+  spriteOpts,
   UNIT,
 } from './stage';
 
@@ -97,40 +100,55 @@ function canvas(w: number, h: number, read = false): [HTMLCanvasElement, Ctx2D] 
   return [cv, g];
 }
 
-/** Paints backdrops on first use and keeps their textures. */
+/**
+ * Paints backdrops on first use and keeps their textures. A scene asks for its ground every
+ * frame, so each kind has its own map keyed by the plain id: a hit builds no key and no closure.
+ */
 class Backdrops implements BackdropSource {
-  private readonly tex = new Map<string, Texture>();
+  private readonly plates = new Map<string, Texture>();
+  private readonly tiles = new Map<string, Texture>();
+  private readonly bands = new Map<string, Texture>();
   private readonly skies = new Map<string, readonly [number, number, number]>();
   constructor(private readonly renderer: Renderer) {}
   private make(key: string, w: number, h: number, res: number, paint: () => void): Texture {
-    let t = this.tex.get(key);
+    const [cv, g] = canvas(w * res, h * res, true);
+    setCtx(g);
+    setPaintScale(res);
+    g.scale(res, res);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    paint();
+    setPaintScale(1);
+    return this.renderer.textureFromSource(cv, `hw-${key}`);
+  }
+  plate(id: string): Texture {
+    let t = this.plates.get(id);
     if (!t) {
-      const [cv, g] = canvas(w * res, h * res, true);
-      setCtx(g);
-      setPaintScale(res);
-      g.scale(res, res);
-      g.lineCap = 'round';
-      g.lineJoin = 'round';
-      paint();
-      setPaintScale(1);
-      t = this.renderer.textureFromSource(cv, `hw-${key}`);
-      this.tex.set(key, t);
+      t = this.make(`plate:${id}`, TILE_W, TILE_H, 3, () => {
+        if (id === 'hearth') ground(TILE_W, TILE_H, DUSK, HEARTH_PATHS, HEARTH_CLEARING);
+        else if (id === 'map') parchmentMap(TILE_W, TILE_H);
+        else if (id === 'mapBare') parchmentMap(TILE_W, TILE_H, false);
+        else ground(TILE_W, TILE_H, palette(id));
+      });
+      this.plates.set(id, t);
     }
     return t;
   }
-  plate(id: string): Texture {
-    return this.make(`plate:${id}`, TILE_W, TILE_H, 3, () => {
-      if (id === 'hearth') ground(TILE_W, TILE_H, DUSK, HEARTH_PATHS, HEARTH_CLEARING);
-      else if (id === 'map') parchmentMap(TILE_W, TILE_H);
-      else if (id === 'mapBare') parchmentMap(TILE_W, TILE_H, false);
-      else ground(TILE_W, TILE_H, palette(id));
-    });
-  }
   tile(id: string): Texture {
-    return this.make(`tile:${id}`, TILE_W, TILE_H, 2, () => groundTile(palette(id)));
+    let t = this.tiles.get(id);
+    if (!t) {
+      t = this.make(`tile:${id}`, TILE_W, TILE_H, 2, () => groundTile(palette(id)));
+      this.tiles.set(id, t);
+    }
+    return t;
   }
   band(id: string): Texture {
-    return this.make(`band:${id}`, 2 * TILE_W, BAND_H, 3, () => skyBandWrap(palette(id)));
+    let t = this.bands.get(id);
+    if (!t) {
+      t = this.make(`band:${id}`, 2 * TILE_W, BAND_H, 3, () => skyBandWrap(palette(id)));
+      this.bands.set(id, t);
+    }
+    return t;
   }
   sky(id: string): readonly [number, number, number] {
     let s = this.skies.get(id);
