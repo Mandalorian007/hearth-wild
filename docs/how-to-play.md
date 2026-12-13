@@ -96,9 +96,12 @@ road the keepers go on working, and you read what happened when you come home.
 
 ## In a meadow
 
-When a Warden's ring is broken, the keeper it held is left in a meadow, frightened. Walk up
-slowly, then hold **Use** to offer a berry. If the creature startles, let go and give it a
-breath. When it trusts you, it comes home.
+When a Warden's ring is broken, the keeper it held is left in a meadow, frightened. Watch it.
+It looks away, then turns curious; the bubble over its head and the chip by the trust bar say
+which. Walk up while it is curious and stand still while it looks away, or your steps startle
+it. When it is curious and you are inside its ring, tap **Use** to offer a berry from your
+pack. A berry offered while it looks away is wasted. With no berries you offer an open hand,
+which works more slowly. You cannot fail: a patient traveller always makes a friend.
 
 ## The last page
 
