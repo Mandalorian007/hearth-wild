@@ -14,6 +14,7 @@ Play the game: <https://mandalorian007.github.io/hearth-wild/>. New here? Read [
 | [STATUS.md](STATUS.md) | Live board: what is running, merged, blocked. |
 | [DECISIONS.md](DECISIONS.md) | Decision log (D-xxx), one format, with what each entry supersedes. |
 | [architecture.md](architecture.md) | Folders, layering, contracts between workstreams, the flow API, input sources, save, dev routes. |
+| [engine-conventions.md](engine-conventions.md) | How the game uses the ThunderClap engine: each convention with its engine or last-rune source, and where the game differs on purpose. |
 | [engineering.md](engineering.md) | Tooling, branch/worktree workflow, definition of done. |
 | [testing.md](testing.md) | How to run each gate, what each browser spec covers, timing traps, screenshots, and what no person or real device has checked. |
 | [workstreams/](workstreams/) | One brief + log per agent workstream. |
