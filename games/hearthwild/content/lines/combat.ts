@@ -106,7 +106,6 @@ export const COMBAT_LINES = {
   'hint.brute': 'Step out of the slam, then land all three swings to make it reel.',
   'hint.shell': 'A stone shell. A full combo cracks a layer; a wave breaks it.',
   'hint.chain': 'Frost lines join her Hollows. Break one to break the chain.',
-  'prompt.gather': 'Hold {key} to gather',
   'prompt.returnRing': 'Hold {key} to give the ring back',
 
   // ---- blessings ----

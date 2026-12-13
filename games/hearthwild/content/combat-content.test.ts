@@ -166,6 +166,6 @@ describe('Hollows, Wardens and lines', () => {
     expect(combatLine('objective.breakWarden', { warden: 'Warden Gale' })).toBe(
       'Break Warden Gale’s ring',
     );
-    expect(combatLine('prompt.gather', { key: 'E' })).toBe('Hold E to gather');
+    expect(combatLine('prompt.returnRing', { key: 'E' })).toBe('Hold E to give the ring back');
   });
 });

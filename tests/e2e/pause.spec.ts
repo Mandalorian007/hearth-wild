@@ -65,19 +65,10 @@ test.describe('pause', () => {
     await expect(screen(page, 'expedition')).toHaveCount(0);
   });
 
-  // The pause panel owns the question. A scene on the road may still put its own in front of
-  // `flow.retreat` (the seam this replaces); these take that away, as the scene will.
+  // The pause panel owns the question; a scene gives it its words (`panels.walkHome`).
   type Hw = {
-    flow: { retreat?: unknown };
     panels: { pause(): void; walkHome(q: { body?: string; result?(): undefined }): () => void };
   };
-  const dropSceneQuestion = (page: Page): Promise<boolean> =>
-    page.evaluate(() => {
-      const hw = (window as unknown as { __hw: Hw }).__hw;
-      delete hw.flow.retreat;
-      return typeof hw.flow.retreat === 'function';
-    });
-
   // The menu again, without a key press: these tests are about the question, not the Esc key.
   const openPause = (page: Page): Promise<void> =>
     page.evaluate(() => (window as unknown as { __hw: Hw }).__hw.panels.pause());
@@ -85,7 +76,6 @@ test.describe('pause', () => {
   test('the pause panel asks before the walk home, once, in its own words', async ({ page }) => {
     await boot(page, `${DEV_URL}?scene=expedition`);
     await expect(screen(page, 'expedition')).toBeVisible();
-    expect(await dropSceneQuestion(page)).toBe(true);
     const pause = panel(page, 'hw-pause-panel');
     const ask = page.locator('.tc-panel[data-confirm="retreat"]');
 
@@ -123,7 +113,6 @@ test.describe('pause', () => {
   test('a scene gives the walk-home question its words and its result', async ({ page }) => {
     await boot(page, `${DEV_URL}?scene=expedition`);
     await expect(screen(page, 'expedition')).toBeVisible();
-    await dropSceneQuestion(page);
     await page.evaluate(() => {
       const w = window as unknown as { __hw: Hw; __asked: number; __release: () => void };
       w.__asked = 0;
@@ -149,22 +138,5 @@ test.describe('pause', () => {
       w.__release();
       w.__release();
     });
-  });
-
-  test('a scene that still asks for itself is the only one that asks', async ({ page }) => {
-    await boot(page, `${DEV_URL}?scene=expedition`);
-    await tap(page, 'Escape');
-    await panel(page, 'hw-pause-panel')
-      .getByRole('button', { name: 'Walk home to the hearth' })
-      .click();
-    await expect(page.locator('.tc-panel[data-confirm="retreat"]')).toBeVisible();
-    await expect(page.locator('.tc-panel[data-confirm="retreat"]')).toHaveCount(1);
-    await expect(page.locator('.hw-confirm')).toHaveCount(1);
-    // The scene's own question still says what the walk costs, once, and Stay has the focus.
-    const ask = page.locator('.tc-panel[data-confirm="retreat"]');
-    await expect(ask.locator('[data-role="cost"]')).toHaveCount(1);
-    await expect(ask.locator('[data-role="cost"]')).toContainText('2 days pass at the hearth');
-    await expect(ask.getByRole('button', { name: 'Stay' })).toBeFocused();
-    await expect(ask.getByRole('button', { name: 'Stay' })).toBeInViewport({ ratio: 1 });
   });
 });

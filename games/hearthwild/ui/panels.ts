@@ -411,20 +411,7 @@ export function createPanels(ctx: GameCtx): Panels {
       button(ctx, line('shell.howToPlay'), () => howToPlay()),
       ...(away
         ? [
-            button(ctx, line('shell.pause.retreat'), () => {
-              // A scene that still puts its own question in front of `flow.retreat` (the old
-              // `guardRetreat` seam replaces the method on the flow itself) asks instead of
-              // this panel, so the question is never asked twice.
-              if (Object.hasOwn(ctx.flow, 'retreat')) {
-                finish();
-                ctx.flow.retreat();
-                // The scene's question says what is kept; what it costs goes under it.
-                const said = ctx.ui.root.querySelector('.tc-panel[data-confirm="retreat"] p');
-                if (said && !said.parentElement?.querySelector('[data-role="cost"]')) {
-                  said.after(walkHomeCost(ctx, state === 'befriend'));
-                }
-              } else askWalkHome();
-            }),
+            button(ctx, line('shell.pause.retreat'), askWalkHome),
           ]
         : []),
       button(ctx, line('shell.pause.toTitle'), () => {

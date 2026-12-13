@@ -12,7 +12,7 @@ const so: SpriteOpts = { alpha: 1, scale: 1 };
 function mark(stage: Stage, id: string, x: number, y: number, alpha: number, scale: number): void {
   so.alpha = alpha;
   so.scale = scale;
-  so.pose = undefined;
+  so.pose = 'idle';
   so.flip = false;
   stage.fx.sprite(id, x, y, so);
 }
