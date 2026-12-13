@@ -14,12 +14,14 @@ _Updated by the PM._
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
 | hearth-scene | 2 | ws/hearth-scene | ✅ merged: hearth scene with the playable first visit, building, jobs, hearthstone, rest; 761 unit / 49 e2e. Gamepad and frame rate unverified |
-| playtest / hearth-polish / expedition-polish / shell-docs | 3 | ws/<name> | 🏃 started 2026-12-12; briefs in docs/workstreams |
+| shell-docs | 3 | ws/shell-docs | ✅ merged: screens read cold at 720p/1080p and 150% text, how to play matches bindings, six distinct region plates, audio mix measured, stubs removed, README + how-to-play; 762 unit / 61 e2e. Pad-only menus, audio by ear unverified |
+| playtest / hearth-polish / expedition-polish | 3 | ws/<name> | 🏃 started 2026-12-12; briefs in docs/workstreams |
 | expedition-scene | 2 | ws/expedition-scene | ✅ merged: combat scene, HUD, Wardens, Ringworks, befriending meadow, dev `?bot=1`; 745 unit / 47 e2e. Feel, gamepad and frame rate unverified |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
 | plates | 2 | ws/plates | ✅ merged: 23 story plates, live title cover, atlas 186 → 75 MB (+3–16 MB on demand), parallax; 745 unit / 36 e2e |
 
 ## Notes
+- From shell-docs (open): `EXPECTED_KIT` import in `scenes/expedition/run-seam.ts` is undefined (expedition-polish's file); `stub()` helper unused; expedition hint chips clip at 150% text; Warden-and-Hollow turn plates still share one composition; biome schema 2.6.4 vs CLI 2.6.11; no pad binding for plans.
 - Live: https://mandalorian007.github.io/hearth-wild/ (Pages deploys on every push to main). Before each push: scan the diff for secrets and personal data. Live site checked in a WebGPU browser: boots, no console errors, no outside requests, dev hook absent.
 - Hearth follow-ups (wave 3): no pad binding for `build`; toasts can cover a panel title at 720p; idle keepers stand over the traveller; `tutorial.objective.openPlans` names Twigjack; gear panel scrolls at 720p; night Hollow not yet seen in a screenshot; static art import removed the lazy chunk. After an ending the road sign offers `flow.turnBackPage()`. Shell specs skip the first visit through `__hw.flow` on the dev server; hearth.spec.ts plays it by hand.
 - Expedition follow-ups (wave 3): the walk-home confirm is a monkeypatch of `flow.retreat` in `run-seam.ts` (move into the pause panel/flow); meadow does not charge berries; first trip shows no blessing slots. journey/story e2e pass fights through `__hw.flow` on the dev server; a real full-run bot spec is still owed.
