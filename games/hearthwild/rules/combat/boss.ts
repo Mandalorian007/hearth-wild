@@ -28,6 +28,11 @@ function lob(
   });
 }
 
+/** What a move's blow costs from this Warden (`WardenDef.power`). */
+function blow(h: Hollow, damage: number): number {
+  return Math.round(damage * WARDEN_DEFS[h.boss!.warden].power);
+}
+
 function aimAtTraveller(s: CombatState, h: Hollow): number {
   const t = s.traveller;
   const dx = t.x - h.x;
@@ -48,7 +53,7 @@ function dashTelegraph(s: CombatState, h: Hollow, windup: number): void {
     owners: [h.id],
     shape: { kind: 'band', x: h.x, y: h.y, dx: h.fx, dy: h.fy, len: r.length, half: r.half },
     duration: windup,
-    damage: r.damage,
+    damage: blow(h, r.damage),
     heavy: windup >= 0.9,
     carryX: h.x + h.fx * (r.length - h.radius),
     carryY: h.y + h.fy * (r.length - h.radius),
@@ -69,7 +74,7 @@ function waveTelegraph(
     owners: [h.id],
     shape: { kind: 'band', x, y, dx, dy, len: r.length, half: r.half },
     duration: r.windup,
-    damage: r.damage,
+    damage: blow(h, r.damage),
     heavy: true,
     effect: 'wave',
   });
@@ -82,7 +87,7 @@ function coneTelegraph(s: CombatState, h: Hollow, dir: number, windup: number): 
     owners: [h.id],
     shape: { kind: 'cone', x: h.x, y: h.y, dir, half: r.half, r: r.reach },
     duration: windup,
-    damage: r.damage,
+    damage: blow(h, r.damage),
     heavy: true,
     effect: 'burn',
   });
@@ -96,7 +101,7 @@ function boltTelegraph(s: CombatState, h: Hollow): void {
     owners: [h.id],
     shape: { kind: 'band', x: h.x, y: h.y, dx: h.fx, dy: h.fy, len: r.length, half: r.half },
     duration: r.windup,
-    damage: r.damage,
+    damage: blow(h, r.damage),
     heavy: false,
   });
 }
@@ -151,7 +156,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
           owners: [h.id],
           shape: { kind: 'circle', x: p.x, y: p.y, r: r.radius },
           duration: r.windup,
-          damage: r.damage,
+          damage: blow(h, r.damage),
           heavy: true,
           effect: 'root',
         });
@@ -167,7 +172,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
         owners: [h.id],
         shape: { kind: 'band', x: h.x, y: h.y, dx: h.fx, dy: h.fy, len: r.length, half: r.half },
         duration: r.windup,
-        damage: r.damage,
+        damage: blow(h, r.damage),
         heavy: false,
       });
       return r.windup + r.after;
@@ -220,7 +225,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
         owners: [h.id],
         shape: { kind: 'circle', x: h.x, y: h.y, r: r.radius },
         duration: r.windup,
-        damage: r.damage,
+        damage: blow(h, r.damage),
         heavy: true,
       });
       return r.windup + r.after;
@@ -240,7 +245,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
         owners: [h.id],
         shape: { kind: 'circle', x: p.x, y: p.y, r: r.radius },
         duration: r.windup,
-        damage: r.damage,
+        damage: blow(h, r.damage),
         heavy: true,
         effect: move === 'embers' ? 'burn' : 'none',
       });
@@ -312,7 +317,7 @@ function runStep(s: CombatState, h: Hollow, move: MoveId, step: number): number 
             half: r.half,
           },
           duration: r.windup,
-          damage: r.damage,
+          damage: blow(h, r.damage),
           heavy: true,
         });
       }

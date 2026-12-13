@@ -119,6 +119,16 @@ function strikeDamage(s: CombatState, step: number): number {
   return TRAVELLER.swings[step]!.damage * staff * tonic;
 }
 
+/** Thorns or burning ground at this spot (armed or about to be), that the traveller is not already in. */
+function harmfulGround(s: CombatState, x: number, y: number): boolean {
+  const t = s.traveller;
+  for (const hz of s.hazards) {
+    if (hz.friendly || (hz.kind !== 'thorns' && hz.kind !== 'burning')) continue;
+    if (pointInShape(hz.shape, x, y, t.radius) && !pointInShape(hz.shape, t.x, t.y)) return true;
+  }
+  return false;
+}
+
 /** Begin a swing: turn to the target and, if it is a little out of reach, step in. */
 function beginSwing(s: CombatState, input: CombatInput): void {
   const t = s.traveller;
@@ -130,7 +140,8 @@ function beginSwing(s: CombatState, input: CombatInput): void {
     const si = TRAVELLER.stepIn;
     const gap = Math.hypot(target.x - t.x, target.y - t.y) - target.radius;
     const go = Math.min(si.distance, gap - (TRAVELLER.strikeReach - si.stop));
-    if (go > 0) {
+    // The step-in never carries the traveller onto ground that would hold or burn them.
+    if (go > 0 && !harmfulGround(s, t.x + t.fx * go, t.y + t.fy * go)) {
       t.stepX = t.fx * go;
       t.stepY = t.fy * go;
     }
@@ -580,8 +591,10 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
   if (input.blessing >= 0) castBlessing(s, input, input.blessing);
   if (t.dashT > 0) return;
 
-  if (input.sidestep && t.sidestepCooldown <= 0 && t.rooted <= 0) {
+  if (input.sidestep && t.sidestepCooldown <= 0) {
     const sd = TRAVELLER.sidestep;
+    // A sidestep tears free of thorns: being held costs the sidestep, never a sure hit.
+    t.rooted = 0;
     if (wantsMove) {
       t.sidestepX = mx / Math.min(1, mlen);
       t.sidestepY = my / Math.min(1, mlen);

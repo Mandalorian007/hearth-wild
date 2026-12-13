@@ -28,7 +28,27 @@ export interface BotOptions {
   miss?: number;
   /** Gather nodes once the stage is cleared. */
   gather?: boolean;
+  /**
+   * False: does not read the ground (thorn patches, burning ground) and walks straight
+   * through it. The cold reviewer's reflex script played like this.
+   */
+  heedGround?: boolean;
 }
+
+/**
+ * Named players for balance proofs.
+ * - `standard`: the competent novice (the defaults): slow to react, misses a quarter.
+ * - `careful`: sees every telegraph and reads the ground. A clean fight should cost it
+ *   nothing: what it loses is the game's fault.
+ * - `reflex`: as careful, but never looks at the ground (the cold reviewer's script).
+ * - `careless`: never dodges a telegraph. Must fall, or come close, to a later Warden.
+ */
+export const BOT_PROFILES = {
+  standard: {},
+  careful: { reaction: 0.25, miss: 0 },
+  reflex: { reaction: 0.25, miss: 0, heedGround: false },
+  careless: { miss: 1 },
+} as const satisfies Record<string, BotOptions>;
 
 export interface Bot {
   rng: Rng;
@@ -36,6 +56,7 @@ export interface Bot {
   reaction: number;
   miss: number;
   gather: boolean;
+  heedGround: boolean;
   /** Telegraph id → the time it registers, or -1 if it never will. */
   seen: Record<number, number>;
   input: CombatInput;
@@ -48,6 +69,7 @@ export function createBot(seed: number, opts: BotOptions = {}): Bot {
     reaction: opts.reaction ?? 0.32,
     miss: opts.miss ?? 0.25,
     gather: opts.gather ?? true,
+    heedGround: opts.heedGround ?? true,
     seen: {},
     input: {
       moveX: 0,
@@ -88,6 +110,7 @@ function unsafe(bot: Bot, s: CombatState, x: number, y: number): boolean {
   for (const tg of s.telegraphs) {
     if (tg.t >= 0 && noticed(bot, s, tg.id) && pointInShape(tg.shape, x, y, PAD)) return true;
   }
+  if (!bot.heedGround) return false;
   for (const hz of s.hazards) {
     if (hz.friendly || (hz.kind !== 'burning' && hz.kind !== 'thorns')) continue;
     if (pointInShape(hz.shape, x, y, 12)) return true;
@@ -167,8 +190,8 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
     input.moveY = ey;
     const need = t.rooted > 0 ? Number.POSITIVE_INFINITY : ed / speed;
     if (need > urgent - 0.04) {
-      if (t.rooted > 0) {
-        if (gale >= 0 && urgent < 0.3) input.blessing = gale;
+      if (t.rooted > 0 && gale >= 0 && urgent < 0.3) {
+        input.blessing = gale;
       } else if (urgent <= 0.13 && t.sidestepCooldown <= 0) {
         input.sidestep = true;
       } else if (urgent <= 0.16 && gale >= 0) {
