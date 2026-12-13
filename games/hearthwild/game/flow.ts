@@ -1,15 +1,26 @@
 /**
- * The flow (contract C6): the one place that changes scenes and writes the save.
+ * The flow (contracts C6 and C9): the one place that changes scenes and writes the save.
  *
- *   title → story(prologue) → hearth(tutorial) → map → expedition(dest, stage 1..3) → befriend
- *     → hearth + homecoming → … → expedition(ringworks) → ending → story(mend | keep) → hearth
+ *   title → story(prologue) → hearth(tutorial) → map
+ *     → story(chapter.<region>, once) → expedition(dest, stage 1..n) → befriend
+ *     → hearth + homecoming → story(turn.<region>, once) → …
+ *     → story(ringworks, once) → expedition(ringworks, 1..2) → ending (the last page)
+ *     → story(mend | keep) → story(credits, once) → hearth + homecoming
  *
  * Scenes never touch the scene stack or `save.update` for progress: they call a flow method and
  * the flow decides what comes next from the pure rules in `rules/progress.ts`. Every transition
  * commits play time and flushes the save. Generic over the scene type so tests can drive it
  * against a fake stack with plain objects.
+ *
+ * An expedition is a run (C9): each stage hands over its loot, Light and what is left of the
+ * flame and the pack; the flow banks them in the save and carries flame and food into the next
+ * stage. However the run ends (a keeper befriended, a fall, a walk home) the traveller comes
+ * home: the run is applied to the hearth (`game/run.ts`, before the hearth scene is made, so it
+ * loads the hearth as it now stands) and the homecoming page opens over it.
  */
 
+import { chapterSequence, turnSequence } from '../content/lines/story';
+import type { HearthState } from '../rules/hearth';
 import {
   addPlayTime,
   chooseEnding,
@@ -17,15 +28,38 @@ import {
   completeTutorial,
   type EndingChoice,
   freeRegion,
+  hasBeat,
+  isCleared,
+  isFreed,
   isUnlocked,
   markBeat,
   recordFall,
   resumePoint,
   stageCheckpoint,
+  stageCount,
+  stagesCleared,
   turnBackPage,
 } from '../rules/progress';
-import { type DestinationId, KEEPER_OF_REGION, type KeeperId, type RegionId } from '../rules/types';
+import {
+  type DestinationId,
+  type ExpeditionKit,
+  KEEPER_OF_REGION,
+  type KeeperId,
+  type RegionId,
+} from '../rules/types';
+import { hearthFrom, kitFromSave } from './kit';
+import {
+  applyHomecoming,
+  bankStage,
+  type Carry,
+  type HomecomingKind,
+  type HomecomingResult,
+  newRun,
+  type StageResult,
+} from './run';
 import { hasProgress, newStoryData, type SaveData } from './save';
+
+export type { Carry, HomecomingKind, HomecomingResult, StageResult } from './run';
 
 export const SCENE_NAMES = [
   'title',
@@ -39,8 +73,12 @@ export const SCENE_NAMES = [
 ] as const;
 export type SceneName = (typeof SCENE_NAMES)[number];
 
-/** Chapters the shell itself plays. Story-audio may add more ids (any string is accepted). */
-export type StoryChapter = 'prologue' | 'mend' | 'keep' | (string & {});
+/**
+ * A chapter id from `content/lines/story.ts`: `prologue`, `chapter.<region>`, `turn.<region>`,
+ * `ringworks`, `mend`, `keep`, `credits` (any string is accepted). A chapter that has been read
+ * or skipped is a beat of the same name in the progress.
+ */
+export type StoryChapter = 'prologue' | 'mend' | 'keep' | 'ringworks' | 'credits' | (string & {});
 
 /** What each scene factory receives besides the ctx. */
 export interface SceneParams {
@@ -55,8 +93,12 @@ export interface SceneParams {
   map: Record<string, never>;
   expedition: { destination: DestinationId; stage: number };
   befriend: { region: RegionId; keeper: KeeperId };
-  /** Pushed over the hearth after a keeper comes home. */
-  homecoming: { region: RegionId; keeper: KeeperId };
+  /**
+   * Pushed over the hearth whenever the traveller comes home. `keeper` is the keeper who came
+   * with them (null after a fall, a walk home or the Ringworks); `region` is where they were
+   * (null for the Ringworks). The page itself reads `flow.homecoming()`.
+   */
+  homecoming: { region: RegionId | null; keeper: KeeperId | null };
   ending: Record<string, never>;
 }
 
@@ -93,6 +135,9 @@ export class GameFlow<S> {
   private chapter: StoryChapter | null = null;
   private expedition: SceneParams['expedition'] | null = null;
   private befriending: RegionId | null = null;
+  /** What happens when the chapter being read as a scene of its own is closed. */
+  private after: (() => void) | null = null;
+  private result: HomecomingResult | null = null;
   private pendingMs = 0;
   private sinceCommit = 0;
   private readonly listeners = new Set<FlowListener>();
@@ -147,10 +192,12 @@ export class GameFlow<S> {
   }
 
   continueStory(): void {
-    if (!this.canContinue || resumePoint(this.save.get().progress) === 'prologue') {
+    const data = this.save.get();
+    if (!this.canContinue || resumePoint(data.progress) === 'prologue') {
       this.playChapter('prologue');
     } else {
-      this.toHearth();
+      // A run still banked means the book was closed on the road: the traveller walks home.
+      this.arriveHome();
     }
   }
 
@@ -164,7 +211,7 @@ export class GameFlow<S> {
     this.stack.push(this.make('story', { chapter }));
   }
 
-  /** The reader calls this after the last page (or a skip). */
+  /** The reader calls this after the last page (or a skip). The chapter is not shown again. */
   storyDone(): void {
     const chapter = this.chapter;
     this.chapter = null;
@@ -178,7 +225,11 @@ export class GameFlow<S> {
       this.commit();
       return;
     }
-    if (this.current === 'story') this.toHearth();
+    if (this.current !== 'story') return;
+    const next = this.after;
+    this.after = null;
+    if (next) next();
+    else this.toHearth();
   }
 
   // ── hearth and map ──────────────────────────────────────────────────────────────────────
@@ -196,16 +247,24 @@ export class GameFlow<S> {
     this.commit();
   }
 
-  /** The hearth's own state, as it last saved it (null on the first visit). Opaque here. */
+  /**
+   * The hearth's state as it was last saved: the hearth rules' `HearthState`, or null when
+   * nothing is saved yet (null = new: make one with `createHearth(seed)`).
+   */
   hearthState(): unknown {
     return this.save.get().hearth;
   }
 
-  /** The hearth hands over its state to be saved (call on every change worth keeping). */
+  /** The hearth hands over its `HearthState` to be saved (call on every change worth keeping). */
   saveHearth(hearth: unknown): void {
     this.mutate((d) => {
-      d.hearth = hearth;
+      d.hearth = hearth as HearthState | null;
     });
+  }
+
+  /** A copy of the saved hearth to read from (a new hearth when none is saved). */
+  hearth(): HearthState {
+    return hearthFrom(this.save.get().hearth);
   }
 
   openMap(): void {
@@ -217,36 +276,69 @@ export class GameFlow<S> {
   }
 
   canEmbark(destination: DestinationId): boolean {
-    return isUnlocked(this.save.get().progress, destination);
+    const p = this.save.get().progress;
+    if (!isUnlocked(p, destination)) return false;
+    // The Ringworks is walked once. Cleared, the road leads to the last page until it is chosen.
+    return !(destination === 'ringworks' && isCleared(p, 'ringworks') && p.ending !== null);
   }
 
-  /** Set out for `destination` at its checkpoint stage. False (and nothing happens) if locked. */
+  /**
+   * Set out for `destination`. False (and nothing happens) if the road does not go there.
+   * The first time, the destination's chapter page is read first (`chapter.<region>`, or
+   * `ringworks`). A region starts at its checkpoint stage; a region whose Warden is broken but
+   * whose keeper is not home yet goes straight to the keeper; a freed region is walked again
+   * from its first stage; the cleared Ringworks opens the last page.
+   */
   embark(destination: DestinationId): boolean {
     if (!this.canEmbark(destination)) return false;
-    const stage = stageCheckpoint(this.save.get().progress, destination);
-    this.expedition = { destination, stage };
-    this.go('expedition', this.expedition);
+    const p = this.save.get().progress;
+    if (destination === 'ringworks' && isCleared(p, 'ringworks')) {
+      this.go('ending', {});
+      return true;
+    }
+    const chapter = destination === 'ringworks' ? 'ringworks' : chapterSequence(destination);
+    const firstTime = destination === 'ringworks' || !isFreed(p, destination);
+    if (firstTime && !hasBeat(p, chapter))
+      this.playChapter(chapter, () => this.setOut(destination));
+    else this.setOut(destination);
     return true;
   }
 
-  // ── expedition ──────────────────────────────────────────────────────────────────────────
+  // ── expedition (contract C9) ────────────────────────────────────────────────────────────
 
-  /** The current stage is cleared: on to the next stage, the befriending, or the ending. */
-  stageCleared(): void {
+  /**
+   * What the expedition scene starts a stage with: the kit from the hearth (flame, staff,
+   * blessings, pack) and, from the second stage of a run on, the flame and food the last stage
+   * ended with (`carry`; null on the first stage: start with the kit's full flame and pack).
+   */
+  expeditionRun(): { kit: ExpeditionKit; carry: Carry | null } {
+    const data = this.save.get();
+    const carry = data.run?.carry;
+    return { kit: kitFromSave(data.hearth, data.progress), carry: carry ? { ...carry } : null };
+  }
+
+  /**
+   * The current stage is cleared. `result` is this stage's loot and Light (banked for the
+   * homecoming) and what is left of the flame and the pack (carried into the next stage).
+   * Then: the next stage, the befriending, home (a freed region walked again), or the ending.
+   */
+  stageCleared(result?: StageResult): void {
     const ex = this.expedition;
     if (!ex || this.current !== 'expedition') return;
-    let cleared = false;
     this.mutate((d) => {
-      const r = completeStage(d.progress, ex.destination);
-      d.progress = r.progress;
-      cleared = r.destinationCleared;
+      d.run = bankStage(d.run ?? newRun(ex.destination), result);
+      if (ex.stage > stagesCleared(d.progress, ex.destination)) {
+        d.progress = completeStage(d.progress, ex.destination).progress;
+      }
     });
-    if (!cleared) {
+    if (ex.stage < stageCount(ex.destination)) {
       this.expedition = { destination: ex.destination, stage: ex.stage + 1 };
       this.go('expedition', this.expedition);
     } else if (ex.destination === 'ringworks') {
       this.expedition = null;
       this.go('ending', {});
+    } else if (isFreed(this.save.get().progress, ex.destination)) {
+      this.comeHome('home');
     } else {
       this.expedition = null;
       this.befriending = ex.destination;
@@ -254,18 +346,31 @@ export class GameFlow<S> {
     }
   }
 
-  /** The player fell: wake at the hearth. Cleared stages stay cleared. */
-  fall(): void {
-    if (this.current !== 'expedition') return;
+  /**
+   * The lantern guttered: the traveller wakes at the hearth one day later. Cleared stages stay
+   * cleared and everything gathered is kept; only the food eaten is gone.
+   */
+  fall(result?: StageResult): void {
+    const ex = this.expedition;
+    if (!ex || this.current !== 'expedition') return;
     this.mutate((d) => {
+      d.run = bankStage(d.run ?? newRun(ex.destination), result);
       d.progress = recordFall(d.progress);
     });
-    this.toHearth(true);
+    this.comeHome('fell');
   }
 
-  /** Walk home early from an expedition (pause menu). */
-  retreat(): void {
-    if (this.current === 'expedition' || this.current === 'befriend') this.toHearth();
+  /** Walk home early (pause menu), from a stage or from the keeper's meadow. Keeps what is carried. */
+  retreat(result?: StageResult): void {
+    const ex = this.expedition;
+    if (this.current === 'expedition' && ex) {
+      this.mutate((d) => {
+        d.run = bankStage(d.run ?? newRun(ex.destination), result);
+      });
+      this.comeHome('retreat');
+    } else if (this.current === 'befriend') {
+      this.comeHome('retreat');
+    }
   }
 
   // ── befriend and homecoming ─────────────────────────────────────────────────────────────
@@ -277,26 +382,47 @@ export class GameFlow<S> {
     this.mutate((d) => {
       d.progress = freeRegion(d.progress, region);
     });
-    this.toHearth();
-    this.overlay = 'homecoming';
-    this.stack.push(this.make('homecoming', { region, keeper: KEEPER_OF_REGION[region] }));
+    this.comeHome('keeper', KEEPER_OF_REGION[region]);
   }
 
+  /** What the open homecoming page shows (null when none is open). */
+  homecoming(): HomecomingResult | null {
+    return this.result;
+  }
+
+  /** Close the homecoming page. After a new keeper, the story turns (`turn.<region>`, once). */
   closeHomecoming(): void {
     if (this.overlay !== 'homecoming') return;
+    const result = this.result;
     this.overlay = null;
+    this.result = null;
     this.stack.pop();
+    if (result?.keeper && result.destination !== 'ringworks') {
+      const turn = turnSequence(result.destination);
+      if (turn && !hasBeat(this.save.get().progress, turn)) this.showStory(turn);
+    }
   }
 
   // ── ending ──────────────────────────────────────────────────────────────────────────────
 
-  /** Mend the ring (warm) or keep the light (cold): record it and read its pages. */
+  /**
+   * Mend the ring (warm) or keep the light (cold): record it and read its pages, then the
+   * credits (once), then home.
+   */
   chooseEnding(choice: EndingChoice): void {
     if (this.current !== 'ending') return;
     this.mutate((d) => {
       d.progress = chooseEnding(d.progress, choice);
     });
-    this.playChapter(choice);
+    this.playChapter(choice, () => {
+      if (hasBeat(this.save.get().progress, 'credits')) this.arriveHome();
+      else this.playChapter('credits', () => this.arriveHome());
+    });
+  }
+
+  /** Leave the last page without choosing: home (with the run's homecoming, if one is banked). */
+  leaveEnding(): void {
+    if (this.current === 'ending') this.arriveHome();
   }
 
   /** "Turn back the page": reopen the choice. */
@@ -335,7 +461,20 @@ export class GameFlow<S> {
 
   /** Dev routes (`?scene=`): jump straight to a scene with explicit params. */
   jump<K extends SceneName>(name: K, params: SceneParams[K]): void {
-    if (name === 'expedition') this.expedition = params as SceneParams['expedition'];
+    if (name === 'homecoming') {
+      // Shown as it is in play: a run comes home (with the keeper, when one is named).
+      const p = params as SceneParams['homecoming'];
+      this.befriending = p.region;
+      this.comeHome(p.keeper ? 'keeper' : 'retreat', p.keeper);
+      return;
+    }
+    if (name === 'expedition') {
+      const ex = params as SceneParams['expedition'];
+      this.expedition = ex;
+      this.mutate((d) => {
+        d.run = newRun(ex.destination);
+      });
+    }
     if (name === 'befriend') this.befriending = (params as SceneParams['befriend']).region;
     if (name === 'story') this.chapter = (params as SceneParams['story']).chapter;
     this.go(name, params);
@@ -343,9 +482,67 @@ export class GameFlow<S> {
 
   // ── internals ───────────────────────────────────────────────────────────────────────────
 
-  private playChapter(chapter: StoryChapter): void {
+  /** Read `chapter` as a scene of its own; `after` runs when it is closed (default: the hearth). */
+  private playChapter(chapter: StoryChapter, after: (() => void) | null = null): void {
     this.chapter = chapter;
     this.go('story', { chapter });
+    this.after = after;
+  }
+
+  /** Start the run: the road, or the keeper still waiting past a broken Warden. */
+  private setOut(destination: DestinationId): void {
+    const p = this.save.get().progress;
+    this.mutate((d) => {
+      d.run = newRun(destination);
+    });
+    if (destination !== 'ringworks' && isCleared(p, destination) && !isFreed(p, destination)) {
+      this.expedition = null;
+      this.befriending = destination;
+      this.go('befriend', { region: destination, keeper: KEEPER_OF_REGION[destination] });
+      return;
+    }
+    const again = destination !== 'ringworks' && isFreed(p, destination);
+    this.expedition = { destination, stage: again ? 1 : stageCheckpoint(p, destination) };
+    this.go('expedition', this.expedition);
+  }
+
+  /** To the hearth; a run still banked comes home with the traveller first. */
+  private arriveHome(): void {
+    const { run, progress } = this.save.get();
+    if (run) this.comeHome(isCleared(progress, run.destination) ? 'home' : 'retreat');
+    else this.toHearth();
+  }
+
+  /**
+   * The traveller comes home: apply the banked run to the saved hearth (pack, Light and loot,
+   * the days away, then the new keeper), open the hearth as it now stands, and put the
+   * homecoming page over it.
+   */
+  private comeHome(kind: HomecomingKind, keeper: KeeperId | null = null): void {
+    const data = this.save.get();
+    const destination: DestinationId =
+      data.run?.destination ?? this.expedition?.destination ?? this.befriending ?? 'highDraught';
+    const state = hearthFrom(data.hearth);
+    const result = applyHomecoming(
+      state,
+      data.progress,
+      data.run ?? newRun(destination),
+      kind,
+      keeper,
+    );
+    this.mutate((d) => {
+      d.hearth = state;
+      d.run = null;
+    });
+    this.toHearth(result.kind === 'fell');
+    this.result = result;
+    this.overlay = 'homecoming';
+    this.stack.push(
+      this.make('homecoming', {
+        region: destination === 'ringworks' ? null : destination,
+        keeper: result.keeper,
+      }),
+    );
   }
 
   private mutate(fn: (draft: SaveData) => undefined): void {
@@ -357,6 +554,8 @@ export class GameFlow<S> {
     const prev = this.current;
     this.current = name;
     this.overlay = null;
+    this.result = null;
+    this.after = null;
     if (name !== 'story') this.chapter = null;
     this.stack.clear();
     this.stack.push(this.make(name, params));

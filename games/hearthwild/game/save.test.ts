@@ -1,5 +1,6 @@
 import { MemoryStorage, saveKey } from '@thunderclap-engine/engine/save';
 import { describe, expect, it } from 'vitest';
+import { createHearth } from '../rules/hearth';
 import { BEAT, markBeat } from '../rules/progress';
 import {
   createGameSave,
@@ -28,13 +29,20 @@ describe('save', () => {
     a.update((d) => {
       d.progress = markBeat(d.progress, BEAT.prologue);
       d.settings.textScale = 130;
-      d.hearth = { anything: [1, 2, 3] };
+      d.hearth = createHearth(7);
+      d.run = { destination: 'greenwake', loot: { wood: 3 }, light: 5, carry: null };
     });
     a.flush();
     const b = createGameSave({ storage });
     expect(b.get().progress.beats).toEqual(['prologue']);
     expect(b.get().settings.textScale).toBe(130);
-    expect(b.get().hearth).toEqual({ anything: [1, 2, 3] });
+    expect(b.get().hearth).toEqual(createHearth(7));
+    expect(b.get().run).toEqual({
+      destination: 'greenwake',
+      loot: { wood: 3 },
+      light: 5,
+      carry: null,
+    });
     expect(hasProgress(b.get())).toBe(true);
   });
 
@@ -56,7 +64,29 @@ describe('save', () => {
     expect(data.progress.freed).toEqual([]);
     expect(data.progress.stages).toEqual({});
     expect(data.hearth).toBeNull();
+    expect(data.run).toBeNull();
     expect(data.settings).toEqual({ textScale: 150, reducedMotion: null, screenShake: true });
+  });
+
+  it('keeps only a real hearth state and a real run', () => {
+    expect(repairSave({ hearth: { x: 1 } }).hearth).toBeNull();
+    expect(repairSave({ hearth: createHearth(3) }).hearth).toEqual(createHearth(3));
+    expect(repairSave({ run: { destination: 'the moon' } }).run).toBeNull();
+    expect(
+      repairSave({
+        run: {
+          destination: 'lowFens',
+          loot: { wood: 2.9, gold: 4, stone: -1 },
+          light: 'lots',
+          carry: { flame: 40, berries: 2, tonics: -3 },
+        },
+      }).run,
+    ).toEqual({
+      destination: 'lowFens',
+      loot: { wood: 2 },
+      light: 0,
+      carry: { flame: 40, berries: 2, tonics: 0 },
+    });
   });
 
   it('recovers from garbage', () => {

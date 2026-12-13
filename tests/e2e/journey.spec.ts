@@ -1,0 +1,231 @@
+/**
+ * The journey: the map's states, the homecoming report, the last page and both endings, and
+ * chapter pages that play once. The hearth, the stages and the keeper's meadow are whatever
+ * scenes are present (stubs or real); these specs only use their flow buttons.
+ */
+import { expect, test } from './fixtures';
+import { action, boot, panel, screen, shot } from './helpers';
+import {
+  closeHomecoming,
+  freeRegion,
+  REGIONS,
+  readChapter,
+  setOut,
+  tap,
+  toFirstHearth,
+} from './journey-steps';
+
+test.use({ viewport: { width: 1600, height: 900 } });
+
+test.describe('map', () => {
+  test('shows the road: what is next, what is closed and why, and what you carry', async ({
+    page,
+  }) => {
+    await boot(page);
+    await toFirstHearth(page);
+    await action(page, 'open-map').click();
+    const map = screen(page, 'map');
+    const detail = map.locator('.hw-map-detail');
+    await expect(map.locator('.hw-map-title')).toHaveText('The road to the Ringwright');
+    await expect(map.locator('.hw-stop')).toHaveCount(7);
+
+    // The next stop is picked, and Set out is ready under the hand.
+    await expect(detail).toHaveAttribute('data-dest', 'highDraught');
+    await expect(detail).toHaveAttribute('data-state', 'next');
+    await expect(detail.locator('h2')).toHaveText('The High Draught');
+    await expect(detail).toContainText('Twigjack');
+    await expect(detail).toContainText('stage 1 of 3');
+    await expect(action(page, 'embark-highDraught')).toBeFocused();
+    await expect(action(page, 'place-highDraught')).toHaveAttribute('data-state', 'next');
+    await expect(map.locator('[data-role="carry"]')).toContainText('Flame');
+    await shot(page, 'map');
+
+    // A closed stop says why, and cannot be set out for.
+    await action(page, 'place-greenwake').click();
+    await expect(detail).toHaveAttribute('data-state', 'locked');
+    await expect(detail.locator('[data-role="state"]')).toContainText('the High Draught');
+    await expect(action(page, 'embark-greenwake')).toBeDisabled();
+    await action(page, 'place-ringworks').click();
+    await expect(detail.locator('[data-role="state"]')).toContainText('six');
+    await expect(action(page, 'embark-ringworks')).toBeDisabled();
+    await shot(page, 'map-locked');
+
+    // Picking a stop never sets out.
+    await expect(map).toBeVisible();
+    await action(page, 'close-map').click();
+    await expect(action(page, 'open-map')).toBeVisible();
+  });
+
+  test('the keys walk the road and Backspace goes home', async ({ page }) => {
+    await boot(page);
+    await toFirstHearth(page);
+    await action(page, 'open-map').click();
+    const detail = screen(page, 'map').locator('.hw-map-detail');
+    await expect(detail).toHaveAttribute('data-dest', 'highDraught');
+    await tap(page, 'ArrowRight');
+    await expect(detail).toHaveAttribute('data-dest', 'greenwake');
+    await expect(action(page, 'place-greenwake')).toBeFocused();
+    await tap(page, 'ArrowRight');
+    await expect(detail).toHaveAttribute('data-dest', 'lowFens');
+    await tap(page, 'ArrowLeft');
+    await tap(page, 'ArrowLeft');
+    await expect(detail).toHaveAttribute('data-dest', 'highDraught');
+    // Enter on the stop moves to Set out; Enter again sets out.
+    await page.keyboard.press('Enter');
+    await expect(action(page, 'embark-highDraught')).toBeFocused();
+    await tap(page, 'ArrowRight');
+    await tap(page, 'Backspace');
+    await expect(screen(page, 'map')).toHaveCount(0);
+    await expect(action(page, 'open-map')).toBeVisible();
+  });
+
+  test('a freed region is marked, the next opens, and its chapter page plays once', async ({
+    page,
+  }) => {
+    await boot(page);
+    await toFirstHearth(page);
+    await freeRegion(page, 'highDraught');
+
+    await action(page, 'open-map').click();
+    const detail = screen(page, 'map').locator('.hw-map-detail');
+    await expect(action(page, 'place-highDraught')).toHaveAttribute('data-state', 'freed');
+    await expect(action(page, 'place-greenwake')).toHaveAttribute('data-state', 'next');
+    await expect(detail).toHaveAttribute('data-dest', 'greenwake');
+    // The new blessing is not carried until it is set in a slot at the hearthstone: the map says so.
+    await expect(screen(page, 'map').locator('[data-role="carry"]')).toContainText('empty slot');
+    await action(page, 'place-highDraught').click();
+    await expect(detail).toHaveAttribute('data-state', 'freed');
+    await expect(detail).toContainText('Twigjack');
+    await shot(page, 'map-freed');
+
+    // Going back to a freed region: no chapter page a second time.
+    await action(page, 'embark-highDraught').click();
+    await expect(page.locator('.hw-screen[data-stub="expedition"]')).toBeVisible();
+    await expect(screen(page, 'story')).toHaveCount(0);
+  });
+});
+
+test.describe('homecoming', () => {
+  test('reports the keeper who came home and what to do next', async ({ page }) => {
+    await boot(page);
+    await toFirstHearth(page);
+    await setOut(page, 'highDraught');
+    for (let i = 0; i < 3; i++) await action(page, 'clear-stage').click();
+    await action(page, 'finish-befriend').click();
+
+    const report = panel(page, 'hw-homecoming-panel');
+    await expect(report).toBeVisible();
+    await expect(report.locator('.tc-panel-title, h2').first()).toContainText('When you come home');
+    await expect(report.locator('.hw-home')).toHaveAttribute('data-kind', 'keeper');
+    await expect(report.locator('[data-role="headline"]')).toHaveText(
+      'Twigjack came home with you from the High Draught.',
+    );
+    await expect(report.locator('[data-role="new-keeper"]')).toContainText('Gale Step');
+    await expect(report.locator('[data-role="brought"]')).not.toBeEmpty();
+    await expect(report.locator('[data-role="next"] p')).not.toBeEmpty();
+    await expect(report.locator('[data-role="next"] p')).not.toContainText('{');
+    await expect(action(page, 'close-homecoming')).toBeFocused();
+    await shot(page, 'homecoming');
+
+    await closeHomecoming(page, 'highDraught');
+    await expect(action(page, 'open-map')).toBeVisible();
+  });
+
+  test('a fall is reported too, and the ground cleared stays cleared', async ({ page }) => {
+    await boot(page);
+    await toFirstHearth(page);
+    await setOut(page, 'highDraught');
+    await action(page, 'clear-stage').click();
+    await action(page, 'fall').click();
+
+    const report = panel(page, 'hw-homecoming-panel');
+    await expect(report.locator('.hw-home')).toHaveAttribute('data-kind', 'fell');
+    await expect(report.locator('[data-role="headline"]')).toContainText('guttered');
+    await expect(report.locator('[data-role="new-keeper"]')).toHaveCount(0);
+    await shot(page, 'homecoming-fell');
+    // Escape closes the report like its button.
+    await tap(page, 'Escape');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+
+    await action(page, 'open-map').click();
+    await expect(screen(page, 'map').locator('.hw-map-detail')).toContainText('stage 2 of 3');
+    // The chapter page was read on the first road: it does not play again.
+    await action(page, 'embark-highDraught').click();
+    await expect(page.locator('.hw-screen[data-stub="expedition"] h3')).toContainText('stage 2');
+  });
+});
+
+test.describe('the last page', () => {
+  test('both endings, the choice turned back, and where Continue says you are', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await boot(page);
+    await toFirstHearth(page);
+    for (const region of REGIONS) await freeRegion(page, region);
+
+    // The Ringworks: two stages, then the last page.
+    await setOut(page, 'ringworks');
+    await action(page, 'clear-stage').click();
+    await action(page, 'clear-stage').click();
+    const ending = screen(page, 'ending');
+    await expect(ending).toBeVisible();
+    await expect(action(page, 'ending-mend')).toContainText('Mend it');
+    await expect(action(page, 'ending-mend')).toContainText('The Hollow wakes');
+    await expect(action(page, 'ending-keep')).toContainText('Keep it');
+    await expect(action(page, 'ending-keep')).toContainText('alone');
+    await expect(ending).toContainText('turn back this page');
+    await shot(page, 'ending-choice');
+
+    // Not yet: home with the road's report; the map then offers the last page again.
+    await action(page, 'ending-back').click();
+    await closeHomecoming(page, null);
+    await action(page, 'open-map').click();
+    await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
+      'data-state',
+      'lastPage',
+    );
+    await shot(page, 'map-last-page');
+    await action(page, 'embark-ringworks').click();
+    await expect(ending).toBeVisible();
+
+    // Mend it: the warm ending, then the credits, once.
+    await action(page, 'ending-mend').click();
+    await readChapter(page, 'mend');
+    await readChapter(page, 'credits');
+    await expect(action(page, 'open-map')).toBeVisible();
+
+    // The title says where the story stands.
+    await page.reload();
+    await expect(page.locator('#app[data-ready="true"]')).toBeVisible();
+    await expect(screen(page, 'title').locator('[data-role="where"]')).toHaveText(
+      'The ring is mended · All six keepers home',
+    );
+    await shot(page, 'title-continue');
+    await action(page, 'continue').click();
+
+    // Turn back the page from the map, and keep it instead: no credits a second time.
+    await action(page, 'open-map').click();
+    await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
+      'data-state',
+      'ended',
+    );
+    await action(page, 'turn-back').click();
+    await expect(ending).toBeVisible();
+    await action(page, 'ending-keep').click();
+    await readChapter(page, 'keep');
+    await expect(screen(page, 'story')).toHaveCount(0);
+    await expect(action(page, 'open-map')).toBeVisible();
+  });
+
+  test('Continue says the chapter and the keepers home', async ({ page }) => {
+    await boot(page);
+    await toFirstHearth(page);
+    await freeRegion(page, 'highDraught');
+    await page.reload();
+    await expect(page.locator('#app[data-ready="true"]')).toBeVisible();
+    await expect(screen(page, 'title').locator('[data-role="where"]')).toHaveText(
+      'Chapter 2 · The Greenwake · One keeper home',
+    );
+  });
+});

@@ -1,7 +1,9 @@
 /**
  * The save (contract C6): one slot, version 1, in localStorage through the engine save store.
- * `{ progress, hearth, settings }`. `hearth` belongs to the hearth workstream and is kept as an
- * opaque value here: the shell stores and returns it, never reads inside it.
+ * `{ progress, hearth, run, settings }`. `hearth` is the hearth rules' `HearthState` (null until
+ * the hearth is first saved); `run` is the expedition in progress (contract C9), kept so that
+ * closing the book on the road loses nothing gathered. Both fields are optional in old saves:
+ * `repairSave` fills them in, so the version stays 1 and no migration is needed.
  */
 
 import {
@@ -10,7 +12,10 @@ import {
   type SaveStore,
   type SaveStoreOptions,
 } from '@thunderclap-engine/engine/save';
+import type { HearthState } from '../rules/hearth';
 import { hasStarted, newProgress, type ProgressState, repairProgress } from '../rules/progress';
+import { isHearthState } from './kit';
+import { type RunBank, repairRun } from './run';
 
 export const SAVE_GAME_ID = 'hearthwild';
 export const SAVE_SLOT = 'main';
@@ -28,8 +33,10 @@ export interface Settings {
 
 export interface SaveData {
   progress: ProgressState;
-  /** HearthState (hearth workstream), or null before the first hearth visit. Opaque here. */
-  hearth: unknown;
+  /** The hearth sim's state, or null before the hearth is first saved (null = a new hearth). */
+  hearth: HearthState | null;
+  /** The expedition in progress: what has been gathered and what is carried. Null at home. */
+  run: RunBank | null;
   settings: Settings;
 }
 
@@ -42,6 +49,7 @@ export const defaultSettings = (): Settings => ({
 export const defaultSave = (): SaveData => ({
   progress: newProgress(),
   hearth: null,
+  run: null,
   settings: defaultSettings(),
 });
 
@@ -70,7 +78,8 @@ export function repairSave(raw: unknown): SaveData {
   const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   return {
     progress: repairProgress(r.progress),
-    hearth: r.hearth === undefined ? null : r.hearth,
+    hearth: isHearthState(r.hearth) ? r.hearth : null,
+    run: repairRun(r.run),
     settings: repairSettings(r.settings),
   };
 }
