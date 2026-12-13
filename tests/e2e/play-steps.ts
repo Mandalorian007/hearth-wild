@@ -298,6 +298,43 @@ export const STORE: [number, number] = [450, 150];
 // ── The first visit ─────────────────────────────────────────────────────────────────────────
 
 /**
+ * The opening's staff step by keys: gather the wood, then hold Use at the store's workbench for
+ * a second. The bench works on alone; the staff is ready at the first homecoming.
+ */
+export async function bindFirstStaff(
+  page: Page,
+  beat: (name: string) => Promise<unknown> = async () => {},
+): Promise<void> {
+  const hud = hearthHud(page);
+  await expect(hud).toHaveAttribute('data-step', 'gatherForGear');
+  await beat('staff-wood');
+  // At the marked log (a bush passed on the way also offers a pick: that is not it).
+  const atGoal = async (): Promise<boolean> => {
+    const hero = await hearthPoint(page, 'hero');
+    const goal = await hearthPoint(page, 'goal');
+    return !!hero && !!goal && Math.hypot(goal[0] - hero[0], goal[1] - hero[1]) < 150;
+  };
+  for (let i = 0; i < 12 && (await hearthFact(page, 'step')) === 'gatherForGear'; i++) {
+    await walk(
+      page,
+      'goal',
+      async () =>
+        ((await hearthFact(page, 'prompt')) === 'node' && (await atGoal())) ||
+        (await hearthFact(page, 'step')) !== 'gatherForGear',
+    );
+    if ((await hearthFact(page, 'step')) !== 'gatherForGear') break;
+    await holdKey(page, 'e', 900);
+  }
+  await expect(hud).toHaveAttribute('data-step', 'makeGear');
+  await walk(page, 'goal', promptIs(page, 'bench-start'));
+  await beat('staff-bench');
+  await page.keyboard.down('e');
+  await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
+  await page.keyboard.up('e');
+  await beat('staff-started');
+}
+
+/**
  * The hearth's first visit by real keys: carry the flame, light the hearthstone, pick berries,
  * strike the Hollow, take the road. Ends with the map open. `beat` is called at each step.
  */
@@ -327,6 +364,7 @@ export async function playFirstVisit(
     if ((await hearthFact(page, 'step')) !== 'pickBerries') break;
     await holdKey(page, 'e', 900);
   }
+  await bindFirstStaff(page, beat);
   await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
 
   await page.waitForTimeout(600);

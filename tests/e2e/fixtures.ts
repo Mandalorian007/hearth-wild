@@ -16,9 +16,23 @@ export function allowErrors(page: Page, ...substrings: string[]): void {
   allowed.set(page, [...(allowed.get(page) ?? []), ...substrings]);
 }
 
-export const test = base.extend<{ guards: undefined }>({
+/**
+ * A thing won is shown as a moment that waits for a press (ui/moment.ts). Most specs are about
+ * something else, so by default the page takes each one as soon as it can be taken. A spec about
+ * the moments themselves keeps them: `test.use({ takeMoments: false })`.
+ */
+function takeMomentsScript(): void {
+  setInterval(() => {
+    const go = document.querySelector<HTMLElement>('.hw-moment[data-armed] [data-role="take"]');
+    go?.click();
+  }, 120);
+}
+
+export const test = base.extend<{ guards: undefined; takeMoments: boolean }>({
+  takeMoments: [true, { option: true }],
   guards: [
-    async ({ context }, use) => {
+    async ({ context, takeMoments }, use) => {
+      if (takeMoments) await context.addInitScript(takeMomentsScript);
       const problems: string[] = [];
       const watch = (page: Page) => {
         const ok = (text: string) => (allowed.get(page) ?? []).some((s) => text.includes(s));

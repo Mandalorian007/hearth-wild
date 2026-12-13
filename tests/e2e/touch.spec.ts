@@ -111,6 +111,42 @@ async function point(root: Locator, key: string): Promise<[number, number] | nul
 }
 
 /**
+ * The opening's staff step by touch: gather the wood, then hold Use at the store's workbench
+ * for a second (the bench works on alone; tests/e2e/gear.spec.ts has the whole of it).
+ */
+async function bindFirstStaff(page: Page, fingers: Fingers): Promise<void> {
+  const root = hearth(page);
+  const use = hand(page, 'interact');
+  await expect(root).toHaveAttribute('data-step', 'gatherForGear');
+  // At the marked log (a bush passed on the way also offers a pick: that is not it).
+  const atGoal = async (): Promise<boolean> => {
+    const hero = ((await data(root, 'hero')) ?? '').split(',').map(Number);
+    const goal = ((await data(root, 'goal')) ?? '').split(',').map(Number);
+    if (hero.length !== 2 || goal.length !== 2) return false;
+    return Math.hypot((goal[0] ?? 0) - (hero[0] ?? 0), (goal[1] ?? 0) - (hero[1] ?? 0)) < 150;
+  };
+  for (let i = 0; i < 12 && (await data(root, 'step')) === 'gatherForGear'; i++) {
+    await walk(
+      page,
+      fingers,
+      'goal',
+      async () =>
+        ((await data(root, 'prompt')) === 'node' && (await atGoal())) ||
+        (await data(root, 'step')) !== 'gatherForGear',
+    );
+    if ((await data(root, 'step')) !== 'gatherForGear') break;
+    await fingers.pressOn(1, use);
+    await page.waitForTimeout(900);
+    await fingers.lift(1);
+  }
+  await expect(root).toHaveAttribute('data-step', 'makeGear');
+  await walk(page, fingers, 'goal', async () => (await data(root, 'prompt')) === 'bench-start');
+  await fingers.pressOn(1, use);
+  await expect(root).toHaveAttribute('data-step', 'strikeHollow');
+  await fingers.lift(1);
+}
+
+/**
  * Walk the hearth with the left thumb toward a point (or the gold marker) until `done`. The
  * thumb comes down in the lower left and leans the way to go, steering by where the scene says
  * the hero is; when something solid is in the way it leans round it.
@@ -399,6 +435,7 @@ test.describe('touch', () => {
       await page.waitForTimeout(900);
       await fingers.lift(1);
     }
+    await bindFirstStaff(page, fingers);
     await expect(root).toHaveAttribute('data-step', 'strikeHollow');
 
     // Pause and resume, by touch, in the middle of it.
@@ -1837,6 +1874,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       await page.waitForTimeout(900);
       await fingers.lift(1);
     }
+    await bindFirstStaff(page, fingers);
     await expect(root).toHaveAttribute('data-step', 'strikeHollow');
     const foe = await point(root, 'goal');
     if (!foe) throw new Error('no Hollow');
