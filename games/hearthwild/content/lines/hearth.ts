@@ -340,3 +340,6 @@ function resolve(token: string, params: LineParams): string {
 export function hearthLine(id: HearthLineId, params: LineParams = {}): string {
   return HEARTH_LINES[id].replace(/\{(\w+)\}/g, (_, token: string) => resolve(token, params));
 }
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = HEARTH_LINES;
