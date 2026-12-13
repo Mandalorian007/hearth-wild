@@ -66,7 +66,7 @@ export const TUTORIAL = {
   'tutorial.note.befriended': '{keeper} follows you home.',
 
   // ------------------------------------------------------------------ home with Twigjack
-  'tutorial.objective.openPlans': 'Twigjack needs a nest. Open your plans',
+  'tutorial.objective.openPlans': '{keeper} needs a nest. Open your plans',
   'tutorial.prompt.openPlans': 'Press {key} to open your plans',
   'tutorial.objective.placePlan': 'Set the {building} down where it fits',
   'tutorial.prompt.placePlan': 'Press {key} to set the plan down',
@@ -219,6 +219,7 @@ export const TUTORIAL_PARAMS: Partial<Record<TutorialLineId, Readonly<Record<str
   'tutorial.objective.breakWarden': { warden: 'Warden name ("Gale")' },
   'tutorial.objective.offerBerry': { keeper: 'keeper name' },
   'tutorial.note.befriended': { keeper: 'keeper name' },
+  'tutorial.objective.openPlans': { keeper: 'keeper name' },
   'tutorial.objective.placePlan': { building: 'building name, lower case ("nest")' },
   'tutorial.objective.raisePlan': { building: 'building name, lower case ("nest")' },
   'tutorial.objective.carryBlessing': { blessing: 'blessing name' },

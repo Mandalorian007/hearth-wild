@@ -9,7 +9,7 @@
  * objective chip always says what to do next (`guide.ts`), with a gold trail leading there.
  */
 import type { Camera, Frame } from '@thunderclap-engine/engine/render';
-import { AMBIENT, effects, type SpriteOpts, type Stage } from '../../art';
+import type { SpriteOpts, Stage } from '../../art';
 import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { HOLLOW_DEFS } from '../../content/enemies';
@@ -54,7 +54,6 @@ import {
 } from '../../rules/hearth';
 import { nextDestination } from '../../rules/progress';
 import type { BuildingId, KeeperId, ResourceId } from '../../rules/types';
-import { toast } from '../../ui/kit';
 import { berriesWanted, type Goal, nextGoal, sameGoal, type TutorialStep } from './guide';
 import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
 import { HomePanels, type PanelName } from './panels';
@@ -146,6 +145,31 @@ interface Foe {
 }
 
 type Opts = { -readonly [K in keyof SpriteOpts]: SpriteOpts[K] | undefined };
+
+/**
+ * The art module's drawing helpers. Loaded on its own chunk (as `main.ts` loads it), so the
+ * scene names its types only and asks for the module once the page is up.
+ */
+type ArtModule = typeof import('../../art');
+let artModule: ArtModule | null = null;
+let artAsked = false;
+function askForArt(): void {
+  if (artAsked) return;
+  artAsked = true;
+  void import('../../art').then((m) => {
+    artModule = m;
+  });
+}
+
+type SayTone = 'info' | 'success' | 'warn';
+/** One line of news waiting its turn at the top of the page. */
+interface Said {
+  text: string;
+  tone: SayTone;
+  seconds: number;
+}
+/** How close a keeper may stand to the traveller before it steps aside. */
+const GIVE_WAY = 84;
 
 /** Trees round the meadow's edge, the same every visit. */
 function plantTrees(): Tree[] {
@@ -248,6 +272,27 @@ class HearthScene implements GameScene {
   private readonly flashAt: Vec = { x: 0, y: 0 };
   private motesT = -1;
   private readonly motesAt: Vec = { x: 0, y: 0 };
+  /** What was just picked, on its way from the bush to the traveller's hands. */
+  private pickT = -1;
+  private readonly pickAt: Vec = { x: 0, y: 0 };
+  /** Seconds the page still looks toward tonight's Hollow. */
+  private glanceT = 0;
+  private nightGoal = false;
+  private hasDynamo = false;
+
+  // News at the top of the page: one line at a time, never over a panel.
+  private readonly sayQ: Said[] = [];
+  private sayCur: Said | null = null;
+  private sayHandle: { dismiss(): void } | null = null;
+  private sayLeft = 0;
+  private sayShown = 0;
+  private dropInput: (() => void) | null = null;
+  private readonly view = {
+    placing: null as BuildingId | null,
+    atHearthstone: false,
+    ledgerSeen: false,
+    roadAhead: false,
+  };
 
   // Housekeeping.
   private readonly events: HearthEvent[] = [];
@@ -293,6 +338,8 @@ class HearthScene implements GameScene {
   enter(): void {
     const ctx = this.ctx;
     ensureHearthStyles(document);
+    askForArt();
+    this.bindPad();
     this.hud = new HearthHud(ctx, {
       plans: () => this.togglePlans(),
       ledger: () => this.panels.ledger(),
@@ -313,6 +360,7 @@ class HearthScene implements GameScene {
         this.holdArmed = false;
         this.refreshHud();
       },
+      doing: (keeper, said) => this.doingNow(keeper, said),
     });
     if (this.step === 'carryFlame') {
       this.hero.x = -560;
@@ -329,6 +377,7 @@ class HearthScene implements GameScene {
         state: () => this.state,
         changed: () => this.changed(),
         panels: this.panels,
+        scene: this,
       };
     }
     this.camX = this.hero.x;
@@ -341,6 +390,9 @@ class HearthScene implements GameScene {
 
   exit(): void {
     this.save();
+    this.hush();
+    this.dropInput?.();
+    this.dropInput = null;
     this.panels.close();
     this.hud.dispose();
     this.ctx.sound?.ambience(null);
@@ -354,12 +406,16 @@ class HearthScene implements GameScene {
   /** Something was pushed over the hearth (the homecoming page). */
   pause(): void {
     this.covered = true;
+    this.hush();
+    this.dropInput?.();
+    this.dropInput = null;
     this.save();
     this.hud.root.hidden = true;
   }
 
   resume(): void {
     this.covered = false;
+    this.bindPad();
     this.hud.root.hidden = false;
     // The shell may have changed the hearth while it was covered.
     const saved = this.ctx.flow.hearthState();
@@ -367,6 +423,62 @@ class HearthScene implements GameScene {
     this.reconciled = false;
     for (const b of this.bodies) b.placed = false;
     this.refreshHud();
+  }
+
+  /**
+   * At home the pad's top button opens the plans (there is nothing to eat from here), so the
+   * whole visit can be played on a pad. The base map gets it back when the scene is left.
+   */
+  private bindPad(): void {
+    if (this.dropInput) return;
+    this.dropInput = this.ctx.input.pushContext('hearth', {
+      bindings: { build: [{ key: 'KeyB' }, { padButton: 3 }], eat: [{ key: 'KeyQ' }] },
+    });
+  }
+
+  // ── News ───────────────────────────────────────────────────────────────────────────────
+
+  /** Queue a line of news. The same line is not said twice over; the oldest gives way. */
+  private say(text: string, tone: SayTone = 'info', seconds = 4): void {
+    if (this.sayCur?.text === text) return;
+    for (const q of this.sayQ) if (q.text === text) return;
+    if (this.sayQ.length >= 3) this.sayQ.shift();
+    // A warning does not wait behind smaller news.
+    if (tone === 'warn') this.sayQ.unshift({ text, tone, seconds });
+    else this.sayQ.push({ text, tone, seconds });
+  }
+
+  /** Show the queue one line at a time, and never while a panel is open under it. */
+  private tickSay(dt: number, covered: boolean): void {
+    if (this.sayHandle) {
+      this.sayShown += dt;
+      this.sayLeft -= dt;
+      const cur = this.sayCur;
+      if (covered) {
+        // A panel opened: the line steps out of its heading's way, and comes back if unread.
+        if (cur && this.sayShown < 1.2) this.sayQ.unshift(cur);
+      } else if (this.sayLeft > 0 && !(this.sayQ.length > 0 && this.sayShown >= 1.8)) {
+        return;
+      }
+      this.sayHandle.dismiss();
+      this.sayHandle = null;
+      this.sayCur = null;
+      return;
+    }
+    if (covered || this.sayQ.length === 0) return;
+    const next = this.sayQ.shift()!;
+    this.sayCur = next;
+    this.sayLeft = next.seconds;
+    this.sayShown = 0;
+    this.sayHandle = this.ctx.ui.toasts.show(next.text, { tone: next.tone, duration: 0 });
+  }
+
+  /** Take down what is showing and forget what was waiting. */
+  private hush(): void {
+    this.sayHandle?.dismiss();
+    this.sayHandle = null;
+    this.sayCur = null;
+    this.sayQ.length = 0;
   }
 
   /** Keepers the book says came home, and the hearth has not met yet. */
@@ -394,6 +506,7 @@ class HearthScene implements GameScene {
     if (this.covered) return;
     if (!this.reconciled) this.reconcile();
     this.tickEffects(dt);
+    this.tickSay(dt, ctx.ui.stack.hasModal);
 
     if (ctx.ui.stack.hasModal) {
       this.walking = false;
@@ -422,6 +535,13 @@ class HearthScene implements GameScene {
     this.updateFoe(dt);
     this.moveKeepers(dt);
 
+    let dynamo = false;
+    const buildings = this.state.buildings;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i]!;
+      if (b.kind === 'dynamo' && b.built) dynamo = true;
+    }
+    this.hasDynamo = dynamo;
     this.spotN = collectSpots(this.state, this.bodies, this.spots);
     this.near = this.placing ? null : nearestSpot(this.spots, this.spotN, this.hero.x, this.hero.y);
     if (this.placing) this.updatePlacing();
@@ -459,6 +579,11 @@ class HearthScene implements GameScene {
       this.motesT += dt / 1.2;
       if (this.motesT >= 1) this.motesT = -1;
     }
+    if (this.pickT >= 0) {
+      this.pickT += dt / 0.55;
+      if (this.pickT >= 1) this.pickT = -1;
+    }
+    if (this.glanceT > 0) this.glanceT -= dt;
   }
 
   private moveHero(dt: number): void {
@@ -600,7 +725,8 @@ class HearthScene implements GameScene {
     this.motesT = 0;
     this.motesAt.x = f.x;
     this.motesAt.y = f.y - 60;
-    toast(this.ctx, line('hearthScene.toast.light', { light }), 'success');
+    this.say(line('hearthScene.toast.light', { light }), 'success');
+    this.glanceT = 0;
     if (f.first) {
       this.note('tutorial.note.lightReturned');
       this.step = 'takeRoad';
@@ -619,8 +745,13 @@ class HearthScene implements GameScene {
       if (showing && !f.on) {
         hollowSpot(this.state, this.scratch);
         this.spawnFoe(this.scratch.x, this.scratch.y, false);
+        // Look toward it for a moment, so it is seen and not only read about.
+        this.glanceT = 2.6;
+        this.ctx.sfx('telegraph');
+        this.refreshHud();
       } else if (!showing && f.on && f.broken < 0) {
         f.on = false;
+        this.refreshHud();
       }
     }
     if (!f.on) return;
@@ -661,6 +792,21 @@ class HearthScene implements GameScene {
     for (let i = 0; i < keepers.length; i++) {
       const body = this.bodies[i]!;
       const to = keeperSpot(this.state, keepers[i]!, i, this.scratch);
+      if (keepers[i]!.activity !== 'sleep') {
+        // Nobody stands on the traveller: a keeper whose place is taken waits a step aside.
+        let ax = to.x - this.hero.x;
+        let ay = to.y - this.hero.y;
+        let ad = Math.hypot(ax, ay);
+        if (ad < GIVE_WAY) {
+          if (ad < 1) {
+            ax = Math.cos(0.7 + i * 1.05);
+            ay = Math.sin(0.7 + i * 1.05);
+            ad = 1;
+          }
+          to.x = this.hero.x + (ax / ad) * GIVE_WAY;
+          to.y = this.hero.y + (ay / ad) * GIVE_WAY;
+        }
+      }
       if (!body.placed) {
         body.x = to.x;
         body.y = to.y;
@@ -685,6 +831,20 @@ class HearthScene implements GameScene {
     }
   }
 
+  /** What a keeper is doing as the meadow shows it: one still walking there is on its way. */
+  private doingNow(keeper: KeeperId, said: string): string {
+    const keepers = this.state.keepers;
+    for (let i = 0; i < keepers.length; i++) {
+      const k = keepers[i]!;
+      if (k.id !== keeper) continue;
+      if (!this.bodies[i]?.moving) return said;
+      if (k.activity === 'sleep') return line('hearthScene.keeper.toBed');
+      if (k.activity === 'supper') return line('hearthScene.keeper.toSupper');
+      return said;
+    }
+    return said;
+  }
+
   // ── Using things ───────────────────────────────────────────────────────────────────────
 
   private prompt(text: string, key: KeyOf | null, tone: PromptTone, kind: string): void {
@@ -703,10 +863,9 @@ class HearthScene implements GameScene {
     const held = ready && this.holdArmed && input.held('interact');
     let hold = 0;
 
+    const f = this.foe;
+    const nearFoe = f.on && f.broken < 0 && Math.hypot(f.x - this.hero.x, f.y - this.hero.y) < 380;
     if (!s) {
-      const f = this.foe;
-      const nearFoe =
-        f.on && f.broken < 0 && Math.hypot(f.x - this.hero.x, f.y - this.hero.y) < 380;
       if (this.step === 'carryFlame' && this.walked < 260) {
         this.prompt(line('tutorial.prompt.move'), 'move', 'plain', 'move');
       } else if (nearFoe) {
@@ -742,7 +901,10 @@ class HearthScene implements GameScene {
         if (pressed) this.panels.store();
         break;
       case 'node': {
-        const node = state.nodes.find((n) => n.id === s.id);
+        let node: HearthState['nodes'][number] | undefined;
+        for (let i = 0; i < state.nodes.length; i++) {
+          if (state.nodes[i]!.id === s.id) node = state.nodes[i];
+        }
         if (!node || !this.lit) {
           this.prompt('', null, 'plain', '');
         } else if (node.amount < 1) {
@@ -770,6 +932,10 @@ class HearthScene implements GameScene {
           if (this.knockT <= 0) {
             this.knockT = 0.42;
             this.ctx.sfx('buildKnock');
+            // Each knock shows: a warm spark where the work is.
+            this.sparkT = 0;
+            this.sparkAt.x = s.x + (this.hero.x < s.x ? -30 : 30);
+            this.sparkAt.y = s.y - 50;
           }
           this.flip = s.x < this.hero.x;
           helpBuild(state, s.id, dt);
@@ -792,7 +958,10 @@ class HearthScene implements GameScene {
           const r = haulByHand(state, s.id);
           if (r.ok) {
             this.ctx.sfx('haulDrop');
-            toast(this.ctx, line('hearthScene.toast.stored', { goods: goodsList(r.goods) }));
+            this.say(line('hearthScene.toast.stored', { goods: goodsList(r.goods) }));
+            this.pickT = 0;
+            this.pickAt.x = s.x;
+            this.pickAt.y = s.y - 40;
             this.changed();
           }
         }
@@ -850,6 +1019,8 @@ class HearthScene implements GameScene {
       }
     }
     if (s.kind !== 'hearthstone' && s.kind !== 'site') this.holdT = 0;
+    // A Hollow in reach is said even with something else to hand.
+    if (nearFoe) hud.setHint(line('tutorial.prompt.strike'), 'strike', 'plain');
     hud.setHold(hold);
   }
 
@@ -874,13 +1045,20 @@ class HearthScene implements GameScene {
     const r = gatherByHand(this.state, this.gatherNode);
     if (!r.ok) return;
     this.ctx.sfx('gather');
+    for (let i = 0; i < this.state.nodes.length; i++) {
+      const n = this.state.nodes[i]!;
+      if (n.id !== this.gatherNode) continue;
+      this.pickT = 0;
+      this.pickAt.x = nodeX(n);
+      this.pickAt.y = nodeY(n) - 20;
+    }
     const goods = `${r.n} ${RESOURCE_NAMES[r.res][r.n === 1 ? 0 : 1]}`;
     if (this.step !== null && r.res === 'berries') {
       // On the first visit the berries are for the road: straight into the pack.
       fillPack(this.state, { berries: packCapacity(this.state), tonics: 0 });
-      toast(this.ctx, line('hearthScene.toast.packed', { goods }), 'info', 2200);
+      this.say(line('hearthScene.toast.packed', { goods }), 'info', 2.2);
     } else {
-      toast(this.ctx, line('hearthScene.toast.stored', { goods }), 'info', 2200);
+      this.say(line('hearthScene.toast.stored', { goods }), 'info', 2.2);
     }
     this.changed();
   }
@@ -938,20 +1116,22 @@ class HearthScene implements GameScene {
     const placed = placePlan(this.state, kind, this.cell.x, this.cell.y);
     if (!placed.ok) {
       this.ctx.sfx('deny');
-      toast(this.ctx, hearthLine(placed.reason, placed.params), 'warn');
+      this.say(hearthLine(placed.reason, placed.params), 'warn');
       return;
     }
     this.placing = null;
     this.holdArmed = false;
     this.modalCool = 0.2;
     this.ctx.sfx('buildKnock');
-    toast(
-      this.ctx,
+    this.say(
       line(free && kind === 'nest' ? 'hearthScene.place.setFree' : 'hearthScene.place.set', {
         building: BUILDING_NAMES[kind],
       }),
       'success',
     );
+    this.sparkT = 0;
+    this.sparkAt.x = (this.cell.x + BUILDING_DEFS[kind].w / 2) * CELL;
+    this.sparkAt.y = (this.cell.y + BUILDING_DEFS[kind].h / 2) * CELL;
     hud.setHint('', null, 'plain');
     this.changed();
   }
@@ -976,7 +1156,10 @@ class HearthScene implements GameScene {
     this.events.length = 0;
     for (const b of this.bodies) b.placed = false;
     this.foe.on = false;
+    this.glanceT = 0;
+    this.hush();
     this.ctx.sfx('supper');
+    this.ctx.sfx('pageTurn');
     this.save();
     this.refreshHud();
     this.panels.morning(report);
@@ -988,25 +1171,26 @@ class HearthScene implements GameScene {
       switch (e.type) {
         case 'dusk':
           if (this.state.keepers.length > 0) {
-            toast(ctx, line('hearthScene.toast.dusk'), 'info', 3200);
+            this.say(line('hearthScene.toast.dusk'), 'info', 3.2);
             ctx.sfx('supper');
           }
           break;
         case 'night':
-          toast(ctx, line('hearthScene.toast.night'), 'info', 3200);
+          this.say(line('hearthScene.toast.night'), 'info', 3.2);
           break;
         case 'lampsLit':
           ctx.sfx('lampsOn');
           break;
         case 'hollow':
-          toast(ctx, line('hearthScene.toast.hollowNear'), 'warn');
+          this.say(line('hearthScene.toast.hollowNear'), 'warn', 6);
           break;
         case 'hauled':
           if (e.by !== 'traveller') ctx.sfx('haulDrop', { gain: 0.5 });
           break;
         case 'built':
           ctx.sfx('buildDone');
-          toast(ctx, hearthLine('home.built', { building: e.kind }), 'success');
+          this.say(hearthLine('home.built', { building: e.kind }), 'success');
+          this.glow(e.uid);
           if (!this.builtNoted && this.state.keepers.length > 0) {
             this.builtNoted = true;
             this.note('tutorial.note.built');
@@ -1014,12 +1198,12 @@ class HearthScene implements GameScene {
           break;
         case 'upgraded':
           ctx.sfx('buildDone');
-          toast(ctx, hearthLine('home.upgraded', { building: e.kind, level: e.level }), 'success');
+          this.say(hearthLine('home.upgraded', { building: e.kind, level: e.level }), 'success');
+          this.glow(e.uid);
           break;
         case 'gearFinished':
           ctx.sfx('buildDone');
-          toast(
-            ctx,
+          this.say(
             hearthLine(`home.gear.${e.gear}${e.level}` as Parameters<typeof hearthLine>[0], {
               keeper: e.keeper,
             }),
@@ -1027,17 +1211,17 @@ class HearthScene implements GameScene {
           );
           break;
         case 'tierRose':
-          toast(ctx, hearthLine('new.tier', { blessing: e.blessing, tier: e.tier }), 'success');
+          this.say(hearthLine('new.tier', { blessing: e.blessing, tier: e.tier }), 'success');
           break;
         case 'rankRose':
           ctx.sfx('rankUp');
-          toast(ctx, hearthLine('home.rank', { rank: e.rank }), 'success');
+          this.say(hearthLine('home.rank', { rank: e.rank }), 'success');
           break;
         case 'slotOpened':
           this.note('tutorial.note.slotOpened');
           break;
         case 'planUnlocked':
-          toast(ctx, hearthLine('new.plan', { building: e.plan }), 'success');
+          this.say(hearthLine('new.plan', { building: e.plan }), 'success');
           break;
         default:
           break;
@@ -1047,6 +1231,16 @@ class HearthScene implements GameScene {
     this.dirty = true;
     this.panels.refresh();
     this.refreshHud();
+  }
+
+  /** A dab of warm light where something was just raised. */
+  private glow(uid: number): void {
+    const b = buildingOf(this.state, uid);
+    if (!b) return;
+    const def = BUILDING_DEFS[b.kind];
+    this.flashT = 0;
+    this.flashAt.x = (b.x + def.w / 2) * CELL;
+    this.flashAt.y = (b.y + def.h / 2) * CELL;
   }
 
   // ── The first visit ────────────────────────────────────────────────────────────────────
@@ -1126,12 +1320,11 @@ class HearthScene implements GameScene {
       case 'pickBerries':
         return { step: 'pickBerries', have: state.pack.berries, need: this.berriesNeed };
       default:
-        return nextGoal(state, {
-          placing: this.placing,
-          atHearthstone: this.panels.open === 'hearthstone',
-          ledgerSeen: this.ledgerSeen,
-          roadAhead: nextDestination(this.ctx.save.get().progress) !== null,
-        });
+        this.view.placing = this.placing;
+        this.view.atHearthstone = this.panels.open === 'hearthstone';
+        this.view.ledgerSeen = this.ledgerSeen;
+        this.view.roadAhead = nextDestination(this.ctx.save.get().progress) !== null;
+        return nextGoal(state, this.view);
     }
   }
 
@@ -1144,7 +1337,6 @@ class HearthScene implements GameScene {
   /** Words, a place and a button for the goal. */
   private applyGoal(goal: Goal): void {
     const state = this.state;
-    const hud = this.hud;
     this.hasGoalAt = false;
     let text = '';
     let count = '';
@@ -1179,10 +1371,7 @@ class HearthScene implements GameScene {
         break;
       }
       case 'openPlans':
-        text =
-          goal.keeper === 'twigjack'
-            ? line('tutorial.objective.openPlans')
-            : line('hearthScene.objective.nestFor', { keeper: KEEPER_NAMES[goal.keeper] });
+        text = line('tutorial.objective.openPlans', { keeper: KEEPER_NAMES[goal.keeper] });
         want = 'plans';
         break;
       case 'gatherFor': {
@@ -1231,15 +1420,24 @@ class HearthScene implements GameScene {
         break;
       }
       case 'stay':
-        text = line('hearthScene.objective.stay');
+        // Once the story is told the chip says so; the sign turns the last page back.
+        text =
+          this.ctx.save.get().progress.ending !== null
+            ? line('hearthScene.objective.told')
+            : line('hearthScene.objective.stay');
         break;
     }
+    this.showGoal(text, count, want, goal.step);
+  }
+
+  private showGoal(text: string, count: string, want: string, step: string): void {
+    const hud = this.hud;
     this.objective = text;
     hud.setObjective(text);
     hud.setCount(count);
     hud.setWant(want);
     const root = hud.root;
-    root.dataset.step = goal.step;
+    root.dataset.step = step;
     root.dataset.ended = this.ctx.save.get().progress.ending !== null ? 'true' : 'false';
     root.dataset.goal = this.hasGoalAt
       ? `${Math.round(this.goalAt.x)},${Math.round(this.goalAt.y)}`
@@ -1255,8 +1453,24 @@ class HearthScene implements GameScene {
       hud.setNote(line(this.pendingNote));
       this.pendingNote = '';
     }
+    const fo = this.foe;
+    const night = this.step === null && fo.on && !fo.first && fo.broken < 0 && !this.placing;
     const goal = this.currentGoal();
-    if (!sameGoal(this.goal, goal) || goal.step === 'pickBerries' || goal.step === 'gatherFor') {
+    if (night) {
+      // Tonight's Hollow comes before the day's errands: say so, and lead there.
+      if (!this.nightGoal) {
+        this.nightGoal = true;
+        this.goal = null;
+        this.pointAt(fo.homeX, fo.homeY);
+        this.showGoal(line('hearthScene.objective.nightHollow'), '', '', 'nightHollow');
+      }
+    } else if (
+      this.nightGoal ||
+      !sameGoal(this.goal, goal) ||
+      goal.step === 'pickBerries' ||
+      goal.step === 'gatherFor'
+    ) {
+      this.nightGoal = false;
       this.goal = goal;
       this.applyGoal(goal);
     } else if (goal.step === 'pickForPack') {
@@ -1270,15 +1484,20 @@ class HearthScene implements GameScene {
     hud.setRank(state.rank, w.warmth, RANK_AT[state.rank - 1] ?? 0, w.next, state.light);
     hud.setPack(state.pack.berries + state.pack.tonics, packCapacity(state));
     const rows = ledgerRows(state);
-    this.keeperRows.length = 0;
-    for (const r of rows) {
-      this.keeperRows.push({
-        id: r.keeper,
-        name: KEEPER_NAMES[r.keeper],
-        doing: hearthLine(r.doing.id, r.doing.params),
-        care: r.fix !== null,
-      });
+    const chips = this.keeperRows;
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!;
+      let chip = chips[i];
+      if (!chip) {
+        chip = { id: r.keeper, name: '', doing: '', care: false };
+        chips[i] = chip;
+      }
+      chip.id = r.keeper;
+      chip.name = KEEPER_NAMES[r.keeper];
+      chip.doing = this.doingNow(r.keeper, hearthLine(r.doing.id, r.doing.params));
+      chip.care = r.fix !== null;
     }
+    chips.length = rows.length;
     hud.setKeepers(this.keeperRows);
     const root = hud.root;
     root.dataset.hero = `${Math.round(this.hero.x)},${Math.round(this.hero.y)}`;
@@ -1311,12 +1530,14 @@ class HearthScene implements GameScene {
     let tx = this.hero.x;
     let ty = this.hero.y - 60;
     const f = this.foe;
-    if (f.on && f.first && f.broken < 0) {
-      // Lean toward the first Hollow so it is on the page.
+    const glance = this.glanceT > 0 && !this.ctx.settings.reducedMotion;
+    if (f.on && f.broken < 0 && (f.first || glance)) {
+      // Lean toward the Hollow so it is on the page: the first one all the while, tonight's
+      // for a moment as it comes.
       const dx = f.x - tx;
       const dy = f.y - ty;
       const d = Math.hypot(dx, dy);
-      const lean = Math.min(d * 0.45, 380);
+      const lean = f.first ? Math.min(d * 0.45, 380) : Math.min(d * 0.75, 700);
       if (d > 1) {
         tx += (dx / d) * lean;
         ty += (dy / d) * lean;
@@ -1354,7 +1575,9 @@ class HearthScene implements GameScene {
 
   render(frame: Frame, camera: Camera): void {
     const art = this.ctx.art;
-    if (!art) return;
+    const mod = artModule;
+    if (!art || !mod) return;
+    const { AMBIENT, effects } = mod;
     const s = art.stage;
     const state = this.state;
     const calm = this.ctx.settings.reducedMotion;
@@ -1368,7 +1591,7 @@ class HearthScene implements GameScene {
     const dark = sky.dark;
 
     this.drawGround(s, t);
-    this.drawWorld(s, dark, t);
+    this.drawWorld(s, dark, t, effects);
 
     // Lights: the hearthstone's circle is the rule, drawn as it is.
     if (this.lit) {
@@ -1378,9 +1601,11 @@ class HearthScene implements GameScene {
       if (!calm) effects.embers(s, 0, -110, t, 5);
     }
     s.light(this.hero.x, this.hero.y - 70, 250 + dark * 80, 'warm', 0.5 + dark * 0.45);
-    const dynamo = state.buildings.some((b) => b.kind === 'dynamo' && b.built);
-    if (dynamo && state.lampsLit) {
-      for (const p of LAMPS) s.light(p.x, p.y - 150, 420, 'warm', 0.5 + dark * 0.4);
+    if (this.hasDynamo && state.lampsLit) {
+      for (let i = 0; i < LAMPS.length; i++) {
+        const p = LAMPS[i]!;
+        s.light(p.x, p.y - 150, 420, 'warm', 0.5 + dark * 0.4);
+      }
     }
     const f = this.foe;
     if (f.on && f.broken < 0) s.light(f.x, f.y - 60, 300, 'cold', 0.9);
@@ -1390,6 +1615,17 @@ class HearthScene implements GameScene {
     if (this.flashT >= 0) effects.lightReturned(s, this.flashAt.x, this.flashAt.y, this.flashT);
     if (this.motesT >= 0) {
       effects.motesTo(s, this.motesAt.x, this.motesAt.y, 0, -90, this.motesT, 7);
+    }
+    if (this.pickT >= 0) {
+      effects.motesTo(
+        s,
+        this.pickAt.x,
+        this.pickAt.y,
+        this.hero.x,
+        this.hero.y - 70,
+        this.pickT,
+        4,
+      );
     }
     if (dark > 0.3 && !calm) {
       effects.fireflies(s, t, 10, s.viewX, s.viewY + s.viewH * 0.25, s.viewW, s.viewH * 0.7);
@@ -1425,7 +1661,7 @@ class HearthScene implements GameScene {
           g.pathMarker(this.hero.x + dx * u, this.hero.y + dy * u, 16);
         }
       }
-      if (this.goal?.step !== 'strikeHollow') {
+      if (this.goal?.step !== 'strikeHollow' && !this.nightGoal) {
         g.pathMarker(this.goalAt.x, this.goalAt.y + 34, 64);
       }
     }
@@ -1455,7 +1691,9 @@ class HearthScene implements GameScene {
     }
 
     // Plans going up show their footprint too.
-    for (const b of state.buildings) {
+    const buildings = state.buildings;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i]!;
       if (b.built) continue;
       const def = BUILDING_DEFS[b.kind];
       const w = def.w * CELL;
@@ -1475,11 +1713,13 @@ class HearthScene implements GameScene {
     }
   }
 
-  private drawWorld(s: Stage, dark: number, t: number): void {
+  private drawWorld(s: Stage, dark: number, t: number, effects: ArtModule['effects']): void {
     const state = this.state;
     const hero = this.hero;
 
-    for (const tree of this.trees) {
+    const trees = this.trees;
+    for (let i = 0; i < trees.length; i++) {
+      const tree = trees[i]!;
       const o = this.so();
       o.scale = tree.scale;
       o.flip = tree.flip;
@@ -1500,7 +1740,9 @@ class HearthScene implements GameScene {
       s.sprite('roadSign', SIGN.x, SIGN.y, o as SpriteOpts);
     }
 
-    for (const n of state.nodes) {
+    const nodes = state.nodes;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]!;
       const o = this.so();
       const id = NODE_SPRITE[n.res] ?? 'berryBush';
       if (n.amount < 1) {
@@ -1511,7 +1753,9 @@ class HearthScene implements GameScene {
       s.sprite(id, nodeX(n), nodeY(n) + 26, o as SpriteOpts);
     }
 
-    for (const b of state.buildings) {
+    const buildings = state.buildings;
+    for (let j = 0; j < buildings.length; j++) {
+      const b = buildings[j]!;
       const def = BUILDING_DEFS[b.kind];
       const x = (b.x + def.w / 2) * CELL;
       const y = (b.y + def.h) * CELL - 24;
@@ -1546,8 +1790,9 @@ class HearthScene implements GameScene {
       }
     }
 
-    if (state.buildings.some((b) => b.kind === 'dynamo' && b.built)) {
-      for (const p of LAMPS) {
+    if (this.hasDynamo) {
+      for (let i = 0; i < LAMPS.length; i++) {
+        const p = LAMPS[i]!;
         const o = this.so();
         o.pose = state.lampsLit ? 'idle' : 'unlit';
         o.scale = 0.8;

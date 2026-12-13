@@ -56,7 +56,7 @@ import {
   type ResourceId,
   type Stock,
 } from '../../rules/types';
-import { button, openPanel, toast } from '../../ui/kit';
+import { button, openPanel } from '../../ui/kit';
 import { iconImg } from './hud';
 import { comfortOf, workersOf } from './world';
 
@@ -76,6 +76,8 @@ export interface PanelHost {
   tutorial(): boolean;
   opened(name: PanelName): void;
   closed(name: PanelName): void;
+  /** What a keeper is doing as the meadow shows it (it may still be on its way there). */
+  doing(keeper: KeeperId, said: string): string;
 }
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
@@ -92,6 +94,8 @@ export class HomePanels {
   private handle: PanelHandle | null = null;
   private name: PanelName | null = null;
   private redraw: (() => void) | null = null;
+  /** The line under the open panel that answers the last thing done in it. */
+  private said: HTMLElement | null = null;
 
   constructor(
     private readonly ctx: GameCtx,
@@ -136,12 +140,15 @@ export class HomePanels {
       }
     };
     render(root);
+    // What an action answers with sits under the panel's content, never over its heading.
+    const said = h('p', { class: 'hw-said', role: 'status', 'aria-live': 'polite' });
+    said.hidden = true;
     const first = focus
       ? root.querySelector<HTMLElement>(`[data-action="${focus}"]:not([disabled])`)
       : null;
     const handle = openPanel(this.ctx, {
       title,
-      content: root,
+      content: h('div', { class: 'hw-live-wrap' }, root, said),
       className: `hw-home-panel hw-${name}-panel`,
       initialFocus: first ?? undefined,
       onClose: () => {
@@ -149,6 +156,7 @@ export class HomePanels {
           this.handle = null;
           this.name = null;
           this.redraw = null;
+          this.said = null;
         }
         this.host.closed(name);
       },
@@ -156,6 +164,7 @@ export class HomePanels {
     this.handle = handle;
     this.name = name;
     this.redraw = draw;
+    this.said = said;
     this.host.opened(name);
   }
 
@@ -180,9 +189,22 @@ export class HomePanels {
     this.redraw?.();
   }
 
+  /** Answer an action inside the open panel. */
+  private say(text: string, tone: 'info' | 'good' | 'why' = 'info'): void {
+    const el = this.said;
+    if (!el) return;
+    el.textContent = text;
+    el.dataset.tone = tone;
+    el.hidden = false;
+    // Restart the entrance, so a second answer reads as new.
+    el.style.animation = 'none';
+    void el.offsetWidth;
+    el.style.animation = '';
+  }
+
   private refuse(r: LineRef): void {
     this.ctx.sfx('deny');
-    toast(this.ctx, ref(r), 'warn');
+    this.say(ref(r), 'why');
   }
 
   private icon(id: string, size: number): HTMLElement {
@@ -325,8 +347,8 @@ export class HomePanels {
                       this.refuse({ id: r.reason, params: r.params });
                       return;
                     }
-                    toast(
-                      this.ctx,
+                    this.ctx.sfx('chip');
+                    this.say(
                       line('hearthScene.toast.takenUp', { building: BUILDING_NAMES[b.kind] }),
                     );
                     this.did();
@@ -354,13 +376,14 @@ export class HomePanels {
         this.refuse({ id: r.reason, params: r.params });
         return;
       }
-      toast(
-        this.ctx,
+      this.ctx.sfx('chip');
+      this.say(
         job
-          ? line('hearthScene.keeper.pinned', { job: JOB_NAMES[job].toLowerCase() })
-          : line('hearthScene.keeper.auto'),
-        'info',
-        2200,
+          ? line('hearthScene.keeper.pinned', {
+              keeper: KEEPER_NAMES[row.keeper],
+              job: JOB_NAMES[job].toLowerCase(),
+            })
+          : line('hearthScene.keeper.auto', { keeper: KEEPER_NAMES[row.keeper] }),
       );
       this.did();
     };
@@ -396,7 +419,7 @@ export class HomePanels {
       }
       const body = h('div', { class: 'hw-card-body' });
       body.append(p(null, line(keeperBlurb(id))));
-      body.append(p(null, `${ref(row.doing)} · ${ref(row.state)}`));
+      body.append(p(null, `${this.host.doing(id, ref(row.doing))} · ${ref(row.state)}`));
       if (row.fix) body.append(p('hw-why', `${line('ui.ledger.fix')}: ${ref(row.fix)}`));
       body.append(
         p(
@@ -485,7 +508,7 @@ export class HomePanels {
           'tr',
           { 'data-keeper': row.keeper },
           h('td', null, who),
-          h('td', null, ref(row.doing)),
+          h('td', null, this.host.doing(row.keeper, ref(row.doing))),
           stateCell,
           blessCell,
           h('td', null, this.pinSeg(row, `pin-${row.keeper}-`)),
@@ -687,7 +710,7 @@ export class HomePanels {
     this.show('gear', line('hearthScene.gear.title'), (root) => {
       const state = this.host.state();
       root.append(p('hw-lead', line('ui.forge.lead')));
-      const cards = h('div', { class: 'hw-cards', 'data-one': '' });
+      const cards = h('div', { class: 'hw-cards', 'data-gear': '' });
       for (const row of gearRows(state)) {
         const names = GEAR_NAMES[row.gear] as readonly string[];
         const body = h('div', { class: 'hw-card-body' });
@@ -732,13 +755,13 @@ export class HomePanels {
                 this.refuse({ id: r.reason, params: r.params });
                 return;
               }
-              toast(
-                this.ctx,
+              this.ctx.sfx('buildKnock');
+              this.say(
                 line('hearthScene.toast.asked', {
                   keeper: KEEPER_NAMES[next.maker],
                   building: BUILDING_NAMES[next.at],
                 }),
-                'success',
+                'good',
               );
               this.did();
             },
@@ -750,7 +773,7 @@ export class HomePanels {
         } else {
           body.append(p('hw-good', line('ui.forge.best')));
         }
-        cards.append(h('div', { class: 'hw-card' }, this.icon(`building:${iconOf}`, 84), body));
+        cards.append(h('div', { class: 'hw-card' }, this.icon(`building:${iconOf}`, 64), body));
       }
       root.append(cards, this.closeRow());
     });
@@ -877,8 +900,12 @@ export class HomePanels {
       line('hearthScene.morning.title'),
       (root) => {
         const list = h('ul', { class: 'hw-report' });
+        let i = 0;
         for (const l of report.lines) {
-          list.append(h('li', { 'data-tone': l.tone }, hearthLine(l.id, l.params)));
+          const li = h('li', { 'data-tone': l.tone }, hearthLine(l.id, l.params));
+          // The night's news is read out a line at a time.
+          li.style.setProperty('--i', String(i++));
+          list.append(li);
         }
         root.append(
           list,

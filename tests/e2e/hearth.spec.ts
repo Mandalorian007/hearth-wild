@@ -218,6 +218,15 @@ test.describe('the hearth', () => {
 
     // The chip asks for a nest; the plans open with B.
     await expect(hud(page)).toHaveAttribute('data-step', 'openPlans');
+    await expect(hud(page).locator('.hw-objective')).toContainText('Twigjack needs a nest');
+    // On a pad the plans are on the top button, and the chip shows it.
+    expect(
+      await page.evaluate(() =>
+        (
+          window as unknown as { __hw: { input: { glyphFor(a: string, d: string): string } } }
+        ).__hw.input.glyphFor('build', 'gamepad'),
+      ),
+    ).not.toBe('');
     await tap(page, 'b');
     await expect(panel(page, 'hw-plans-panel')).toBeVisible();
     await shot(page, 'hearth-plans');
@@ -250,6 +259,9 @@ test.describe('the hearth', () => {
     await shot(page, 'hearth-ledger');
     await action(page, 'pin-twigjack-lumber').click();
     expect((await peek(page)).keepers[0]?.pin).toBe('lumber');
+    // What it answers with is inside the panel; nothing sits over the panel's heading.
+    await expect(panel(page, 'hw-ledger-panel').locator('.hw-said')).toContainText('Twigjack');
+    await expect(page.locator('.tc-toast')).toHaveCount(0);
     await action(page, 'pin-twigjack-auto').click();
     expect((await peek(page)).keepers[0]?.pin ?? null).toBeNull();
     await action(page, 'close').click();
@@ -260,6 +272,24 @@ test.describe('the hearth', () => {
     await tap(page, 'e');
     await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
     await shot(page, 'hearth-loadout');
+    // The gear page fits the panel: nothing to scroll for.
+    await action(page, 'open-gear').click();
+    await expect(panel(page, 'hw-gear-panel')).toBeVisible();
+    expect(
+      await page.evaluate(() => {
+        const live = document.querySelector('.hw-gear-panel .hw-live');
+        return live ? live.scrollHeight - live.clientHeight : -1;
+      }),
+    ).toBe(0);
+    await shot(page, 'hearth-gear');
+    await action(page, 'close').click();
+    await expect(panel(page, 'hw-gear-panel')).toHaveCount(0);
+    // Back at the hearthstone (a press in the breath after a panel closes is not taken).
+    await expect(async () => {
+      await walk(page, [0, 100], promptIs(page, 'hearthstone'), 3);
+      await tap(page, 'e');
+      await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
     const day = (await peek(page)).day;
     await action(page, 'rest').click();
     await expect(panel(page, 'hw-morning-panel')).toBeVisible();
@@ -276,6 +306,13 @@ test.describe('the hearth', () => {
     await expect(hud(page)).toHaveAttribute('data-phase', 'night');
     await page.waitForTimeout(2600);
     await shot(page, 'hearth-night');
+    // Tonight's Hollow is the thing to do, and the chip leads to it.
+    if ((await data(page, 'step')) === 'nightHollow') {
+      await expect(hud(page).locator('.hw-objective')).toContainText('Strike it');
+      expect(await point(page, 'goal')).not.toBeNull();
+    }
+    // News comes one line at a time.
+    expect(await page.locator('.tc-toast').count()).toBeLessThanOrEqual(1);
 
     // The road sign opens the map.
     await walk(page, [0, 1320], promptIs(page, 'sign'), 20);
