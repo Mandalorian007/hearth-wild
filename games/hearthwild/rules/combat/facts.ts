@@ -2,8 +2,8 @@
  * Plain facts a HUD may read off the fight without knowing the rules behind them.
  * Pure and allocation-free: safe to call every frame.
  */
-import { WARDEN_DEFS } from '../../content/wardens';
-import { findHollow } from './core';
+import { type CompanionMode, WARDEN_DEFS } from '../../content/wardens';
+import { companionMode, findHollow, wardenOpen } from './core';
 import type { CombatState, Hazard } from './types';
 
 /**
@@ -34,8 +34,10 @@ export function hollowsLeft(s: CombatState): number {
  * Whether the Warden's guard can be hurt right now, and what stands in the way.
  *
  * - `absent`: no Warden has risen in this stage (or it is gone).
- * - `open`: every hit counts in full. This is the case while the companion still stands,
- *   while the Warden rises, rests, winds up, reels or changes phase: none of those protect it.
+ * - `closed`: no damage (D-049). The guard is shut until one of its moves is answered: step
+ *   out of the move and the guard opens; leave it unanswered a few times and it tires.
+ * - `open`: every hit counts in full, for as long as the opening lasts (`wardenOpenLeft`) or
+ *   while the Warden reels.
  * - `shell`: no damage. Stone shell (Cairn, the Ringwright's stone ring): only a full
  *   three-swing combo cracks a layer; Tide Wall or Kiln Breath break it outright.
  * - `wick`: no damage. A cold wick stands close enough to shield it: snuff the wick.
@@ -43,7 +45,7 @@ export function hollowsLeft(s: CombatState): number {
  *
  * A Warden's guard is never hurt at a reduced rate: it is all or nothing.
  */
-export type WardenGuard = 'absent' | 'open' | 'shell' | 'wick' | 'down';
+export type WardenGuard = 'absent' | 'open' | 'closed' | 'shell' | 'wick' | 'down';
 
 export function wardenGuard(s: CombatState): WardenGuard {
   const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
@@ -52,7 +54,50 @@ export function wardenGuard(s: CombatState): WardenGuard {
   if (w.broken || w.state === 'kneel' || w.state === 'still' || w.state === 'warmed') return 'down';
   if (w.shielded) return 'wick';
   if (b.shell > 0) return 'shell';
-  return 'open';
+  return wardenOpen(w) ? 'open' : 'closed';
+}
+
+/** How much of the opening is left, 1..0 (0 when the guard is not open). */
+export function wardenOpenLeft(s: CombatState): number {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const b = w?.boss;
+  if (!w || !b || !wardenOpen(w) || w.shielded || b.shell > 0) return 0;
+  if (w.state === 'stagger') return Math.max(0, 1 - w.stateT / Math.max(0.001, w.stateDuration));
+  return b.openMax > 0 ? Math.max(0, Math.min(1, b.openFor / b.openMax)) : 0;
+}
+
+/** Strikes land harder for this opening (the Warden is caught in its own bramble). */
+export function wardenSnagged(s: CombatState): boolean {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  return !!w?.boss && w.boss.openFor > 0 && w.boss.bonus > 1;
+}
+
+/** The act the Warden's phase belongs to, counted from 1 (0: this Warden has no acts). */
+export function wardenAct(s: CombatState): number {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const b = w?.boss;
+  if (!b) return 0;
+  const phases = WARDEN_DEFS[b.warden].phases;
+  for (let i = b.phase; i >= 0; i--) {
+    const act = phases[i]!.act;
+    if (act !== undefined) return act;
+  }
+  return 0;
+}
+
+/** How many acts the Warden's fight has (0: none). */
+export function wardenActs(s: CombatState): number {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const b = w?.boss;
+  if (!b) return 0;
+  let n = 0;
+  for (const p of WARDEN_DEFS[b.warden].phases) if (p.act !== undefined && p.act > n) n = p.act;
+  return n;
+}
+
+/** What the Warden's companion is doing in this phase: held back, in the fight, or refusing. */
+export function companionMood(s: CombatState): CompanionMode {
+  return companionMode(s);
 }
 
 /** The Warden's phase, counted from 1, or 0 when no Warden stands. */
@@ -84,15 +129,13 @@ export function isHarm(hz: Hazard): boolean {
 const BESIDE = 280;
 
 /**
- * The Warden is between moves: no blow of its own is winding up or landing, so this is the
- * time to strike (the HUD says so and it is drawn tired). False when no Warden can be hurt.
+ * The Warden's guard is open: this is the time to strike (the HUD says so and it is drawn
+ * open). The same as `wardenGuard(s) === 'open'`; kept under its old name.
  */
 export function wardenTired(s: CombatState): boolean {
   const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
   const b = w?.boss;
   if (!w || !b || wardenGuard(s) !== 'open') return false;
-  if (b.move !== null || w.state === 'rising' || w.state === 'attack') return false;
-  for (const tg of s.telegraphs) if (tg.owners.includes(w.id)) return false;
   return true;
 }
 

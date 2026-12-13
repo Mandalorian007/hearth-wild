@@ -61,6 +61,7 @@ import {
 import { button, openPanel } from '../../ui/kit';
 import { renderGear } from './gear/panel';
 import { iconImg } from './hud';
+import { levelLines } from './space';
 import { comfortOf, warmthFill, workersOf } from './world';
 
 export type PanelName =
@@ -73,6 +74,8 @@ export interface PanelHost {
   changed(): void;
   /** Close the panel and carry this plan into the meadow. */
   startPlacing(kind: BuildingId): void;
+  /** Close the panel and choose a building to move, out in the meadow (space-r7). */
+  startMoving(): void;
   /** Sleep until dawn and show the morning. */
   rest(): void;
   /** The first visit is still running (no rest, no plans yet). */
@@ -349,6 +352,21 @@ export class HomePanels {
           cards.append(card);
         }
         if (cards.childElementCount > 0) root.append(cards);
+
+        // Any building can be moved, free: the way out when there is no room (space-r7).
+        if (!this.host.tutorial() && state.buildings.length > 0) {
+          root.append(
+            h(
+              'div',
+              { class: 'hw-row' },
+              this.act('move', line('hearthScene.move.button'), () => {
+                this.close();
+                this.host.startMoving();
+              }),
+              h('span', { class: 'hw-dim' }, line('hearthScene.move.why')),
+            ),
+          );
+        }
 
         if (raising.length > 0) {
           root.append(h('h3', null, line('ui.plans.raising')));
@@ -752,7 +770,8 @@ export class HomePanels {
                   }),
             ),
           ),
-          p('hw-dim', line('hearthScene.hearthstone.warmth')),
+          // What raises it, how much more, and what the next level gives (space-r7).
+          ...levelLines(state).map((text) => p('hw-dim', text)),
           p('hw-dim', line('hearthScene.hearthstone.light', { light: state.light })),
         );
 

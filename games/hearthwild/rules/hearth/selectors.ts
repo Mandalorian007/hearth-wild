@@ -3,7 +3,7 @@
 import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { BASE_PACK, BENCH, GEAR, GEAR_DEFS } from '../../content/gear';
-import { GRID, HEARTH, RANK_AT } from '../../content/hearth';
+import { GRID, HEARTH, HEARTHSTONE_CLEARING, RANK_AT, ROAD_CELLS } from '../../content/hearth';
 import { JOB_DEFS, SKILL } from '../../content/keepers';
 import {
   BLESSING_OF_KEEPER,
@@ -31,6 +31,7 @@ import {
   inHearthLight,
   keeperOf,
   nestOf,
+  radiusAt,
   storeCapacity,
   tierOfSkill,
   underWork,
@@ -450,15 +451,20 @@ export function buildingsOutsideLight(state: HearthState): BuildingState[] {
 }
 
 /**
- * The free spot nearest the hearthstone where a plan fits, preferring warm light. A default
- * for the ghost outline, and what the story tests use. Null if the meadow is full.
+ * The free spot nearest the hearthstone where a plan fits. The nearest is lit whenever any
+ * free spot is. A default for the ghost outline, and what the story tests use. Null if the
+ * meadow is full. `ignoreUid` is a building being moved.
  */
-export function suggestSpot(state: HearthState, kind: BuildingId): { x: number; y: number } | null {
+export function suggestSpot(
+  state: HearthState,
+  kind: BuildingId,
+  ignoreUid = -1,
+): { x: number; y: number } | null {
   let best: { x: number; y: number } | null = null;
   let bestD = Number.POSITIVE_INFINITY;
   for (let y = GRID.minY; y <= GRID.maxY; y++) {
     for (let x = GRID.minX; x <= GRID.maxX; x++) {
-      if (!canPlace(state, kind, x, y).ok) continue;
+      if (!canPlace(state, kind, x, y, ignoreUid).ok) continue;
       const c = buildingCentre({ kind, x, y });
       const d = Math.hypot(c.x, c.y);
       if (d < bestD) {
@@ -468,6 +474,114 @@ export function suggestSpot(state: HearthState, kind: BuildingId): { x: number; 
     }
   }
   return best;
+}
+
+/**
+ * The free, lit spot nearest to where a plan is being held (top-left cell `x`, `y`): the
+ * "there" of "or put it there". Null when no free place is in the light.
+ */
+export function nearestLitSpot(
+  state: HearthState,
+  kind: BuildingId,
+  x: number,
+  y: number,
+  ignoreUid = -1,
+): { x: number; y: number } | null {
+  let best: { x: number; y: number } | null = null;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let cy = GRID.minY; cy <= GRID.maxY; cy++) {
+    for (let cx = GRID.minX; cx <= GRID.maxX; cx++) {
+      const d = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+      if (d >= bestD) continue;
+      const fits = canPlace(state, kind, cx, cy, ignoreUid);
+      if (!fits.ok || !fits.lit) continue;
+      bestD = d;
+      best = { x: cx, y: cy };
+    }
+  }
+  return best;
+}
+
+// ── Room in the light ─────────────────────────────────────────────────────────────────────────
+
+/** The highest hearth level there is. */
+export const TOP_RANK = RANK_AT.length;
+
+/** Whether the middle of a grid cell is inside a circle of `radius` px round the hearthstone. */
+export function cellLit(x: number, y: number, radius: number): boolean {
+  const cx = (x + 0.5) * GRID.cell;
+  const cy = (y + 0.5) * GRID.cell;
+  return cx * cx + cy * cy <= radius * radius;
+}
+
+/** Whether a grid cell is free ground: on the meadow, off the hearthstone's clearing, the road, every building and every wild patch. */
+function cellFree(state: HearthState, x: number, y: number): boolean {
+  const c = HEARTHSTONE_CLEARING;
+  if (x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) return false;
+  if (x >= ROAD_CELLS.x0 && x <= ROAD_CELLS.x1 && y >= ROAD_CELLS.y0) return false;
+  for (const b of state.buildings) {
+    const d = BUILDING_DEFS[b.kind];
+    if (x >= b.x && x < b.x + d.w && y >= b.y && y < b.y + d.h) return false;
+  }
+  for (const n of state.nodes) if (n.x === x && n.y === y) return false;
+  return true;
+}
+
+/** Cells whose middle is inside a circle of `radius` px, free or not. */
+export function litCells(radius: number): number {
+  let n = 0;
+  for (let y = GRID.minY; y <= GRID.maxY; y++) {
+    for (let x = GRID.minX; x <= GRID.maxX; x++) if (cellLit(x, y, radius)) n++;
+  }
+  return n;
+}
+
+/**
+ * Free cells in the light as the meadow stands, at hearth level `rank` (this level unless
+ * given). Kindling counts as it is now.
+ */
+export function freeLitCells(state: HearthState, rank: number = state.rank): number {
+  const r = radiusAt(rank, state.kindle);
+  let n = 0;
+  for (let y = GRID.minY; y <= GRID.maxY; y++) {
+    for (let x = GRID.minX; x <= GRID.maxX; x++) {
+      if (cellLit(x, y, r) && cellFree(state, x, y)) n++;
+    }
+  }
+  return n;
+}
+
+/** How many more cells the light holds at level `to` than at level `from` (free or not). */
+export function cellsGained(state: HearthState, from: number, to: number): number {
+  return litCells(radiusAt(to, state.kindle)) - litCells(radiusAt(from, state.kindle));
+}
+
+/**
+ * "Room for {n} more buildings": the free lit cells gained from level `from` to level `to`
+ * with the meadow as it stands, in 2 by 2 buildings, rounded down.
+ */
+export function roomGained(state: HearthState, from: number, to: number): number {
+  return Math.max(0, Math.floor((freeLitCells(state, to) - freeLitCells(state, from)) / 4));
+}
+
+/**
+ * "Raise the hearth to level {n}": the first level above this one whose own circle (kindling
+ * not counted: it is lent) holds the middle of a plan held at (x, y). Null when it is in the
+ * light already at this level's own radius, or when no level reaches it.
+ */
+export function levelThatLights(
+  state: HearthState,
+  kind: BuildingId,
+  x: number,
+  y: number,
+): number | null {
+  const c = buildingCentre({ kind, x, y });
+  const d = Math.hypot(c.x, c.y);
+  if (d <= radiusAt(state.rank)) return null;
+  for (let rank = state.rank + 1; rank <= TOP_RANK; rank++) {
+    if (d <= radiusAt(rank)) return rank;
+  }
+  return null;
 }
 
 // ── How long the work at a site or bench has left ─────────────────────────────────────────────

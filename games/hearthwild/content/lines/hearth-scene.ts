@@ -59,6 +59,12 @@ export const HEARTH_SCENE = {
   'hearthScene.objective.haul': 'Carry the waiting goods to the store',
   'hearthScene.objective.roadWork': 'Set out: work carries on while you are away',
   'hearthScene.objective.rest': 'Rest at the hearthstone until morning',
+  // A plan waits on goods the meadow has none of: the good, and the road that has it (H-5).
+  'hearthScene.objective.roadFor': 'Fetch {goods} for the {building} on the road to {region}',
+  'hearthScene.objective.roadAgain':
+    'Fetch {goods} for the {building}: walk the road to {region} again',
+  // Nothing is left to build (H-7): said once, warmly, and the chip asks for nothing more.
+  'hearthScene.objective.whole': 'Every plan stands. The hearth is whole, and yours',
   'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
   'hearthScene.objective.told': 'The story is told. The hearth is yours',
   'hearthScene.objective.feedPack': '{keeper} went hungry. Give it supper at the store',
@@ -67,20 +73,53 @@ export const HEARTH_SCENE = {
   'hearthScene.objective.nightHollow': 'Strike the Hollow for {light} light',
   'hearthScene.objective.nightHollowAt': 'Strike the Hollow at the {building} for {light} light',
 
-  // ── Setting a plan down ────────────────────────────────────────────────────────────
+  // ── Setting a plan down, and moving a building (D-049) ─────────────────────────────
   'hearthScene.place.walk': 'Walk to carry the plan. It sits a step in front of you',
-  'hearthScene.place.cold': 'Outside the warm light. A Hollow can snuff the goods that wait here',
-  'hearthScene.place.coldConfirm': 'Press {key} to set it down in the cold anyway',
-  'hearthScene.place.coldAsk': 'Press {key} once to choose this cold spot',
-  'hearthScene.place.blockedBy': 'The {thing} is in the way. Walk to move the plan',
-  'hearthScene.place.move': '{why} Walk to move the plan',
-  'hearthScene.place.wild.berries': 'berry bush',
-  'hearthScene.place.wild.wood': 'tree',
-  'hearthScene.place.wild.stone': 'rock',
-  'hearthScene.place.wild.fibre': 'reed patch',
-  'hearthScene.place.wild.ore': 'ore rock',
+  'hearthScene.place.lit': 'In the light. Set it down',
+  'hearthScene.place.raise':
+    'Not enough light here. Raise the hearth to level {n}, or put it there',
+  'hearthScene.place.raiseOnly': 'Not enough light here. Raise the hearth to level {n}',
+  'hearthScene.place.never': 'The light never reaches this far. Put it there',
+  'hearthScene.place.neverOnly': 'The light never reaches this far',
+  'hearthScene.place.cold': 'Outside the light. A Hollow can snuff what waits here at night',
+  'hearthScene.place.coldConfirm': 'Press {key} to set it down in the dark anyway',
+  'hearthScene.place.coldAsk': 'Press {key} to choose this dark spot',
+  'hearthScene.place.road': 'The road runs here. Walk on',
+  'hearthScene.place.hearthstone': 'The hearthstone needs this ground. Walk on',
+  'hearthScene.place.stands': 'The {building} stands here. It can be moved from your plans',
+  'hearthScene.place.ends': 'The meadow ends here. Walk back',
+  'hearthScene.place.wild.berries': 'Berries grow here. Walk on',
+  'hearthScene.place.wild.wood': 'A tree grows here. Walk on',
+  'hearthScene.place.wild.stone': 'A rock sits here. Walk on',
+  'hearthScene.place.wild.fibre': 'Reeds grow here. Walk on',
+  'hearthScene.place.wild.ore': 'An ore rock sits here. Walk on',
   'hearthScene.place.set': 'The {building} plan is set down.',
   'hearthScene.place.setFree': 'The {building} plan is set down. The first nest is free.',
+  'hearthScene.move.button': 'Move a building',
+  'hearthScene.move.why': 'No room? Any building can be moved. It costs nothing and loses nothing.',
+  'hearthScene.move.choose': 'Walk up to the building you want to move',
+  'hearthScene.move.lift': 'Press {key} to lift the {building}',
+  'hearthScene.move.stop': 'Press {key} to leave them where they are',
+  'hearthScene.move.carry': 'Walk to carry the {building}. Set it down anywhere free',
+  'hearthScene.move.set': 'Press {key} to set it down',
+  'hearthScene.move.back': 'Press {key} to put it back',
+  'hearthScene.move.done': 'The {building} stands here now.',
+  'hearthScene.move.handsFull': 'Your hands are full. Set the building down or put it back first',
+  'hearthScene.move.dark':
+    'The {building} stands in the dark. Move it into the light, or raise the hearth.',
+
+  // ── The hearth gains a level (D-049, D-050) ────────────────────────────────────────
+  'hearthScene.level.room': 'The light reaches further: room for {n} more buildings',
+  'hearthScene.level.further': 'The light reaches further',
+  'hearthScene.level.slot': 'Another blessing slot is open',
+  'hearthScene.level.plan': 'You can build a {building}',
+  'hearthScene.level.lights': 'Level {next} lights {n} more cells',
+  'hearthScene.level.lightsOne': 'Level {next} lights 1 more cell',
+  'hearthScene.level.gives': 'Level {next} gives room for {n} more buildings.',
+  'hearthScene.level.givesLittle': 'Level {next} pushes the light a little further.',
+  'hearthScene.level.needs': '{n} more warmth lights level {next}.',
+  'hearthScene.level.raises':
+    "What warms it: light you bring home ({light} each), a keeper at home ({keeper}), a building or a level of one ({building}), a step of a keeper's mastery ({mastery}), a step of gear ({gear}).",
 
   // ── Small notices ──────────────────────────────────────────────────────────────────
   'hearthScene.toast.stored': '{goods} to the store',
@@ -196,6 +235,10 @@ export const HEARTH_SCENE_KEYS = {
   'hearthScene.prompt.signTurnBack': 'interact',
   'hearthScene.place.coldConfirm': 'confirm',
   'hearthScene.place.coldAsk': 'confirm',
+  'hearthScene.move.lift': 'confirm',
+  'hearthScene.move.stop': 'build',
+  'hearthScene.move.back': 'build',
+  'hearthScene.move.set': 'confirm',
 } as const satisfies Partial<
   Record<HearthSceneLineId, 'interact' | 'build' | 'confirm' | 'strike'>
 >;

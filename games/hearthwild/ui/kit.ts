@@ -156,8 +156,14 @@ export function padLabel(ctx: GameCtx, action: Action): string | null {
   // not a pad button, and "Q" on a pad glyph would be a lie.
   if (!glyph || (glyph.kind !== 'button' && glyph.kind !== 'axis')) return null;
   const index = /^Button (\d+)$/.exec(glyph.label)?.[1];
-  return (index !== undefined && PAD_NAMES[Number(index)]) || glyph.label;
+  if (index !== undefined) return PAD_NAMES[Number(index)] || glyph.label;
+  // A stick pressed in has one name on every pad. A family that calls it "RS" uses the same
+  // two letters for moving the stick, and Plans is a press, not a push.
+  return (glyph.kind === 'button' && STICK_PRESS[glyph.label]) || glyph.label;
 }
+
+/** A pad family's name for a stick pressed in, and the one name this game gives it. */
+const STICK_PRESS: Readonly<Record<string, string>> = { LS: 'L3', RS: 'R3' };
 
 /**
  * A glyph set from literal labels (for composites such as "W A S D"). `touch` is what a finger

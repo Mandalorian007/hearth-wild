@@ -13,6 +13,8 @@ import { stepBoss } from './boss';
 import {
   addTelegraph,
   applyPush,
+  cancelTelegraphsOf,
+  companionMode,
   damageHollow,
   emit,
   findHollow,
@@ -88,7 +90,7 @@ function beginAttack(s: CombatState, h: Hollow): void {
  * A stilled companion keeps out of the fight for as long as it lasts: when the traveller or the
  * Warden comes near, it shuffles off, so "out of the fight" is never said from inside it.
  */
-function keepAside(s: CombatState, h: Hollow, dt: number): void {
+function keepAside(s: CombatState, h: Hollow, dt: number, room: number): void {
   const t = s.traveller;
   const w = findHollow(s, s.wardenId);
   let nx = t.x;
@@ -102,7 +104,7 @@ function keepAside(s: CombatState, h: Hollow, dt: number): void {
       ny = w.y;
     }
   }
-  if (near >= WARDEN_RULES.keepAside) return;
+  if (near >= room) return;
   const edge = 150;
   // Away from whoever is nearest; along the wall when a wall is in the way.
   let ax = near > 0.001 ? (h.x - nx) / near : 1;
@@ -207,6 +209,19 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
   const def = HOLLOW_DEFS[kind];
   h.stateT += dt;
 
+  // A companion the Warden holds back, or one that will not strike, stands out of the fight.
+  if (h.companion && h.state !== 'still' && h.state !== 'warmed' && h.state !== 'rising') {
+    const mode = companionMode(s);
+    if (mode !== 'free') {
+      if (hasTelegraph(s, h.id)) cancelTelegraphsOf(s, h.id);
+      if (h.state !== 'approach') setState(h, 'approach', 0);
+      face(h, t.x, t.y);
+      if (s.status === 'active')
+        keepAside(s, h, dt, mode === 'refuses' ? WARDEN_RULES.refuseAside : WARDEN_RULES.keepAside);
+      return;
+    }
+  }
+
   switch (h.state) {
     case 'rising':
       if (h.stateT >= h.stateDuration) setState(h, 'approach', 0);
@@ -222,7 +237,7 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
         h.x = h.fromX + (h.toX - h.fromX) * e;
         h.y = h.fromY + (h.toY - h.fromY) * e;
         resolveBody(s, h);
-      } else if (h.companion && s.status === 'active') keepAside(s, h, dt);
+      } else if (h.companion && s.status === 'active') keepAside(s, h, dt, WARDEN_RULES.keepAside);
       return;
     case 'warmed':
     case 'kneel':
@@ -303,7 +318,8 @@ export function stepHollows(s: CombatState, dt: number): void {
       const r = HOLLOW_RULES.wickRadius + h.radius;
       const dx = w.x - h.x;
       const dy = w.y - h.y;
-      if (dx * dx + dy * dy <= r * r) {
+      // A Warden is lit by any cold wick of its own, wherever in its arena it stands.
+      if (h.boss ? w.encounter === h.encounter : dx * dx + dy * dy <= r * r) {
         h.shielded = true;
         break;
       }

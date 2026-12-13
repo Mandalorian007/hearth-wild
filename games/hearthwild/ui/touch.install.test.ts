@@ -386,6 +386,10 @@ describe('the touch layer', () => {
     expect(css('--hw-touch-left-w')).toBeCloseTo(k.stick.right - FRAME.left, 0);
     expect(css('--hw-touch-right-w')).toBeCloseTo(FRAME.right - k.buttons.left, 0);
     expect(css('--hw-touch-right-h')).toBeGreaterThan(100);
+    // The buttons' corner is as tall as Use's place above them: what is lifted clear of the
+    // corner (the road's arrow) is clear of Use too.
+    expect(k.use.top).toBeLessThan(k.buttons.top);
+    expect(css('--hw-touch-right-h')).toBeCloseTo(FRAME.bottom - k.use.top, 0);
     // A panel over the field: the hands hide and cover nothing.
     r.stack.hasModal = true;
     r.frame();

@@ -136,9 +136,19 @@ describe('what the chip says about gear', () => {
     ended: false,
     ...over,
   });
-  const REST: Goal = { step: 'rest' };
-  const ROAD: Goal = { step: 'takeRoad', working: false };
+  const REST: Goal = { step: 'rest', whole: false, building: null, res: null, short: 0 };
+  const ROAD: Goal = { step: 'takeRoad', working: false, building: null, res: null, short: 0 };
   const help: Goal = { step: 'helpGear', gear: 'cloak', level: 1, uid: 3 };
+
+  it('lets a plan that waits on goods speak first', () => {
+    const state = home(['tumblemoss'], { fibre: 0 });
+    build(state, 'gardenBed');
+    state.gear.staff = 1;
+    const say = newGearSay();
+    const goal: Goal = { ...REST, building: 'sawmill', res: 'wood', short: 4 };
+    expect(gearGoal(goal, state, view({ next: null }), say)).toBe(goal);
+    expect(say.kind).toBeNull();
+  });
 
   it('leaves every nearer goal alone', () => {
     const state = home();
@@ -152,7 +162,7 @@ describe('what the chip says about gear', () => {
   it('never asks for a hand at the bench: it sends the traveller out (D-049.5)', () => {
     const state = home(['twigjack']);
     const say = newGearSay();
-    expect(gearGoal(help, state, view(), say)).toEqual({ step: 'takeRoad', working: true });
+    expect(gearGoal(help, state, view(), say)).toMatchObject({ step: 'takeRoad', working: true });
     expect(say).toMatchObject({ kind: 'road', gear: 'cloak', level: 1 });
     // No road left: rest with keepers home, stay with none. The guide's own words stand.
     expect(gearGoal(help, state, view({ next: null }), say).step).toBe('rest');
@@ -185,9 +195,7 @@ describe('what the chip says about gear', () => {
     expect(state.nodes.some((n) => n.res === 'wood')).toBe(true);
     expect(
       gearGoal({ step: 'stay' }, state, view({ next: null, freed: ['cinderSteps'] }), say),
-    ).toEqual({
-      step: 'rest',
-    });
+    ).toMatchObject({ step: 'rest' });
     expect(say.kind).toBe('restFor');
   });
 

@@ -67,7 +67,9 @@ export const TOUCH_LINES = {
   'touch.how.col': 'Touch',
   'touch.how.move': 'Drag a thumb on the left, or tap the ground (Settings)',
   'touch.how.blessings': 'Tap its picture',
-  'touch.how.menus': 'Tap what you want. Tap outside a page to close it.',
+  // A page after a fight (a fall, a homecoming) ignores a tap outside it (D-044, press guard).
+  'touch.how.menus':
+    'Tap what you want. Tap outside a page to close it. A page after a fight closes only by its button.',
 } as const;
 
 registerLines(TOUCH_LINES);
@@ -878,6 +880,11 @@ const CSS = /* css */ `
 .tc-overlay[data-units="css"][data-form-factor] .tc-layer[data-layer="panels"] .tc-panel {
   box-sizing: border-box; max-width: calc(100vw - 16px); min-width: 0; overscroll-behavior: contain;
 }
+/* How to play on a phone: the page is narrow, so the table shows one column, for the hand in
+   use (a pad paired with a phone has no keyboard beside it), and what a row does may wrap. */
+.tc-overlay[data-units="css"][data-form-factor^="phone"][data-device="gamepad"] .hw-controls [data-col="keys"],
+.tc-overlay[data-units="css"][data-form-factor^="phone"]:not([data-device="gamepad"]) .hw-controls [data-col="pad"] { display: none; }
+.tc-overlay[data-units="css"][data-form-factor^="phone"] .hw-controls tbody th { white-space: normal; }
 
 /* Portrait: one gentle page. */
 .tc-overlay .hw-rotate {
@@ -1053,7 +1060,8 @@ export function touchSettingsSection(ctx: GameCtx): HTMLElement {
  * The same, as CSS lengths on the overlay root, for HUD rules: `--hw-touch-left-w` and
  * `--hw-touch-left-h` are how far the controls in the frame's bottom left corner reach into the
  * frame (right and up from that corner); `--hw-touch-right-w` and `--hw-touch-right-h` the same
- * for the bottom right. Whichever hand is set, `0px` while the hands are hidden. For example
+ * for the bottom right. The buttons' corner is as tall as Use's place above them (its width is
+ * the buttons' own). Whichever hand is set, `0px` while the hands are hidden. For example
  * `right: max(16px, calc(var(--hw-touch-right-w, 0px) + 12px))`.
  */
 export interface TouchKeepOut {
@@ -1858,10 +1866,14 @@ export function installTouch(ctx: GameCtx): TouchControls {
     const leftBox = leftHanded ? keep.buttons : keep.stick;
     const rightBox = leftHanded ? keep.stick : keep.buttons;
     const has = (b: Box): boolean => b.right > b.left;
+    // Use stands above the buttons, on their side: that corner is as tall as Use's place, so
+    // what a scene lifts clear of the corner (the road's arrow) never lands under Use.
+    const top = (b: Box): number =>
+      b === keep.buttons && has(keep.use) ? Math.min(b.top, keep.use.top) : b.top;
     setVar(0, '--hw-touch-left-w', has(leftBox) ? leftBox.right - fl : 0);
-    setVar(1, '--hw-touch-left-h', has(leftBox) ? fb - leftBox.top : 0);
+    setVar(1, '--hw-touch-left-h', has(leftBox) ? fb - top(leftBox) : 0);
     setVar(2, '--hw-touch-right-w', has(rightBox) ? fr - rightBox.left : 0);
-    setVar(3, '--hw-touch-right-h', has(rightBox) ? fb - rightBox.top : 0);
+    setVar(3, '--hw-touch-right-h', has(rightBox) ? fb - top(rightBox) : 0);
   };
 
   // ---- layout ----

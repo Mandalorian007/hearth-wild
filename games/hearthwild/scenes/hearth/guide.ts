@@ -7,7 +7,9 @@
  */
 import { HEARTH } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
+import { REGION_NODES } from '../../content/regions';
 import {
+  availablePlans,
   blessingStatus,
   craftAt,
   gearRows,
@@ -30,10 +32,13 @@ import {
   BLESSING_OF_KEEPER,
   type BlessingId,
   type BuildingId,
+  type DestinationId,
   type GearId,
   JOBS_OF_KEEPER,
   type KeeperId,
+  REGIONS,
   RESOURCES,
+  type RegionId,
   type ResourceId,
 } from '../../rules/types';
 
@@ -66,8 +71,25 @@ export type Goal =
   | { step: 'helpGear'; gear: GearId; level: number; uid: number }
   | { step: 'gatherForGear'; gear: GearId; level: number; res: ResourceId; short: number }
   | { step: 'haul'; uid: number }
-  | { step: 'takeRoad'; working: boolean }
-  | { step: 'rest' }
+  /**
+   * `res`: a plan waits on goods the meadow has none of (`short` more, for `building`), so the
+   * chip can name the good and the road that has it. null when no plan waits.
+   */
+  | {
+      step: 'takeRoad';
+      working: boolean;
+      building: BuildingId | null;
+      res: ResourceId | null;
+      short: number;
+    }
+  /** `whole`: nothing is left to set down, raise or upgrade, so the chip stops asking. */
+  | {
+      step: 'rest';
+      whole: boolean;
+      building: BuildingId | null;
+      res: ResourceId | null;
+      short: number;
+    }
   | { step: 'stay' };
 
 export type GoalStep = Goal['step'];
@@ -218,6 +240,50 @@ export function shortFor(
   return null;
 }
 
+/**
+ * A plan or an upgrade that could be set down but for goods: the first on the build list, and
+ * the first good it is short of. null when every open row can be paid for (or none is open).
+ */
+export function planWaiting(
+  state: HearthState,
+): { building: BuildingId; res: ResourceId; short: number } | null {
+  for (const row of availablePlans(state)) {
+    if (row.locked || row.affordable) continue;
+    for (const res of RESOURCES) {
+      const need = row.cost[res] ?? 0;
+      if (need > state.stock[res]) {
+        return { building: row.kind, res, short: need - state.stock[res] };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The hearth is whole: keepers at home, and nothing left to set down, raise, upgrade or make
+ * (a row still locked by the hearth's level counts as left).
+ */
+export function hearthWhole(state: HearthState): boolean {
+  if (state.keepers.length === 0 || state.gearQueue.length > 0) return false;
+  if (state.buildings.some((b) => underWork(b))) return false;
+  return availablePlans(state).length === 0;
+}
+
+/**
+ * Where the road has a good: the road ahead when its glades grow it, else the first freed
+ * region that does (walked again). null when no road in reach has any.
+ */
+export function roadWith(
+  res: ResourceId,
+  ahead: DestinationId | null,
+  freed: readonly string[],
+): { region: RegionId; again: boolean } | null {
+  const has = (r: RegionId): boolean => REGION_NODES[r].some((n) => n[0] === res);
+  for (const r of REGIONS) if (r === ahead && has(r)) return { region: r, again: false };
+  for (const r of REGIONS) if (freed.includes(r) && has(r)) return { region: r, again: true };
+  return null;
+}
+
 /** Goods waiting at a worksite before the chip asks the traveller to carry them. */
 const HAUL_WORTH = 4;
 
@@ -304,9 +370,16 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
   const making = gearBeingMade(state);
   if (making) return { step: 'helpGear', ...making };
 
+  // Nothing at home to do. A plan waiting on goods the meadow has none of is named, so the
+  // chip can say which road has them; a hearth with nothing left to build says so.
   const working = workUnderWay(state);
-  if (view.roadAhead) return { step: 'takeRoad', working };
-  return state.keepers.length > 0 ? { step: 'rest' } : { step: 'stay' };
+  const wait = planWaiting(state);
+  const building = wait?.building ?? null;
+  const res = wait?.res ?? null;
+  const short = wait?.short ?? 0;
+  if (view.roadAhead) return { step: 'takeRoad', working, building, res, short };
+  if (state.keepers.length === 0) return { step: 'stay' };
+  return { step: 'rest', whole: wait === null && hearthWhole(state), building, res, short };
 }
 
 /** Gear in the making at a bench: hands there make it go faster. */

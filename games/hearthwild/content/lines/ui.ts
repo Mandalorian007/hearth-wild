@@ -87,7 +87,6 @@ export const UI = {
   'ui.hearthstone.bench': 'On the bench',
   'ui.hearthstone.benchEmpty': 'Every blessing you have is carried.',
   'ui.hearthstone.slot': 'Slot {slot}',
-  'ui.hearthstone.slotEmpty': 'Empty. Choose a blessing from the bench.',
   'ui.hearthstone.unopened': 'Unopened',
   'ui.hearthstone.opensAt': 'Hearth level {rank}',
   'ui.hearthstone.opensWithKeeper': 'Opens when a keeper comes home',
@@ -96,7 +95,6 @@ export const UI = {
   'ui.hearthstone.carry': 'Carry',
   'ui.hearthstone.setDown': 'Set down',
   'ui.hearthstone.rest': 'Rest until morning',
-  'ui.hearthstone.rest.hint': 'The keepers eat, sleep and wake. Your flame is full again.',
   'ui.hearthstone.gear': 'Gear from the hearth',
 
   // ------------------------------------------------------------------ plans panel (build)

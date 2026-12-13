@@ -12,14 +12,13 @@ export const LINES = {
 
   // The Warden's bar: how far along, and why a swing did nothing.
   'expedition.warden.round': 'Round {n} of {m}',
+  'expedition.warden.act': 'Act {n} of {m}',
+  'expedition.warden.closed': 'Guard closed: answer its move',
+  'expedition.warden.open': 'Open: strike now',
+  'expedition.warden.snagged': 'Snagged: strike now',
   'expedition.warden.shell': 'Stone shell: land all three swings',
   'expedition.warden.wick': 'Lit by a cold wick: snuff it',
-  'expedition.warden.open': 'Your hits count. The Hollow beside it is no shield',
-  'expedition.warden.hits': 'Your hits count',
-  // Between its moves the Warden is spent for a moment: that is when to strike.
-  'expedition.warden.tired': 'It is tired: strike now',
-  'expedition.warden.tired.beside': 'It is tired: strike now. The Hollow beside it is no shield',
-  'expedition.warden.winding': 'It is winding up: step clear of the frost',
+  'expedition.companion.refuses': '{name} will not strike. Leave it be',
   'expedition.companion.down': '{name}: out of the fight',
   'expedition.flame.gain': '+{n}',
 
@@ -96,7 +95,7 @@ export const LINES = {
     'Strike the Hollow. Tap or hold (a click strikes too): you turn to the nearest one.',
   'expedition.lesson.briar': 'Frost patches hold you where you stand. Step off before the lash.',
   'expedition.lesson.sluice': 'Waves roll out and push you back. Sidestep through them.',
-  'expedition.lesson.ashmother': 'Her flame leaves the ground burning. Keep off it.',
+  'expedition.lesson.ashmother': 'Her flame leaves the ground burning. Go round her, not away.',
   'expedition.lesson.ringwright': 'All six rings. Empty the frost bar to crack them one by one.',
   'expedition.low.eat': 'Your flame is low. Eat a berry ({key}).',
   'expedition.low.drink': 'Your flame is low. Drink a tonic ({key}).',

@@ -14,7 +14,7 @@ export const SHELL_LINES = {
   // How to play, where no key or button does a thing in the place the player is in.
   'shell.notHere': 'Not in this place',
   // How to play, the touch column: the Use button shows what it will do, not the word "Use".
-  'shell.touchUse': 'The gold button. It names what it does here: Gather, Talk, Open.',
+  'shell.touchUse': 'The gold button. It names what it does here: Gather, Light, Open.',
   'shell.back': 'Back',
   'shell.panel.more': 'More below',
 
@@ -87,11 +87,13 @@ export const SHELL_LINES = {
   'shell.how.blessings': 'Blessings',
   'shell.how.eat': 'Eat a berry',
   'shell.how.build': 'Plans, at the hearth',
+  'shell.how.build.pad': '(press the right stick)',
   'shell.how.ledger': 'Keeper ledger',
   'shell.how.pause': 'Pause',
   'shell.how.menus': 'In menus',
   'shell.how.menus.keys': 'Arrows, then Enter. Esc goes back.',
-  'shell.how.menus.pad': 'D-pad, then A. B goes back.',
+  // `{confirm}` and `{cancel}` are the pad's own names for those buttons (A and B, Cross and Circle).
+  'shell.how.menus.pad': 'D-pad or stick to move. {confirm} chooses, {cancel} goes back.',
 
   'shell.story.turn': 'Turn the page',
   'shell.story.last': 'Begin',

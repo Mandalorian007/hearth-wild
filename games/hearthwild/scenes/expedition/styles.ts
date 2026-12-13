@@ -67,13 +67,50 @@ const CSS = `
 }
 .tc-overlay .hwx-guard[data-shut] { outline: 3px solid var(--hw-text); outline-offset: 2px; }
 .tc-overlay .hwx-guard[data-block] { animation: hwx-block 0.3s linear; }
+/* Open: the one time the Warden carries gold. The bar is rimmed gold and a gold line under it
+   runs out with the opening. */
+.tc-overlay .hwx-guard[data-open] { outline: 4px solid var(--hw-glow); outline-offset: 2px; }
+.tc-overlay .hwx-open { width: 560px; height: 8px; margin-top: -4px; background: #1f1a28; border-radius: 4px; overflow: hidden; --v: 0; }
+.tc-overlay .hwx-open > span { display: block; height: 100%; width: calc(100% * var(--v)); background: var(--hw-glow); }
+.tc-overlay .hwx-open[data-off] { opacity: 0; }
+.tc-overlay[data-form-factor^="phone"] .hwx-open { width: 600px; height: 10px; }
+.tc-overlay .hwx-guard-note[data-guard="closed"] { color: var(--hw-text); background: #1f1a28; border-color: #8b8494; }
+.tc-overlay .hwx-guard-note[data-guard="snagged"] { padding: 0 6px; color: var(--hw-glow); background: none; border-color: transparent; }
+/* A Warden's line, said in the top third under the strip. It never takes a tap. */
+.tc-overlay .hwx-say-top { position: absolute; left: 0; right: 0; top: 232px; display: flex; justify-content: center; pointer-events: none; }
+.tc-overlay[data-form-factor^="phone"] .hwx-say-top { top: 262px; }
+.tc-overlay .hwx-say-top .hwx-caption { padding: 8px 26px; }
+/* Hit numbers: gold, small, rising from where the strike landed. */
+.tc-overlay .hwx-nums { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.tc-overlay .hwx-num {
+  position: absolute; left: 0; top: 0; --x: 0; --y: 0; white-space: nowrap;
+  font-size: 34px; font-weight: 700; line-height: 1; color: var(--hw-glow);
+  text-shadow: -2px -2px 0 #1f1a28, 2px -2px 0 #1f1a28, -2px 2px 0 #1f1a28, 2px 2px 0 #1f1a28, 0 3px 0 #1f1a28, 0 0 8px #1f1a28;
+  opacity: 0;
+}
+.tc-overlay .hwx-num[data-heavy] { font-size: 40px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-num { font-size: 40px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-num[data-heavy] { font-size: 52px; }
+.tc-overlay .hwx-num[data-go="a"] { animation: hwx-num-a 0.7s ease-out; }
+.tc-overlay .hwx-num[data-go="b"] { animation: hwx-num-b 0.7s ease-out; }
+@keyframes hwx-num-a {
+  0% { opacity: 0; transform: translate(calc(var(--x) * var(--tc-unit, 1px) - 50%), calc(var(--y) * var(--tc-unit, 1px))); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * var(--tc-unit, 1px) - 50%), calc((var(--y) - 70) * var(--tc-unit, 1px))); }
+}
+@keyframes hwx-num-b {
+  0% { opacity: 0; transform: translate(calc(var(--x) * var(--tc-unit, 1px) - 50%), calc(var(--y) * var(--tc-unit, 1px))); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--x) * var(--tc-unit, 1px) - 50%), calc((var(--y) - 70) * var(--tc-unit, 1px))); }
+}
+@media (prefers-reduced-motion: reduce) { .tc-overlay .hwx-num { animation-duration: 0.5s; } }
 @keyframes hwx-block { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 50% { transform: translateX(8px); } 80% { transform: translateX(-4px); } }
 .tc-overlay .hwx-guard-note {
   align-self: center; font-size: 24px; font-weight: 700; line-height: 1.2; padding: 5px 18px; text-align: center; white-space: nowrap;
   color: var(--hw-ink); background: var(--hw-paper); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
   transition: transform 90ms ease-out;
 }
-.tc-overlay .hwx-guard-note:is([data-guard="open"], [data-guard="hits"]) { padding: 0 6px; font-size: 24px; font-weight: 700; color: var(--hw-glow); background: none; border-color: transparent; }
+.tc-overlay .hwx-guard-note[data-guard="open"] { padding: 0 6px; font-size: 24px; font-weight: 700; color: var(--hw-glow); background: none; border-color: transparent; }
 /* On a phone the strip is the one thing at the top that must be read mid-fight: it grows. */
 .tc-overlay[data-form-factor^="phone"] .hwx-tc { left: 420px; right: 540px; top: 16px; }
 .tc-overlay[data-form-factor^="phone"] .hwx-warden { padding: 10px 16px 12px; gap: 8px; }
@@ -167,6 +204,8 @@ const CSS = `
   background: rgba(31, 26, 40, 0.86); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
   color: var(--hw-text); font-size: 30px; line-height: 1.3;
 }
+.tc-overlay[data-form-factor^="phone"] .hwx-caption { font-size: 38px; max-width: 820px; padding: 10px 22px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-caption b { font-size: 30px; }
 .tc-overlay .hwx-caption b { display: block; font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 26px; color: var(--hw-glow); }
 
 .tc-overlay .hwx-banner {

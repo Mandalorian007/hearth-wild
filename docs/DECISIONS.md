@@ -356,3 +356,24 @@ code as it is.
 - **Decision:** In the meadow a berry leaves the pack only when it is taken gladly or set down. An offer while the creature looks away keeps the berry, earns nothing, stops trust growing for that look, and a second one in the same look startles it. Only berries light the "In a row" pips. With no berries the meadow says an open hand works and takes longer, and no berry is drawn. The line, the number and the pose always agree in the same step.
 - **Why:** Two cold reviews: a "+1" after a bad press, a stale line against the picture, a traveller holding a berry the pack lacked, and all berries spent at once by a thumb's habit on touch.
 - **Source:** `docs/workstreams/meadow-r6.md`.
+
+## D-052 The road has a shape, and seven ways of being crossed
+- **Date:** 2026-12-13
+- **Status:** Accepted; building (round 8)
+- **Decision:** Every stage is authored: its own size, start, exit, walls and route, gather spots along the way and in side pockets, two to four packs, and no pack within 600 px of the start. Seven traversal elements (edges and forks, wind lanes, waystones and gates, murk, pulsing ground in five skins, the front, the stray) use the existing controls only; each stage introduces at most one, shown alone and safe first; each affects Hollows as it affects the traveller. Frost marks only what takes flame. The road cannot end a run by itself (chill stops at a quarter flame, the slide settles after three catches, pulse harm is capped on a first visit). Some stages are reached, not cleared, and side packs are optional. Late glades lose 5 to 12 Hollows to pay for the new beats. Walls block Hollows; one blocked for 2 s walks to the route. A road's ceiling is 240 s (already moved for the Warden duels), and under 15% of a stage comes after its last Hollow. The Ringworks gets "The six rooms" before the Ringwright, which also answers its short length.
+- **Why:** The player: "we need a bit more interesting level traversals they are all the same." Measured: all 14 glades are one 3000×1700 flat shape with three packs in a row, the first fight starts 0.6 s after arriving, and 30 to 50% of a glade is the walk back for goods.
+- **Source:** `docs/design/traversal.md`, `docs/workstreams/design-r8b.md`.
+
+## D-053 The traveller carries no goods at the hearth
+- **Date:** 2026-12-13
+- **Status:** Accepted; builds after craft-r7 merges (amends D-042)
+- **Decision:** What hands gather is in the store at once, berries included. The traveller holds no goods at home: the road sign packs the pack by the existing rule and leftovers go back to the store at homecoming; the pack chip at home reads "For the road: n of m". What a building makes waits there and only keepers move it: the hauler all day, and at dusk every keeper brings one load of its own goods to the store before anyone eats. The "carry to the store" verb, prompt, chip step and hint are removed. A place has one verb that does not change with what waits there. `docs/design/no-carry.md` numbers these D-052 to D-054; its ten open questions are decided as it recommends.
+- **Why:** The player: "carry to store is confusing… I would prefer players carry no goods around seems like a task pets are good for and makes interactions more confusing." Measured: under the dusk-load rule the largest milestone move is 0.03 day, and a hauler set to other work no longer costs suppers.
+- **Source:** `docs/design/no-carry.md`.
+
+## D-054 Nothing is shown before it works
+- **Date:** 2026-12-13
+- **Status:** Accepted; builds with D-053
+- **Decision:** A control, slot, counter, row or key hint appears only when it can be used, and arrives as a `showMoment` that says what it does. Words may promise (a cost may name tonics); controls may not. Applies to the tonics row in the store, the Plans and Ledger buttons before the first keeper, shut blessing slots on the bar, the pack chip, gear rows whose makers are not home, and How to play rows.
+- **Why:** The player: "Tonics are shown from beginning, but don't seem to work till pelican or something?" A tonic needs the third keeper and a still (day 6.6).
+- **Source:** `docs/design/no-carry.md`.

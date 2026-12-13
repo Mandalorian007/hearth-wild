@@ -5,7 +5,7 @@ import { BLESSING_META } from './blessings';
 import { HOLLOW_DEFS, HOLLOW_KINDS, TWIST_OF, TWISTS } from './enemies';
 import { COMBAT_LINES, combatLine, isCombatLine } from './lines/combat';
 import { ALL_STAGES, REGION_LIGHT, REGION_NODES, regionLoot, STAGES, stageById } from './regions';
-import { MOVE_RULES, WARDEN_DEFS } from './wardens';
+import { MOVE_OPEN, MOVE_RULES, WARDEN_DEFS } from './wardens';
 
 const DESTINATIONS: DestinationId[] = [...REGIONS, 'ringworks'];
 
@@ -131,7 +131,8 @@ describe('Hollows, Wardens and lines', () => {
       }
       expect(isCombatLine(`companion.${w.id}.name`)).toBe(true);
       for (const phase of w.phases) {
-        for (const move of phase.moves) expect(MOVE_RULES[move], move).toBeDefined();
+        for (const move of [...phase.moves, ...(phase.intro ?? [])])
+          expect(MOVE_OPEN[move], move).toBeDefined();
       }
     }
     expect(WARDEN_DEFS.ashmother.ending).toBe('ringReturn');

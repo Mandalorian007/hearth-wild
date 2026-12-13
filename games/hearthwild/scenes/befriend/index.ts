@@ -127,10 +127,6 @@ const CSS = /* css */ `
 /* An empty pack is said plainly, not dimmed. */
 .tc-overlay .hw-befriend[data-berries="0"] .hwx-pack.hwm-pack { opacity: 1; }
 .tc-overlay .hwm-pack [hidden] { display: none; }
-/* Touch: Use is lit only while a tap would be taken. Otherwise it is plain paper, plainly not live. */
-.tc-overlay .hw-touch[data-scene="befriend"] .hw-tb[data-touch="interact"]:not([data-live]):not([data-down]) {
-  opacity: calc(var(--ta, 0.9) * 0.4); background: var(--hw-paper); box-shadow: 0 4px 0 var(--hw-ink);
-}
 .tc-overlay .hwm-streak i { width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--hw-ink); background: rgba(31, 26, 40, 0.6); }
 .tc-overlay .hwm-streak i[data-on] { background: var(--hw-glow); box-shadow: 0 0 10px rgba(255, 217, 131, 0.9); }
 .tc-overlay[data-reduced-motion] .hwm-trust .hwm-bar { animation: none; }
@@ -682,15 +678,13 @@ class BefriendScene implements GameScene {
     const at = text.indexOf('{key}');
     if (at < 0) el = chip(text);
     else {
-      el = chip(
-        h(
-          'span',
-          { class: 'hwx-row' },
-          h('span', null, text.slice(0, at).trim()),
-          keyGlyph(this.ctx, 'interact'),
-          h('span', null, text.slice(at + 5).trim()),
-        ),
-        'lantern',
+      // The words and the glyph are the chip's own children (it is a row itself): the touch
+      // layer reads a chip that way to name the glyph by its verb, "Offer", as the button is.
+      el = chip('', 'lantern');
+      el.replaceChildren(
+        h('span', null, text.slice(0, at).trim()),
+        keyGlyph(this.ctx, 'interact'),
+        h('span', null, text.slice(at + 5).trim()),
       );
     }
     el.setAttribute('role', 'status');

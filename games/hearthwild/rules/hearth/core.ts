@@ -279,9 +279,14 @@ function overlaps(
   return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
+/** Radius of the warm circle (px) at a hearth level, with `kindle` 0..1 of Kilnback's kindling. */
+export function radiusAt(rank: number, kindle = 0): number {
+  return HEARTH.warmBase + HEARTH.warmPerRank * (rank - 1) + HEARTH.warmKindle * kindle;
+}
+
 /** Radius of the hearthstone's own warm circle (px): rank and kindling widen it. */
 export function warmRadius(state: HearthState): number {
-  return HEARTH.warmBase + HEARTH.warmPerRank * (state.rank - 1) + HEARTH.warmKindle * state.kindle;
+  return radiusAt(state.rank, state.kindle);
 }
 
 /** Whether a spot's middle is inside the hearthstone's circle (lamps not counted). */
@@ -301,12 +306,14 @@ export function isLit(state: HearthState, b: BuildingState): boolean {
 /**
  * Whether a plan's footprint fits with its top-left cell at (x, y). `lit` says whether the
  * spot is inside the hearthstone's own light: outside is allowed, and is what a Hollow tests.
+ * `ignoreUid` is a building that does not count as in the way (the one being moved).
  */
 export function canPlace(
   state: HearthState,
   kind: BuildingId,
   x: number,
   y: number,
+  ignoreUid = -1,
 ): { ok: true; lit: boolean } | No {
   const { w, h } = BUILDING_DEFS[kind];
   if (!Number.isInteger(x) || !Number.isInteger(y)) return no('no.bounds');
@@ -318,6 +325,7 @@ export function canPlace(
   const road = ROAD_CELLS;
   if (x <= road.x1 && x + w - 1 >= road.x0 && y + h - 1 >= road.y0) return no('no.road');
   for (const b of state.buildings) {
+    if (b.uid === ignoreUid) continue;
     const d = BUILDING_DEFS[b.kind];
     if (overlaps(x, y, w, h, b.x, b.y, d.w, d.h)) return no('no.blocked');
   }

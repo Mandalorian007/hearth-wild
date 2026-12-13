@@ -67,8 +67,8 @@ export interface GearGoalView {
   ended: boolean;
 }
 
-const ROAD: Goal = { step: 'takeRoad', working: true };
-const REST: Goal = { step: 'rest' };
+const ROAD: Goal = { step: 'takeRoad', working: true, building: null, res: null, short: 0 };
+const REST: Goal = { step: 'rest', whole: false, building: null, res: null, short: 0 };
 const STAY: Goal = { step: 'stay' };
 const KINDS: readonly GearSayKind[] = [
   'road',
@@ -107,6 +107,8 @@ export function gearGoal(goal: Goal, state: HearthState, view: GearGoalView, out
     return state.keepers.length > 0 ? REST : STAY;
   }
   if (goal.step !== 'takeRoad' && goal.step !== 'rest' && goal.step !== 'stay') return goal;
+  // A plan that waits on goods is named by the guide itself (space-r7): building comes first.
+  if (goal.step !== 'stay' && goal.res !== null) return goal;
 
   const waits = gearWaits(state);
   if (waits) {

@@ -17,24 +17,38 @@ Anything the pale frost colour will hurt you.
 | To do this | Keys and mouse | Gamepad | Touch |
 |---|---|---|---|
 | Move | W A S D or arrows | Left stick or d-pad | Drag a thumb on the left, or tap the ground (Settings) |
-| Use (hold to work) | E | A | The gold button that names the job: **Gather**, **Talk**, **Open** (hold it to work) |
+| Use what is at hand (hold to work) | E | A | The gold button. It names what it does here: **Gather**, **Light**, **Open**, and **Offer** in a meadow |
 | Lantern strike | J or left mouse | X | **Strike** |
-| Sidestep | Space | B | **Step** |
+| Sidestep | Space | B | **Sidestep** |
 | Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
-| Eat a berry, on the road | Q | Y | **Eat** |
-| Plans, at the hearth | B | Y | **Plans** |
+| Eat a berry | Q | Y | **Eat** |
+| Plans, at the hearth | B | R3 (press the right stick) | **Plans** |
 | Keeper ledger | Tab | Select | **Ledger** |
-| Pause | Esc | Start | The pause button, top right |
-| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want. Tap outside a page to close it. |
+| Pause | Esc | Start | The round pause button |
+| In menus | Arrows, then Enter. Esc goes back. | D-pad or stick to move. A chooses, B goes back. | Tap what you want. Tap outside a page to close it. A page after a fight closes only by its button. |
 
 A strike finds its own target: the lantern turns to the nearest Hollow in reach, steps in and
-swings, on every device. The mouse or the stick only leans the choice when two are close. With a
-plan in hand, Enter, E, a click or A sets it down where its outline stands, and B or Backspace
-puts it away.
+swings, on every device. The mouse or the stick only leans the choice when two are close.
+
+The buttons are the same at home and on the road. Strike, Sidestep, the blessings and Eat all
+work at the hearth, and nothing you try there is spent: a straw Hollow stands by the hearthstone
+to practise on. Where a place has no button for a thing, the game's own How to play page says
+"Not in this place" in that cell.
+
+With a plan in hand, Enter, E, a click or A sets it down where its outline stands. The Plans
+button (B on the keyboard, R3 on a gamepad) or Backspace puts it away. B on a gamepad is still
+Sidestep, so with a plan in hand it only tells you your hands are full.
+
+A gamepad is named as it is made: an Xbox pad reads A, B, X, Y; a PlayStation pad reads Cross,
+Circle, Square, Triangle; a Nintendo pad reads its own letters, which sit the other way round.
+The table above uses the Xbox names.
 
 Every page has the same shape: its name on top, a body that scrolls, and its buttons held at the
 bottom. Esc (or B on a gamepad) closes one page at a time. When a page asks a question with two
-answers, Left and Right move between them.
+answers, Left and Right move between them. The page that opens after a fight (the report when
+you come home) is the one exception: its buttons wait a second before they take a press, and it
+closes only by its own button, never by Esc or a tap outside, so a press meant for the fight
+cannot turn it.
 
 The game shows the buttons of whatever you used last: keys, a gamepad or touch. You can change
 at any time.
@@ -55,11 +69,12 @@ Hold the device sideways. There are three ways to walk; pick one in Settings, un
   else. Tap to walk works at the hearth, on the road and in a meadow; in a meadow a tap only
   walks, and the offer is always the button.
 
-The buttons are under your other thumb. **Strike** is the big one: hold it to keep swinging. You can also tap a Hollow
-to strike it.
-A gold button appears beside it when you stand by something you can use, and names the job
-("Gather", "Light", "Open"). When it says "hold", keep your thumb on it until the gold ring
-fills; a thumb that slides a little off the button still counts. **Eat** shows how many
+The buttons are under your other thumb: **Strike**, **Sidestep** and **Eat**, at home and on
+the road. **Strike** is the big one: hold it to keep swinging. You can also tap a Hollow to
+strike it. A gold button appears in its own place above them when you stand by something you can
+use, and names the job ("Gather", "Light", "Open"; "Offer" in a meadow). The prompts in the game
+show the same word. When it says "hold", keep your thumb on it until the gold ring fills; a
+thumb that slides a little off the button still counts. **Eat** shows how many
 berries you carry. Only the blessings you carry have a button.
 
 Both thumbs work at once: walk and strike, or walk and hold. Settings also has left-handed
@@ -75,9 +90,11 @@ Touch the keyboard or a gamepad and the buttons step aside; touch the screen and
 - At a building going up, or a bench making gear, the hearth shows how many seconds are left.
   It also says whether a keeper will finish the job without you. Hold **Use** to help and it
   goes faster.
-- Open your **plans** (B, Y on a gamepad, or the Plans button), pick one, and set it down where the ground shows gold.
+- Open your **plans** (B, R3 on a gamepad, or the Plans button), pick one, and set it down where the ground shows gold.
   A place outside the warm light warns you in frost and asks twice: goods left waiting there can
   be snuffed at night.
+- Every fighting button works at home. Try them on the straw Hollow by the hearthstone: it
+  cannot hurt you, and a berry or a blessing tried at home is not spent.
 - At night a Hollow may come to the edge of the light. It cannot hurt you at home. **Strike** it
   as you would on the road (hold to keep swinging) and the hearth takes light back.
 - Each keeper you bring home takes up a kind of work. The **keeper ledger** (Tab) lists who is
@@ -109,7 +126,7 @@ road the keepers go on working, and you read what happened when you come home.
 - A **Warden** has one strip at the top of the screen: its name, its rounds, and its guard. Break
   the guard to end a round. Frost arrows on the ground show where it will dash: step aside.
 - Brambles and puddles are brown, not frost: they slow you and do not hurt.
-- **Eat** (Q) from your pack to bring the lantern back up.
+- **Eat** (Q, Y on a gamepad) from your pack to bring the lantern back up.
 - From the pause menu you can **walk home to the hearth** at any time. You keep what you carry
   and the stages you cleared stay cleared, but it is not free: two days pass at the hearth, and
   the stage you were on starts again. The keepers eat supper from the store each night you are
@@ -121,11 +138,12 @@ road the keepers go on working, and you read what happened when you come home.
 When a Warden's ring is broken, the keeper it held is left in a meadow, frightened. Watch it.
 It looks away, then turns curious; the bubble over its head and the chip by the trust bar say
 which. Walk up while it is curious and stand still while it looks away, or your steps startle
-it. When it is curious and you are inside its ring, tap **Use** to offer a berry from your
-pack. A well-timed berry is worth about three open hands. A berry offered while it looks away
-is wasted (the first time in your first meadow it is free, and the game says why). With no
-berries you offer an open hand, which works more slowly. You cannot fail: a patient traveller
-always makes a friend.
+it. When it is curious and you are inside its ring, press Use (E, A on a gamepad, or the gold
+**Offer** button) to offer a berry from your pack. A berry leaves your pack only when it is
+taken gladly. An offer while it looks away keeps the berry and earns nothing, and trust stops
+growing until it looks at you again; a second one in the same look startles it. Berries taken
+gladly light the "In a row" pips. With no berries you offer an open hand, which works and takes
+longer. You cannot fail: a patient traveller always makes a friend.
 
 ## The last page
 

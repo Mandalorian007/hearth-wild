@@ -15,6 +15,7 @@ import type { StageDef } from '../../content/regions';
 import { MOVE_RULES } from '../../content/wardens';
 import { createRng, range } from '../rng';
 import type { ExpeditionKit } from '../types';
+import { wardenHurt, wardenLanded } from './boss';
 import {
   addHazard,
   addTelegraph,
@@ -247,6 +248,12 @@ function land(s: CombatState, tg: Telegraph): void {
     if (open) applyEffect(s, tg);
   }
   emit(s, { type: 'telegraphLand', id: tg.id, attack: tg.attack, hit });
+  // A Warden's own move: was it answered, and was it turned on the Warden?
+  const w = s.wardenId >= 0 && tg.owners.includes(s.wardenId) ? findHollow(s, s.wardenId) : null;
+  if (w?.boss && isLive(w)) {
+    if (hit) wardenHurt(s, w);
+    wardenLanded(s, w, tg, inside && t.invulnerable <= 0);
+  }
   if (tg.effect === 'gust' && tg.shape.kind === 'band') {
     for (const h of s.hollows) {
       if (isLive(h) && pointInShape(tg.shape, h.x, h.y, h.radius)) {
@@ -312,8 +319,9 @@ function leaveBehind(s: CombatState, tg: Telegraph): void {
   switch (tg.attack) {
     case 'rootPatch': {
       const r = MOVE_RULES.rootPatches;
-      const hz = addHazard(s, 'thorns', { kind: 'circle', x, y, r: r.radius * 0.8 }, r.stay, 0.5);
-      hz.hold = r.hold;
+      // A Warden's patch stays as dull bramble of its own (never frost: it slows, no more).
+      const hz = addHazard(s, 'bramble', { kind: 'circle', x, y, r: r.radius * 0.8 }, r.stay);
+      if (tg.owners.length > 0) hz.owner = tg.owners[0];
       return;
     }
     case 'wave': {

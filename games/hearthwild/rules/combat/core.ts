@@ -12,7 +12,12 @@ import {
   TWIST_RULES,
 } from '../../content/enemies';
 import { isCombatLine } from '../../content/lines/combat';
-import { WARDEN_DEFS, WARDEN_RULES, type WardenId } from '../../content/wardens';
+import {
+  type CompanionMode,
+  WARDEN_DEFS,
+  WARDEN_RULES,
+  type WardenId,
+} from '../../content/wardens';
 import { int, range } from '../rng';
 import type { Shape } from './geom';
 import type {
@@ -23,6 +28,7 @@ import type {
   Hazard,
   HazardKind,
   Hollow,
+  OpenCause,
   Telegraph,
   TelegraphEffect,
 } from './types';
@@ -196,6 +202,19 @@ export function spawnWarden(
     wicks: 0,
     flitCalls: 0,
     quiet: WARDEN_RULES.openingQuiet,
+    openFor: 0,
+    openMax: 0,
+    bonus: 1,
+    unanswered: 0,
+    moveHurt: false,
+    turned: null,
+    intro: 0,
+    introMove: false,
+    links: [],
+    hedges: 0,
+    saidHit: -1000,
+    saidOpened: -1,
+    saidLow: false,
   };
   s.events[s.events.length - 1] = { type: 'spawn', id: w.id, kind: 'warden', x: w.x, y: w.y };
   s.wardenId = w.id;
@@ -233,6 +252,8 @@ export interface TelegraphSpec {
   delay?: number;
   carryX?: number;
   carryY?: number;
+  order?: number;
+  turn?: number;
 }
 
 export function addTelegraph(s: CombatState, spec: TelegraphSpec): Telegraph {
@@ -250,6 +271,8 @@ export function addTelegraph(s: CombatState, spec: TelegraphSpec): Telegraph {
     carryX: spec.carryX ?? 0,
     carryY: spec.carryY ?? 0,
   };
+  if (spec.order !== undefined) tg.order = spec.order;
+  if (spec.turn !== undefined) tg.turn = spec.turn;
   s.telegraphs.push(tg);
   if (tg.t >= 0) emit(s, { type: 'telegraphStart', id: tg.id, attack: tg.attack, heavy: tg.heavy });
   return tg;
@@ -376,6 +399,8 @@ export function staggerHollow(s: CombatState, h: Hollow, seconds: number): void 
   if (h.boss) {
     h.boss.move = null;
     h.boss.stepT = 0.5;
+    h.boss.links.length = 0;
+    h.boss.turned = null;
   }
   setState(h, 'stagger', seconds);
   h.comboHits = 0;
@@ -432,6 +457,11 @@ export function damageHollow(
     emit(s, { type: 'shielded', id: h.id, x: h.x, y: h.y });
     return 0;
   }
+  // A companion that is held back, or will not strike, is not in the fight.
+  if (h.companion && companionMode(s) !== 'free') {
+    if (source !== 'burning') emit(s, { type: 'wardenKnock', id: h.id, x: h.x, y: h.y });
+    return 0;
+  }
   // A full combo is three swings in a row landing on the same Hollow.
   let fullCombo = false;
   if (step >= 0) {
@@ -454,8 +484,13 @@ export function damageHollow(
     if (b.shell === 0) {
       emit(s, { type: 'shellBroken', id: h.id });
       b.shellWait = WARDEN_RULES.shellAgain;
-      staggerHollow(s, h, WARDEN_RULES.shellBrokenStagger);
+      reelOpen(s, h, WARDEN_RULES.shellBrokenStagger, 'shell');
     }
+    return 0;
+  }
+  // The duel: a closed guard takes nothing, and says so every time.
+  if (b && !wardenOpen(h)) {
+    if (source !== 'burning') emit(s, { type: 'wardenKnock', id: h.id, x: h.x, y: h.y });
     return 0;
   }
 
@@ -468,6 +503,7 @@ export function damageHollow(
     }
   }
   if (source === 'strike' && h.rooted > 0) dealt *= 1 + ROOT_SNARE.strikeBonus;
+  if (source === 'strike' && b && b.openFor > 0) dealt *= b.bonus;
 
   let floor = 0;
   if (b) {
@@ -481,6 +517,10 @@ export function damageHollow(
     if (h.hp <= floor + 0.001) {
       if (b.phase >= b.phases - 1) breakWarden(s, h);
       else nextPhase(s, h);
+    }
+    if (!b.saidLow && h.hp > 0 && h.hp <= h.maxHp * WARDEN_RULES.lowLine) {
+      b.saidLow = true;
+      say(s, b.warden, `warden.${b.warden}.low`);
     }
     return dealt;
   }
@@ -517,10 +557,15 @@ function stillCompanion(s: CombatState, h: Hollow): void {
   setState(h, 'still', WARDEN_RULES.asideSeconds);
   emit(s, { type: 'companionStilled', id: h.id });
   const w = findHollow(s, s.wardenId);
-  if (w?.boss && isLive(w)) staggerHollow(s, w, WARDEN_RULES.companionDown);
+  if (w?.boss && isLive(w)) reelOpen(s, w, WARDEN_RULES.companionDown, 'companion');
 }
 
-function breakHollow(s: CombatState, h: Hollow): void {
+/** A Warden's own wave rolls over its cold wick and puts it out. */
+export function drownWick(s: CombatState, h: Hollow): void {
+  if (h.kind === 'wick' && !h.broken) breakHollow(s, h, true);
+}
+
+function breakHollow(s: CombatState, h: Hollow, drowned = false): void {
   const t = s.traveller;
   h.broken = true;
   h.hp = 0;
@@ -532,7 +577,16 @@ function breakHollow(s: CombatState, h: Hollow): void {
   t.light += light;
   t.flame = Math.min(t.maxFlame, t.flame + TRAVELLER.flamePerBreak);
   emit(s, { type: 'lightReturned', x: h.x, y: h.y, flame: TRAVELLER.flamePerBreak, light });
-  if (kind === 'wick') return;
+  if (kind === 'wick') {
+    // The last cold wick of a Warden's put out by hand: it reels, in the dark.
+    const w = drowned || s.wardenId < 0 ? null : findHollow(s, s.wardenId);
+    if (!w?.boss || !isLive(w) || w.encounter !== h.encounter) return;
+    for (const o of s.hollows)
+      if (o !== h && o.kind === 'wick' && !o.broken && o.encounter === h.encounter) return;
+    w.shielded = false;
+    reelOpen(s, w, WARDEN_RULES.wickBrokenStagger, 'wick');
+    return;
+  }
   if (s.twist === 'thorns') {
     const r = TWIST_RULES.thorns;
     const hz = addHazard(
@@ -558,6 +612,59 @@ function breakHollow(s: CombatState, h: Hollow): void {
 
 // ---------------------------------------------------------------- Wardens
 
+/** A Warden's guard can be hurt right now: it is in an opening, or it reels. */
+export function wardenOpen(h: Hollow): boolean {
+  const b = h.boss;
+  return b !== null && ((b.openFor ?? 0) > 0 || h.state === 'stagger');
+}
+
+/** What the Warden's companion does in this phase (`free` when no Warden stands). */
+export function companionMode(s: CombatState): CompanionMode {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  if (!w?.boss) return 'free';
+  return WARDEN_DEFS[w.boss.warden].phases[w.boss.phase]?.companion ?? 'free';
+}
+
+/** The `opened` line: the first time the guard opens by an answer in each phase. */
+function openedLine(s: CombatState, h: Hollow, cause: OpenCause): void {
+  const b = h.boss!;
+  if (cause === 'tired' || cause === 'companion' || b.saidOpened === b.phase) return;
+  b.saidOpened = b.phase;
+  const dry = `warden.${b.warden}.opened.dry`;
+  // Sluice with no wick yet has nothing to mourn: its plain line.
+  if (cause === 'step' && isCombatLine(dry)) say(s, b.warden, dry);
+  else say(s, b.warden, `warden.${b.warden}.opened`);
+}
+
+/** Open a Warden's guard for a while: it kneels, and every hit counts. */
+export function openWarden(
+  s: CombatState,
+  h: Hollow,
+  seconds: number,
+  cause: OpenCause,
+  bonus = 1,
+): void {
+  const b = h.boss!;
+  b.openFor = seconds;
+  b.openMax = seconds;
+  b.bonus = bonus;
+  b.unanswered = 0;
+  setState(h, 'recover', seconds);
+  emit(s, { type: 'wardenOpened', id: h.id, x: h.x, y: h.y, seconds, cause });
+  openedLine(s, h, cause);
+}
+
+/** Knock a Warden reeling: whatever it was doing stops, and it is open for as long as it reels. */
+export function reelOpen(s: CombatState, h: Hollow, seconds: number, cause: OpenCause): void {
+  const b = h.boss!;
+  staggerHollow(s, h, seconds);
+  b.unanswered = 0;
+  b.openFor = 0;
+  b.bonus = 1;
+  emit(s, { type: 'wardenOpened', id: h.id, x: h.x, y: h.y, seconds, cause });
+  openedLine(s, h, cause);
+}
+
 function nextPhase(s: CombatState, h: Hollow): void {
   const b = h.boss!;
   const def = WARDEN_DEFS[b.warden];
@@ -568,6 +675,15 @@ function nextPhase(s: CombatState, h: Hollow): void {
   b.moveIndex = 0;
   b.shell = 0;
   b.shellWait = 0;
+  b.openFor = 0;
+  b.bonus = 1;
+  b.unanswered = 0;
+  b.intro = 0;
+  b.introMove = false;
+  b.turned = null;
+  b.links.length = 0;
+  // A spent ring's cold wicks go out with it.
+  if (spent) for (const o of s.hollows) if (o.encounter === h.encounter) drownWick(s, o);
   staggerHollow(s, h, WARDEN_RULES.phaseStagger);
   b.quiet = spent ? WARDEN_RULES.ringQuiet : WARDEN_RULES.phaseQuiet;
   if (spent) {
@@ -576,7 +692,8 @@ function nextPhase(s: CombatState, h: Hollow): void {
     say(s, b.warden, `warden.${b.warden}.ring.${spent}`);
   }
   emit(s, { type: 'wardenPhase', warden: b.warden, phase: b.phase, phases: b.phases });
-  say(s, b.warden, `warden.${b.warden}.phase${b.phase + 1}`);
+  const line = phase.line === undefined ? `phase${b.phase + 1}` : phase.line;
+  if (line) say(s, b.warden, `warden.${b.warden}.${line}`);
   if (b.phase === b.phases - 1) say(s, b.warden, `warden.${b.warden}.all`);
 }
 
@@ -588,6 +705,8 @@ function breakWarden(s: CombatState, h: Hollow): void {
   h.hp = 0;
   b.move = null;
   b.shell = 0;
+  b.openFor = 0;
+  b.bonus = 1;
   if (def.element && !b.ringsBroken.includes(def.element)) b.ringsBroken.push(def.element);
   for (const tg of s.telegraphs) emit(s, { type: 'telegraphCancel', id: tg.id });
   s.telegraphs.length = 0;
