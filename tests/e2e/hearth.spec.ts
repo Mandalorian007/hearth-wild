@@ -897,6 +897,53 @@ test.describe('the hearth', () => {
     await shot(page, 'hearth-hollow-broken');
   });
 
+  test('the straw Hollow is pointed out: once in a story, and after a change of kit', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    const note = hud(page).locator('.hw-hearth-note');
+    const arrow = hud(page).locator('[data-role="try-arrow"]');
+    const beats = (): Promise<string[]> =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __hw: { save: { get(): { progress: { beats: string[] } } } };
+            }
+          ).__hw.save.get().progress.beats,
+      );
+    // Not said yet, and not over the arrival's own news.
+    await expect(hud(page)).not.toHaveAttribute('data-try', '1');
+    expect(await beats()).not.toContain('hearth.practice');
+
+    // When the news is quiet: where it is, what it is for, and that it is safe. Said once.
+    await expect(note).toContainText('Try your kit on the straw Hollow', { timeout: 25_000 });
+    await expect(hud(page)).toHaveAttribute('data-try', '1');
+    expect(await beats()).toContain('hearth.practice');
+    // It is on the page from the hearthstone, under its gold mark: no arrow needed.
+    await expect(arrow).toBeHidden();
+    await shot(page, 'home-try-r8/first');
+
+    // Taking it up ends the asking.
+    await walk(page, [-108, 560], near(page, -108, 560, 110));
+    await page.keyboard.down('j');
+    await expect.poll(async () => Number(await data(page, 'figure-hits')) || 0).toBeGreaterThan(0);
+    await page.keyboard.up('j');
+    await expect(hud(page)).toHaveAttribute('data-try', '');
+
+    // A blessing changed far from it: the short line, and a gold arrow toward it (never frost).
+    await walk(page, [0, -420], near(page, 0, -420, 90), 20);
+    await expect(arrow).toBeHidden();
+    await stockUp(page, 0, {}, true);
+    await expect(note).toContainText('Try it on the straw Hollow');
+    await expect(hud(page)).toHaveAttribute('data-try', '1');
+    await expect(arrow.locator('i')).toBeVisible();
+    await expect(arrow).toHaveAttribute('data-tone', 'gold');
+    await expect(hud(page).locator('.hw-hearth-arrow:not([data-role="try-arrow"])')).toBeHidden();
+    await shot(page, 'home-try-r8/arrow');
+  });
+
   test('the whole fighting kit at home, by keys: same keys as the road, and nothing is spent', async ({
     page,
   }) => {

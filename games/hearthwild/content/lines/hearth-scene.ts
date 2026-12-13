@@ -176,6 +176,10 @@ export const HEARTH_SCENE = {
   'hearthScene.hud.stock': '{name}: {n} of {cap} in the store',
 
   // ── Panels ─────────────────────────────────────────────────────────────────────────
+  // The invitation to the straw Hollow: once in a story, then short after a change of kit.
+  'hearthScene.note.tryFirst':
+    'Try your kit on the straw Hollow by the south road. It never hits back.',
+  'hearthScene.note.tryKit': 'Try it on the straw Hollow by the south road.',
   'hearthScene.note.keeper':
     '{keeper} is a keeper now. It lives and works here, and lends you a blessing.',
   'hearthScene.plans.where':

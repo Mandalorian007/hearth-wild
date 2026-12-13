@@ -995,6 +995,7 @@ const VERB_ICON: Readonly<Record<string, IconId>> = {
   light: 'light',
   warm: 'light',
   kindle: 'light',
+  bank: 'light',
   open: 'open',
   enter: 'open',
   go: 'open',

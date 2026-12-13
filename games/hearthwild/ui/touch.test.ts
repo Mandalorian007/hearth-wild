@@ -570,6 +570,8 @@ describe('holding a button', () => {
     expect(verbIcon('Gather')).toBe('gather');
     expect(verbIcon('greet')).toBe('talk');
     expect(verbIcon('Light')).toBe('light');
+    // Banking a kiln plate (Cinder Steps) is fire kept: the flame, not the plain use mark.
+    expect(verbIcon('Bank')).toBe('light');
     expect(verbIcon('')).toBe('use');
     expect(verbIcon('frobnicate')).toBe('use');
   });

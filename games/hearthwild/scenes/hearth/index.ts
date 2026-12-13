@@ -87,8 +87,9 @@ import {
 } from '../../rules/hearth';
 import { figureInReach } from '../../rules/hearth/practice';
 import { kitAtHome } from '../../rules/kit';
-import { nextDestination } from '../../rules/progress';
+import { hasBeat, nextDestination } from '../../rules/progress';
 import {
+  type BlessingId,
   type BuildingId,
   type DestinationId,
   JOBS_OF_KEEPER,
@@ -113,7 +114,7 @@ import {
   type TutorialStep,
   workUnderWay,
 } from './guide';
-import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
+import { type ArrowEdge, HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
 import { homePages, type MenuHost, PAGE_HEARTH, PAGE_KEEPERS, PAGE_PLANS } from './menu';
 import { blessingMoment, buildingMoment, packMoment, tonicMoment } from './moments';
 import { HomePanels, type PanelName } from './panels';
@@ -239,6 +240,15 @@ const CARRY_SECONDS = 3.5;
  * (`ROAD_CELLS`) and the way to the sign stays open beside it.
  */
 const FIGURE_AT: Vec = { x: -108, y: 560 };
+/** The beat kept once the straw Hollow has been pointed out (said one time in a story). */
+const TRY_BEAT = 'hearth.practice';
+/** How long the gold mark and the arrow ask for a try, s. */
+const TRY_SECONDS = 16;
+const CREAM = '#f4ecd6';
+/** How tall the straw Hollow stands (the painted Brute's height, as combat-kit draws it). */
+const FIGURE_TALL = 220;
+/** The target over the straw Hollow's head: deep gold on cream, never frost. */
+const TARGET = '#d98a2b';
 const OFF = PRACTICE_OFFSET;
 /** Standard-layout pad: the right stick pressed in. */
 
@@ -383,6 +393,26 @@ class HearthScene implements GameScene {
   private bites = 0;
   private figureHits = 0;
   private figureFalls = 0;
+  /**
+   * The invitation to the straw Hollow: owed once when the figure first stands in a story
+   * ('first'), and again when new gear is taken or a blessing is changed at home ('kit').
+   */
+  private tryOwed: '' | 'first' | 'kit' = '';
+  /** The invitation owed is for a change just made: it does not wait for the news to be quiet. */
+  private tryNow = false;
+  /** Seconds the figure still wears its bright mark and the arrow points to it. */
+  private tryT = 0;
+  private tryShown = false;
+  /** This sitting began in the opening: the figure is not pointed out until the next one. */
+  private readonly opening: boolean;
+  /** What was worn and carried at the last look (-1 before the first). */
+  private kitGear = -1;
+  private readonly kitSlots: (BlessingId | null)[] = [];
+  // Where on the page's edge an arrow toward a place off it sits (`edgeTo`).
+  private edgeX = 0;
+  private edgeY = 0;
+  private edgeA = 0;
+  private edgeSide: ArrowEdge = 'left';
   private strikeBlock = 0;
   /** False while a strike key held since a panel closed is still down. */
   private strikeArmed = true;
@@ -589,6 +619,7 @@ class HearthScene implements GameScene {
     private readonly params: SceneParams['hearth'],
   ) {
     this.step = params.tutorial ? 'carryFlame' : null;
+    this.opening = params.tutorial;
     this.lit = !params.tutorial;
     this.state = this.load();
     this.gear = new HearthGear(ctx, {
@@ -856,6 +887,7 @@ class HearthScene implements GameScene {
       this.hud.setHint('', null, 'plain');
       this.hud.setHold(0);
       this.hud.point(false);
+      this.hud.pointTry(false);
       this.follow(dt);
       this.pointerWas = ctx.input.pointer.down;
       return;
@@ -919,6 +951,7 @@ class HearthScene implements GameScene {
     if (this.modalCool > 0) this.modalCool -= dt;
     this.follow(dt);
     this.pointFoe();
+    this.tickTry(dt);
     this.hud.fight(
       this.practice.sim.traveller,
       this.lit,
@@ -958,23 +991,17 @@ class HearthScene implements GameScene {
     this.hud.root.dataset.hero = `${x},${y}`;
   }
 
-  /** A frost arrow at the page's edge toward a Hollow that is off it. */
-  private pointFoe(): void {
-    const f = this.foe;
-    if (!f.on || f.broken >= 0 || this.placing) {
-      this.hud.point(false);
-      return;
-    }
+  /**
+   * Where an arrow toward a place in the world sits on the page's edge, inside the chips, cards
+   * and prompt (`edgeX`, `edgeY`, `edgeA`, `edgeSide`). False when the place is on the page.
+   */
+  private edgeTo(wx: number, wy: number): boolean {
     const screen = this.ctx.camera.screen;
     const w = screen.width;
     const h = screen.height;
-    const sx = w / 2 + (f.x - this.camX) * ZOOM;
-    const sy = h / 2 + (f.y - 60 - this.camY) * ZOOM;
-    if (sx >= 60 && sx <= w - 60 && sy >= 170 && sy <= h - 200) {
-      this.hud.point(false);
-      return;
-    }
-    // It sits on the edge of the page toward the Hollow, inside the chips, cards and prompt.
+    const sx = w / 2 + (wx - this.camX) * ZOOM;
+    const sy = h / 2 + (wy - this.camY) * ZOOM;
+    if (sx >= 60 && sx <= w - 60 && sy >= 170 && sy <= h - 200) return false;
     const x1 = w - ARROW_INSET;
     const y0 = ARROW_TOP;
     const y1 = h - ARROW_BOTTOM;
@@ -984,9 +1011,110 @@ class HearthScene implements GameScene {
     const kx = (x1 - cx) / Math.max(0.001, Math.abs(Math.cos(a)));
     const ky = (y1 - cy) / Math.max(0.001, Math.abs(Math.sin(a)));
     const k = Math.min(kx, ky);
-    const edge =
+    this.edgeX = cx + Math.cos(a) * k;
+    this.edgeY = cy + Math.sin(a) * k;
+    this.edgeA = a;
+    this.edgeSide =
       kx <= ky ? (Math.cos(a) < 0 ? 'left' : 'right') : Math.sin(a) < 0 ? 'top' : 'bottom';
-    this.hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a, edge);
+    return true;
+  }
+
+  /** A frost arrow at the page's edge toward a Hollow that is off it. */
+  private pointFoe(): void {
+    const f = this.foe;
+    if (!f.on || f.broken >= 0 || this.placing || !this.edgeTo(f.x, f.y - 60)) {
+      this.hud.point(false);
+      return;
+    }
+    this.hud.point(true, this.edgeX, this.edgeY, this.edgeA, this.edgeSide);
+  }
+
+  // ── The invitation to the straw Hollow ─────────────────────────────────────────────────
+
+  /**
+   * What is worn and carried, looked at with the HUD: a piece just taken or a blessing just
+   * changed at home owes the short invitation; the first look of a sitting owes the long one,
+   * when this story has never had it. Never in the opening, nor in the sitting it ends in.
+   */
+  private watchKit(state: HearthState): void {
+    const worn = state.gearShown ?? state.gear;
+    const gear = worn.staff * 100 + worn.cloak * 10 + worn.pack;
+    const first = this.kitGear < 0;
+    let fresh = !first && gear > this.kitGear;
+    this.kitGear = gear;
+    const slots = this.kitSlots;
+    const loadout = state.loadout;
+    for (let i = 0; i < loadout.length; i++) {
+      const b = loadout[i] ?? null;
+      if (!first && b !== null && b !== slots[i]) fresh = true;
+      slots[i] = b;
+    }
+    if (this.opening || this.step !== null || !this.lit) return;
+    if (first) {
+      if (!hasBeat(this.ctx.save.get().progress, TRY_BEAT)) this.tryOwed = 'first';
+    } else if (fresh) {
+      if (this.tryOwed === '') this.tryOwed = 'kit';
+      this.tryNow = true;
+    }
+  }
+
+  /**
+   * Say the invitation that is owed, once, when the meadow is free for it; then the figure
+   * wears its bright mark, and a gold arrow points to it while it is off the page. Ends when
+   * the figure is struck, a plan is taken up, or its time is out.
+   */
+  private tickTry(dt: number): void {
+    const free = !this.placing && this.practice.figureOn;
+    if (this.tryOwed !== '' && free && !(this.noteHeld && this.noteT > 0)) {
+      // The long one waits for the news to be quiet and the night's Hollow to be gone, unless
+      // it answers a change just made.
+      if (this.tryOwed === 'kit' || this.tryNow || (this.noteT <= 0 && !this.foe.on)) {
+        if (this.tryOwed === 'first') {
+          this.note('hearthScene.note.tryFirst');
+          this.ctx.flow.markSaid(TRY_BEAT);
+        } else {
+          this.note('hearthScene.note.tryKit');
+        }
+        this.tryOwed = '';
+        this.tryNow = false;
+        this.tryT = TRY_SECONDS;
+      }
+    }
+    if (this.tryT > 0) {
+      this.tryT -= dt;
+      if (!free) this.tryT = 0;
+    }
+    const on = this.tryT > 0;
+    if (on !== this.tryShown) {
+      this.tryShown = on;
+      this.hud.root.dataset.try = on ? '1' : '';
+    }
+    // One arrow at a time: the night's Hollow, when it is here, is the one that matters.
+    if (on && !this.foe.on && this.edgeTo(FIGURE_AT.x, FIGURE_AT.y - 90)) {
+      this.hud.pointTry(true, this.edgeX, this.edgeY, this.edgeA);
+    } else {
+      this.hud.pointTry(false);
+    }
+  }
+
+  /**
+   * The straw Hollow's mark: a gold target over its head, so it reads from across the hearth
+   * as a thing to hit and as yours. Brighter, with a warm mark on the ground, while a try is
+   * asked for. Gold on cream; never frost.
+   */
+  private drawTryMark(s: Stage, x: number, y: number, top: number, calm: boolean): void {
+    const asked = this.tryT > 0;
+    const beat = calm ? 0 : Math.sin(s.time * (asked ? 5 : 2.4));
+    const k = asked ? 1.9 + beat * 0.14 : 1.5;
+    const cy = y - top - 44 * k + (asked ? 0 : beat * 3);
+    if (asked) {
+      s.ground.pathMarker(x, y + 6, 96);
+      s.fx.dab(x, cy, 50 * k, 50 * k, GOLD, 0.45, 1);
+    }
+    s.fx.dab(x, cy, 25 * k, 25 * k, INK, 1);
+    s.fx.dab(x, cy, 22 * k, 22 * k, CREAM, 1);
+    s.fx.ring(x, cy, 14 * k, 14 * k, TARGET, 6 * k, 1);
+    s.fx.dab(x, cy, 6 * k, 6 * k, TARGET, 1);
   }
 
   private tickEffects(dt: number): void {
@@ -1182,6 +1310,8 @@ class HearthScene implements GameScene {
         case 'hit':
           if (e.id !== this.figId) this.missT = 0;
           else {
+            // The invitation has been taken up.
+            this.tryT = 0;
             root.dataset.figureHits = String(++this.figureHits);
             const fig = figureOf(p);
             if (fig) root.dataset.figureHp = String(Math.ceil(fig.hp));
@@ -2889,6 +3019,7 @@ class HearthScene implements GameScene {
     // What is worn and carried is what is practised with: the road's own numbers.
     refitPractice(this.practice, kitAtHome(state, this.ctx.save.get().progress));
     setFigure(this.practice, this.step === null && this.lit, FIGURE_AT.x, FIGURE_AT.y);
+    this.watchKit(state);
     const chips = this.keeperRows;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]!;
@@ -3367,8 +3498,10 @@ class HearthScene implements GameScene {
     const p = this.practice;
     if (p.figureOn) {
       const fig = figureOf(p);
-      if (fig) this.kit.hollow(s, fig, 'straw', calm);
-      else this.kit.fallen(s, p.figureX, p.figureY, 1 - p.standT / STAND_SECONDS);
+      if (fig) {
+        this.kit.hollow(s, fig, 'straw', calm);
+        this.drawTryMark(s, fig.x - OFF, fig.y - OFF, FIGURE_TALL * (fig.scale || 1), calm);
+      } else this.kit.fallen(s, p.figureX, p.figureY, 1 - p.standT / STAND_SECONDS);
     }
 
     // The traveller: the road's own picture, strike, sidestep, blessings and all.
