@@ -615,8 +615,8 @@ export class HomePanels {
                     : line('hearthScene.card.site.nobody'),
                 ),
                 this.bar(b.progress / Math.max(1, effortOf(b))),
-                goodsList(b.paid)
-                  ? p('hw-dim', line('hearthScene.card.site.took', { goods: goodsList(b.paid) }))
+                paidGoods(b.paid)
+                  ? p('hw-dim', line('hearthScene.card.site.took', { goods: paidGoods(b.paid) }))
                   : null,
               ),
             ),
@@ -758,7 +758,7 @@ export class HomePanels {
   private takeUp(uid: number, kind: BuildingId): void {
     const b = this.host.state().buildings.find((x) => x.uid === uid);
     if (!b) return;
-    const goods = goodsList(b.paid);
+    const goods = paidGoods(b.paid);
     const building = BUILDING_NAMES[kind];
     confirmPanel(this.ctx, {
       title: line('hearthScene.card.takeUp.title', { building }),
@@ -1182,6 +1182,12 @@ export class HomePanels {
 
 /** Advice to an idle keeper is a suggestion, not a fault: warning colour is for real trouble. */
 /** "in about 1 minute", "by nightfall"… for whole seconds of work left. */
+/** The goods a plan took, in words; empty when it took none (a nest is free). */
+function paidGoods(paid: Partial<Stock>): string {
+  for (const res of RESOURCES) if ((paid[res] ?? 0) > 0) return goodsList(paid);
+  return '';
+}
+
 function whenWords(seconds: number): string {
   if (seconds <= 75) return line('menu.when.minute1');
   if (seconds <= 150) return line('menu.when.minute2');
