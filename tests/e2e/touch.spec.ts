@@ -537,6 +537,20 @@ test.describe('touch', () => {
     await tapHand(page, fingers, 'blessing1');
     await expect(slot).not.toHaveAttribute('data-state', 'ready');
     await expect(buttons.first()).not.toHaveAttribute('data-state', 'ready');
+
+    // A dimmed slot (its keeper went without) still casts a tier lower: the button greys its
+    // picture as the HUD does and keeps its cooldown sweep.
+    const button = buttons.first();
+    await expect(button).not.toHaveAttribute('data-dimmed');
+    await slot.evaluate((el) => el.toggleAttribute('data-dimmed', true));
+    await expect(button).toHaveAttribute('data-dimmed', '');
+    await expect(button).toHaveAttribute('data-state', 'cooling');
+    await expect(button.locator('img')).toHaveCSS('opacity', '0.4');
+    const sweep = () =>
+      button.evaluate((el) => Number(getComputedStyle(el).getPropertyValue('--cd')) || 0);
+    expect(await sweep()).toBeGreaterThan(0);
+    await slot.evaluate((el) => el.toggleAttribute('data-dimmed', false));
+    await expect(button).not.toHaveAttribute('data-dimmed');
   });
 
   test('the tablet: the same hands, larger, clear of the page', async ({ page }) => {

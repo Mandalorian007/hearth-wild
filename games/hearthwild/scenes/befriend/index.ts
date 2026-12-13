@@ -408,10 +408,10 @@ class BefriendScene implements GameScene {
     for (const e of stepBefriend(s, input, step)) {
       switch (e.type) {
         case 'mood':
-          // It perks up and chimes when it looks at you: the moment has come.
+          // It perks up and chirps when it looks at you: the moment has come.
           if (e.mood === 'curious') {
             this.perk = 1;
-            ctx.sfx('berryTimed', { gain: 0.7, rate: 0.84 });
+            ctx.sfx('curious');
           }
           break;
         case 'early':

@@ -42,7 +42,8 @@ Hold the device sideways. There are three ways to walk; pick one in Settings, un
   walks, a full lean runs.
 - **Fixed stick.** The same stick, always in the bottom corner.
 - **Tap to walk.** Tap the ground and the hero walks there; a gold ring marks the place. Hold
-  and drag to steer. Tap something gold and the hero walks to it and uses it. On the road, tap
+  and drag to steer. Tap something gold and the hero walks to it. Then hold **Use** to gather,
+  as you would with the stick; the store and the road sign open as soon as you arrive. On the road, tap
   by a Hollow and the hero steps into reach and strikes. A bush or a rock in the way is walked
   round. When there is no way, the ring turns dashed and says "No way there": tap somewhere
   else. Tap to walk works at the hearth and on the road; in a meadow the free stick takes over.
@@ -64,11 +65,16 @@ Touch the keyboard or a gamepad and the buttons step aside; touch the screen and
 - Gathering is the same at home and on the road: stand by the thing, hold **Use** while the
   gold ring fills, and the goods pop. Keep holding to pick again. Let go early and nothing is
   picked.
+- At a building going up, or a bench making gear, the hearth shows how many seconds are left.
+  It also says whether a keeper will finish the job without you. Hold **Use** to help and it
+  goes faster.
 - Open your **plans** (B, Y on a gamepad, or the Plans button), pick one, and set it down where the ground shows gold.
 - Each keeper you bring home takes up a kind of work. The **keeper ledger** (Tab) lists who is
   home, what they do, and what each one still needs.
 - The **hearthstone** is where you choose which blessings to carry. You can only choose there.
 - The **store** holds what the keepers have carried home. Fill your pack there before you leave.
+  The store always keeps one supper's worth of berries back for the keepers, so filling the pack
+  stops there. If a keeper went hungry, bring berries from your pack to the store to feed it.
 - When you are ready, open the map at the road out of the hearth.
 
 ## The map

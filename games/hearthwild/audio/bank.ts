@@ -65,6 +65,7 @@ export const GAME_SFX = [
   'lampsOn',
   'rankUp',
   // befriending
+  'curious',
   'trustUp',
   'trustDown',
   'startle',
@@ -917,6 +918,30 @@ const SFX: Record<SfxName, Recipe> = {
           ],
           (f, i) => pluck(f, 0.7, 0.8, 0.35, 251 + i),
         ),
+        SMALL_ROOM,
+      ),
+  },
+
+  /**
+   * The creature turns its curious look (the window for an offer opens): a soft two-note
+   * bird chirp, rising. Small and quiet, so it never talks over the trust steps.
+   */
+  curious: {
+    bus: 'sfx',
+    level: 0.2,
+    vary: 30,
+    maxVoices: 2,
+    render: () =>
+      room(
+        mix([
+          [decay(osc(0.12, 'sine', glide(hz(84), hz(89), 0.08)), 0.006, 0.035), 0.8, 0],
+          [decay(osc(0.18, 'sine', arc(hz(86), hz(94), hz(91), 0.15, 0.55)), 0.008, 0.05), 1, 0.1],
+          [
+            decay(osc(0.18, 'sine', arc(hz(98), hz(106), hz(103), 0.15, 0.55)), 0.008, 0.03),
+            0.12,
+            0.1,
+          ],
+        ]),
         SMALL_ROOM,
       ),
   },

@@ -750,7 +750,7 @@ const CSS = /* css */ `
 }
 .tc-overlay .hw-tb[data-state="ready"] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 16px rgba(255, 217, 131, 0.75); }
 .tc-overlay .hw-tb[data-state="active"] { box-shadow: 0 4px 0 var(--hw-ink), 0 0 0 4px var(--hw-glow); }
-.tc-overlay .hw-tb[data-state="dimmed"] img { opacity: 0.4; filter: grayscale(1); }
+.tc-overlay .hw-tb[data-dimmed] img { opacity: 0.4; filter: grayscale(1); }
 .tc-overlay .hw-tb[data-off] { opacity: calc(var(--ta) * 0.45); }
 
 /* Use: only there when something is in reach, and it says what it will do. A hold fills the ring. */
@@ -1045,6 +1045,8 @@ interface BlessingButton {
   sweep: HTMLElement;
   from: HTMLElement | null;
   state: string;
+  /** Mirrors the HUD slot's `data-dimmed`: it still casts, a tier lower, with its sweep. */
+  dimmed: boolean;
   cd: string;
 }
 
@@ -1153,7 +1155,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     const sweep = h('i', { class: 'hw-tb-sweep' });
     const el = make(TOUCH_BUTTONS[4 + i]!, line('touch.blessing', { n: i + 1 }), img, sweep);
     el.hidden = true;
-    blessings.push({ el, img, sweep, from: null, state: '', cd: '' });
+    blessings.push({ el, img, sweep, from: null, state: '', dimmed: false, cd: '' });
     blessingRow.append(el);
   }
   const pause = make('pause', line('touch.pause'), h('i'), h('i'));
@@ -2003,6 +2005,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
       if (st !== b.state) {
         b.state = st;
         b.el.dataset.state = st;
+      }
+      const dimmed = from.hasAttribute('data-dimmed');
+      if (dimmed !== b.dimmed) {
+        b.dimmed = dimmed;
+        b.el.toggleAttribute('data-dimmed', dimmed);
       }
       const cd = from.style.getPropertyValue('--cd');
       if (cd !== b.cd) {
