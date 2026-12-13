@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { BASE_PACK, GEAR_DEFS } from '../../content/gear';
+import { BASE_PACK, BENCH, GEAR_DEFS } from '../../content/gear';
 import { HEARTH, RANK_AT, SLOT_RANKS, WARMTH } from '../../content/hearth';
 import { SKILL } from '../../content/keepers';
 import { MAX_SLOTS } from '../types';
+import * as actions from './actions';
 import {
   addKeeper,
   addLight,
@@ -11,8 +12,8 @@ import {
   fillPack,
   gatherByHand,
   helpBuild,
-  helpCraft,
   hungerShort,
+  markGearShown,
   packCapacity,
   packToSupper,
   queueUpgrade,
@@ -27,14 +28,25 @@ import {
   unpack,
   upgradeBuilding,
 } from './actions';
-import { keeperOf, rankForWarmth, slotsFor, warmth } from './core';
+import { DAY, keeperOf, rankForWarmth, slotsFor, warmth } from './core';
+import { simulateAway } from './report';
 import {
+  benchGear,
   blessingStatus,
   craftHelpers,
   craftSecondsLeft,
   expeditionKit,
+  gearMakerOn,
+  gearMaking,
+  gearNumber,
+  gearOwed,
+  gearProgress,
   gearRows,
+  gearSecondsLeft,
+  gearStartable,
+  gearWhen,
   hearthRank,
+  ledgerRows,
   openSlots,
   warmthProgress,
 } from './selectors';
@@ -219,17 +231,18 @@ describe('the expedition kit', () => {
 describe('gear', () => {
   it('needs its maker at home and its bench standing', () => {
     const state = home([], { wood: 40, fibre: 40, ingots: 40 });
-    expect(queueUpgrade(state, 'staff')).toMatchObject({
+    expect(queueUpgrade(state, 'cloak')).toMatchObject({
       ok: false,
       reason: 'no.notHome',
-      params: { keeper: 'twigjack' },
+      params: { keeper: 'tumblemoss' },
     });
-    addKeeper(state, 'twigjack');
-    expect(queueUpgrade(state, 'staff')).toMatchObject({
+    addKeeper(state, 'tumblemoss');
+    expect(queueUpgrade(state, 'cloak')).toMatchObject({
       ok: false,
       reason: 'no.needsBuilding',
-      params: { building: 'sawmill' },
+      params: { building: 'gardenBed' },
     });
+    addKeeper(state, 'twigjack');
     expect(queueUpgrade(state, 'pack')).toMatchObject({
       ok: false,
       reason: 'no.needsBuildingLevel',
@@ -238,106 +251,300 @@ describe('gear', () => {
     expect(state.stock.wood).toBe(40);
   });
 
-  it('is made sooner with the traveller\u2019s hands at the bench', () => {
-    const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
-    build(state, 'sawmill');
-    const mill = state.buildings.find((b) => b.kind === 'sawmill')!;
-    expect(craftAt(state, mill.uid)).toBeNull();
-    expect(helpCraft(state, mill.uid, 1)).toMatchObject({ ok: false });
+  it('binds the first staff with wood alone, nobody home, at the store from the first day', () => {
+    const def = GEAR_DEFS.staff[0]!;
+    expect(def).toMatchObject({ cost: { wood: 6 }, maker: null, at: 'storeShelf', atLevel: 1 });
+    const state = home([], { wood: 6 });
+    expect(gearRows(state)[0]?.next).toMatchObject({ maker: null, locked: null, short: null });
+    expect(queueUpgrade(state, 'staff')).toEqual({ ok: true, level: 1 });
+    expect(state.stock.wood).toBe(0);
+    // The bench works alone: effort over its own rate, to the second.
+    const alone = def.effort / BENCH.rate;
+    expect(craftSecondsLeft(state, 1)).toBe(alone);
+    expect(run(state, alone - 1).some((e) => e.type === 'gearFinished')).toBe(false);
+    expect(run(state, 1)).toContainEqual({
+      type: 'gearFinished',
+      gear: 'staff',
+      level: 1,
+      keeper: null,
+    });
+    expect(state.gear.staff).toBe(1);
+    expect(state.gearQueue).toEqual([]);
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('works day and night, with nobody at the bench', () => {
+    const def = GEAR_DEFS.staff[0]!;
+    const state = home([], { wood: 6 });
+    runTo(state, HEARTH.nightAt);
     queueUpgrade(state, 'staff');
-    const effort = GEAR_DEFS.staff[0]!.effort;
-    expect(helpCraft(state, mill.uid, 1)).toEqual({
-      ok: true,
-      done: false,
+    run(state, def.effort / BENCH.rate);
+    expect(state.gear.staff).toBe(1);
+  });
+
+  it('works while the traveller is away, exactly as at home', () => {
+    const def = GEAR_DEFS.staff[0]!;
+    const away = home([], { wood: 6 });
+    const stay = home([], { wood: 6 });
+    queueUpgrade(away, 'staff');
+    queueUpgrade(stay, 'staff');
+    const report = simulateAway(away, 2);
+    expect(report.events).toContainEqual({
+      type: 'gearFinished',
+      gear: 'staff',
+      level: 1,
+      keeper: null,
+    });
+    expect(report.lines.find((l) => l.id === 'home.gear.staff1')?.params).toEqual({
       gear: 'staff',
       level: 1,
     });
-    expect(craftAt(state, mill.uid)?.progress).toBe(HEARTH.travellerCraftRate);
-    expect(helpCraft(state, mill.uid, effort)).toMatchObject({ ok: true, done: true });
-    expect(state.gear.staff).toBe(1);
-    expect(state.gearQueue).toEqual([]);
-    expect(state.events.some((e) => e.type === 'gearFinished')).toBe(true);
+    run(stay, def.effort / BENCH.rate);
+    expect(stay.gear.staff).toBe(away.gear.staff);
   });
 
-  it('says how long the gear has left, and that its maker finishes it alone', () => {
-    const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
-    build(state, 'sawmill');
-    const mill = state.buildings.find((b) => b.kind === 'sawmill')!;
-    expect(craftSecondsLeft(state, mill.uid, true)).toBe(0);
+  it('has no way to hurry a piece by hand: the bench at hand reports it and nothing more', () => {
+    const state = home([], { wood: 6 });
+    expect(craftAt(state, 1)).toBeNull();
+    expect(craftSecondsLeft(state, 1)).toBe(0);
     queueUpgrade(state, 'staff');
-    const effort = GEAR_DEFS.staff[0]!.effort;
-    const k = state.keepers[0]!;
-    k.fed = true;
-    k.rested = true;
-    k.activity = 'idle';
-    expect(craftSecondsLeft(state, mill.uid, false)).toBe(-1);
-    expect(craftSecondsLeft(state, mill.uid, true)).toBe(effort / HEARTH.travellerCraftRate);
-    k.activity = 'craft';
-    expect(craftHelpers(state, mill.uid)).toBe(1);
-    expect(craftSecondsLeft(state, mill.uid, false)).toBe(effort);
-    expect(craftSecondsLeft(state, mill.uid, true)).toBe(
-      Math.ceil(effort / (1 + HEARTH.travellerCraftRate)),
-    );
+    expect(craftAt(state, 1)).toMatchObject({ gear: 'staff', toLevel: 1, progress: 0 });
+    expect(Object.keys(actions)).not.toContain('helpCraft');
   });
 
-  it('takes the cost when queued and is finished by its maker over time', () => {
-    const state = home(['twigjack'], { wood: 6, fibre: 4, berries: 20 });
+  it('is made faster by its maker, who adds its own pace to the bench', () => {
+    const state = home(['tumblemoss'], { fibre: 6, berries: 20 });
     nestAll(state);
-    build(state, 'sawmill');
+    const bed = build(state, 'gardenBed');
     runTo(state, 0);
+    const def = GEAR_DEFS.cloak[0]!;
+    queueUpgrade(state, 'cloak');
+    const k = keeperOf(state, 'tumblemoss')!;
+    k.activity = 'idle';
+    expect(craftHelpers(state, bed.uid)).toBe(0);
+    expect(craftSecondsLeft(state, bed.uid)).toBe(def.effort / BENCH.rate);
+    expect(gearRows(state)[1]?.making).toMatchObject({ level: 1, at: 'gardenBed', keeper: null });
+    run(state, 1);
+    // Fed and rested, its pace is 1: effort over 1.5 a second.
+    expect(k.activity).toBe('craft');
+    expect(craftHelpers(state, bed.uid)).toBe(1);
+    const left = def.effort - (BENCH.rate + 1);
+    expect(craftSecondsLeft(state, bed.uid)).toBe(Math.ceil(left / (BENCH.rate + 1)));
+    expect(gearRows(state)[1]?.making).toMatchObject({ keeper: 'tumblemoss', when: 'minute1' });
+    const events = run(state, Math.ceil(left / (BENCH.rate + 1)));
+    expect(events).toContainEqual({
+      type: 'gearFinished',
+      gear: 'cloak',
+      level: 1,
+      keeper: 'tumblemoss',
+    });
+    // A hungry or tired maker adds half as much.
+    state.stock.fibre = 10;
+    state.stock.berries = 6;
+    queueUpgrade(state, 'cloak');
+    k.fed = false;
+    k.activity = 'craft';
+    expect(craftHelpers(state, bed.uid)).toBe(0.5);
+    expect(craftSecondsLeft(state, bed.uid)).toBe(GEAR_DEFS.cloak[1]!.effort / (BENCH.rate + 0.5));
+  });
+
+  it('names the piece its maker is on, and never a piece it is not making', () => {
+    const state = home(['tumblemoss'], { fibre: 6, berries: 20 });
+    nestAll(state);
+    build(state, 'gardenBed');
+    runTo(state, 0);
+    queueUpgrade(state, 'cloak');
+    const k = keeperOf(state, 'tumblemoss')!;
+    k.activity = 'craft';
+    expect(ledgerRows(state)[0]?.doing).toEqual({
+      id: 'doing.crafting',
+      params: { gear: 'cloak', level: 1 },
+    });
+    // The piece is done and the keeper has not turned away yet: no piece is named.
+    state.gearQueue.length = 0;
+    expect(ledgerRows(state)[0]?.doing.id).toBe('doing.idle');
+  });
+
+  it('calls its maker at once, though its usual work is nearly as pressing', () => {
+    // Tumblemoss at the beds: planting (0.96) used to hold her against crafting (0.95) for
+    // the whole day (the 0.15 switch margin).
+    const state = home(['tumblemoss'], { fibre: 6, berries: 20 });
+    nestAll(state);
+    build(state, 'gardenBed');
+    runTo(state, 0);
+    run(state, 5);
+    const k = keeperOf(state, 'tumblemoss')!;
+    expect(k.activity).toBe('work');
+    queueUpgrade(state, 'cloak');
+    run(state, 1);
+    expect(k.activity).toBe('craft');
+    // And she stays on it until it is done.
+    run(state, 20);
+    expect(k.activity).toBe('craft');
+  });
+
+  it('leaves a sleeping maker asleep: the bench alone carries the night', () => {
+    const state = home(['tumblemoss'], { fibre: 6, berries: 20 });
+    nestAll(state);
+    const bed = build(state, 'gardenBed');
+    runTo(state, HEARTH.nightAt);
+    run(state, 2);
+    queueUpgrade(state, 'cloak');
+    run(state, 10);
+    expect(keeperOf(state, 'tumblemoss')?.activity).toBe('sleep');
+    expect(craftHelpers(state, bed.uid)).toBe(0);
+    expect(craftAt(state, bed.uid)?.progress).toBe(10 * BENCH.rate);
+  });
+
+  it('says when a piece will be ready in words, never seconds', () => {
+    const state = home([]);
+    state.time = 0;
+    expect(gearWhen(state, 40)).toBe('minute1');
+    expect(gearWhen(state, 89)).toBe('minute1');
+    expect(gearWhen(state, 90)).toBe('minute2');
+    expect(gearWhen(state, 149)).toBe('minute2');
+    expect(gearWhen(state, 150)).toBe('nightfall');
+    const dusk = DAY * HEARTH.duskAt;
+    expect(gearWhen(state, dusk)).toBe('nightfall');
+    expect(gearWhen(state, dusk + 1)).toBe('morning');
+    state.time = DAY - 200;
+    expect(gearWhen(state, 200)).toBe('morning');
+    expect(gearWhen(state, 201)).toBe('tomorrow');
+    expect(gearMaking(state, 'staff')).toBeNull();
+  });
+
+  it('keeps the two promises: alone before the shortest road is walked, with its maker in a visit', () => {
+    const shortestAway = DAY; // a fall: one day
+    const visit = DAY * (1 - HEARTH.startAt);
+    for (const gear of ['staff', 'cloak', 'pack'] as const) {
+      for (const def of GEAR_DEFS[gear]) {
+        expect(def.effort / BENCH.rate).toBeLessThanOrEqual(shortestAway);
+        if (def.maker) expect(def.effort / (BENCH.rate + 1)).toBeLessThanOrEqual(visit);
+      }
+    }
+  });
+
+  it('gives each level a number the traveller can feel', () => {
+    expect([0, 1, 2, 3].map((l) => gearNumber('staff', l))).toEqual([12, 14, 16, 19]);
+    expect([0, 1, 2, 3].map((l) => gearNumber('cloak', l))).toEqual([100, 120, 140, 160]);
+    expect([0, 1, 2].map((l) => gearNumber('pack', l))).toEqual([4, 6, 8]);
+    // The same numbers the road uses.
+    const state = home([]);
+    for (let l = 0; l <= GEAR_DEFS.cloak.length; l++) {
+      state.gear.cloak = l;
+      expect(expeditionKit(state).maxFlame).toBe(gearNumber('cloak', l));
+    }
+    for (let l = 0; l <= GEAR_DEFS.pack.length; l++) {
+      state.gear.pack = l;
+      expect(packCapacity(state)).toBe(gearNumber('pack', l));
+    }
+  });
+
+  it('takes the cost when started, shows its progress, and counts the moment it is done', () => {
+    const state = home([], { wood: 6 });
     const def = GEAR_DEFS.staff[0]!;
     expect(gearRows(state)[0]).toMatchObject({
       gear: 'staff',
       level: 0,
-      next: { level: 1, cost: def.cost, affordable: true, maker: 'twigjack', at: 'sawmill' },
+      next: { level: 1, cost: def.cost, affordable: true, maker: null, at: 'storeShelf' },
       progress: null,
+      making: null,
     });
     expect(queueUpgrade(state, 'staff')).toEqual({ ok: true, level: 1 });
     expect(state.stock.wood).toBe(0);
-    expect(state.stock.fibre).toBe(0);
     expect(queueUpgrade(state, 'staff')).toMatchObject({ ok: false, reason: 'no.busy' });
-    run(state, def.effort / 2);
-    expect(keeperOf(state, 'twigjack')?.activity).toBe('craft');
+    run(state, def.effort);
     expect(gearRows(state)[0]).toMatchObject({ level: 0, next: null });
-    expect(gearRows(state)[0]?.progress).toBeCloseTo(0.5, 1);
+    expect(gearRows(state)[0]?.progress).toBeCloseTo(0.5, 5);
     expect(state.gear.staff).toBe(0);
-    const events = run(state, def.effort / 2 + 2);
-    expect(events).toContainEqual({
-      type: 'gearFinished',
-      gear: 'staff',
-      level: 1,
-      keeper: 'twigjack',
-    });
+    run(state, def.effort);
     expect(state.gear.staff).toBe(1);
-    expect(state.gearQueue).toEqual([]);
     expect(expeditionKit(state).staffLevel).toBe(1);
+    expect(gearRows(state)[0]).toMatchObject({ level: 1, progress: null, making: null });
     expect(auditBooks(state)).toEqual([]);
   });
 
-  it('refuses when the store cannot pay', () => {
-    const state = home(['twigjack'], { wood: 5, fibre: 4 });
-    build(state, 'sawmill');
-    state.stock.wood = 5;
-    state.tally.out.wood = state.tally.into.wood - 5;
+  it('refuses when the store cannot pay, and says what is short', () => {
+    const state = home([], { wood: 5 });
     expect(queueUpgrade(state, 'staff')).toMatchObject({ ok: false, reason: 'no.cost' });
     expect(state.gearQueue).toEqual([]);
-    expect(gearRows(state)[0]?.next?.affordable).toBe(false);
+    expect(gearRows(state)[0]?.next).toMatchObject({ affordable: false, short: { wood: 1 } });
   });
 
-  it('has Kilnback temper the staff at the forge, even pinned elsewhere', () => {
+  it('has Kilnback temper the staff at the forge, even pinned elsewhere, at any hour', () => {
     const state = home(['twigjack', 'kilnback'], { ingots: 4, wood: 4, berries: 40 });
     nestAll(state);
     build(state, 'forge');
     state.gear.staff = 1;
     setPin(state, 'kilnback', 'kindling');
+    runTo(state, HEARTH.nightAt);
     expect(queueUpgrade(state, 'staff')).toEqual({ ok: true, level: 2 });
-    const events = days(state, 1);
+    run(state, 2);
+    expect(keeperOf(state, 'kilnback')?.activity).toBe('craft');
+    const events = run(state, Math.ceil(GEAR_DEFS.staff[1]!.effort / (BENCH.rate + 1)));
     expect(events).toContainEqual({
       type: 'gearFinished',
       gear: 'staff',
       level: 2,
       keeper: 'kilnback',
     });
+  });
+
+  it('says what each bench is for: the piece being made, else one to start, else one it waits on', () => {
+    const state = home(['twigjack', 'tumblemoss'], { wood: 6, berries: 20 });
+    nestAll(state);
+    // The store's workbench: the first staff, ready to start; no garden bed stands yet.
+    expect(benchGear(state, 'storeShelf')).toBe('staff');
+    expect(gearStartable(state, 'staff')).toBe(true);
+    expect(benchGear(state, 'gardenBed')).toBe('cloak');
+    expect(gearStartable(state, 'cloak')).toBe(false);
+    expect(benchGear(state, 'sawmill')).toBeNull();
+    expect(gearSecondsLeft(state, 'staff')).toBe(-1);
+    expect(gearProgress(state, 'staff')).toBe(-1);
+    queueUpgrade(state, 'staff');
+    expect(gearStartable(state, 'staff')).toBe(false);
+    expect(benchGear(state, 'storeShelf')).toBe('staff');
+    expect(gearSecondsLeft(state, 'staff')).toBe(GEAR_DEFS.staff[0]!.effort / BENCH.rate);
+    expect(gearProgress(state, 'staff')).toBe(0);
+    expect(gearMakerOn(state, 'staff')).toBeNull();
+    state.gearQueue.length = 0;
+    state.gear.staff = 1;
+    // Bound: the store's bench is for the pack next, which waits on a bigger shelf; the
+    // staff's next step belongs to the forge.
+    expect(benchGear(state, 'storeShelf')).toBe('pack');
+    expect(gearStartable(state, 'pack')).toBe(false);
+    expect(benchGear(state, 'forge')).toBe('staff');
+    // The maker at the bench is named only while it is there.
+    build(state, 'gardenBed');
+    state.stock.fibre = 6;
+    runTo(state, 0);
+    expect(gearStartable(state, 'cloak')).toBe(true);
+    queueUpgrade(state, 'cloak');
+    expect(gearMakerOn(state, 'cloak')).toBeNull();
+    run(state, 1);
+    expect(gearMakerOn(state, 'cloak')).toBe('tumblemoss');
+    expect(gearMaking(state, 'cloak')?.keeper).toBe('tumblemoss');
+    expect(gearProgress(state, 'cloak')).toBeCloseTo((BENCH.rate + 1) / GEAR_DEFS.cloak[0]!.effort);
+  });
+
+  it('owes a reveal for a finished piece until the traveller has been shown it', () => {
+    const state = home([], { wood: 6 });
+    expect(gearOwed(state, 'staff')).toBe(-1);
+    queueUpgrade(state, 'staff');
+    expect(gearOwed(state, 'staff')).toBe(-1);
+    // Finished while away: it counts at once, and the reveal is owed from the level last seen.
+    simulateAway(state, 2);
+    expect(state.gear.staff).toBe(1);
+    expect(gearOwed(state, 'staff')).toBe(0);
+    expect(gearOwed(state, 'cloak')).toBe(-1);
+    markGearShown(state, 'staff');
+    expect(gearOwed(state, 'staff')).toBe(-1);
+    // A hearth saved before reveals were kept owes one for what it has, once.
+    delete state.gearShown;
+    expect(gearOwed(state, 'staff')).toBe(0);
+    state.gear.staff = 2;
+    markGearShown(state, 'staff');
+    expect(state.gearShown).toEqual({ staff: 2, cloak: 0, pack: 0 });
   });
 
   it('stops at the top level', () => {
@@ -356,8 +563,7 @@ describe('gear', () => {
     upgradeBuilding(state, 1);
     helpBuild(state, 1, 999);
     expect(queueUpgrade(state, 'pack')).toEqual({ ok: true, level: 1 });
-    runTo(state, 0);
-    runTo(state, 0.5);
+    run(state, GEAR_DEFS.pack[0]!.effort / BENCH.rate);
     expect(state.gear.pack).toBe(1);
     expect(packCapacity(state)).toBe(GEAR_DEFS.pack[0]!.value);
   });

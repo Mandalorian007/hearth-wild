@@ -15,6 +15,7 @@ import {
   setSeed,
   TAU,
 } from '../ink';
+import { wornCape, wornLevel, wornMantle, wornPack, wornStaff } from './worn';
 
 function blinkOf(o: PaintOpts, auto: boolean): boolean {
   return o.blink != null ? o.blink > 0 : auto;
@@ -78,6 +79,10 @@ export function hero(t: number, o: PaintOpts): void {
   }
   blob(el(-5 + st * 2.5, -Math.max(0, st) * 1.6, 4.5, 3, 6), '#4a3836', 1.3, 0.3);
   blob(el(5 - st * 2.5, -Math.max(0, -st) * 1.6, 4.5, 3, 6), '#4a3836', 1.3, 0.3);
+  // What the traveller wears (painters/worn.ts): the cloak's fall and the pack ride behind.
+  const cloak = wornLevel(o, 'cloak');
+  wornCape(cloak, b, sw);
+  wornPack(wornLevel(o, 'pack'), b);
   if (!o.noLantern) {
     c.save();
     if (ang) {
@@ -85,28 +90,7 @@ export function hero(t: number, o: PaintOpts): void {
       c.rotate(ang);
       c.translate(-15, 14 - b);
     }
-    line(
-      [16, 2, 16, -22, 16.5, -47 + b, 20, -52 + b, 26, -51 + b, 27.5, -46 + b],
-      INK,
-      3.2,
-      1,
-      0.2,
-    );
-    line(
-      [16, 2, 16, -22, 16.5, -47 + b, 20, -52 + b, 26, -51 + b, 27.5, -46 + b],
-      '#8a6a50',
-      1.4,
-      1,
-      0.2,
-    );
-    c.save();
-    c.translate(27.5, -46 + b);
-    c.rotate(sw * 0.04 - ang * 0.6);
-    poly([-3, 1, 3, 1, 4, 3, -4, 3], '#4a3836', 1, 0.2);
-    poly([-4, 3, 4, 3, 4.5, 12, -4.5, 12], o.cold ? '#bfeee6' : '#ffd983', 1.3, 0.3);
-    line([0, 3, 0, 12], INK, 0.9, 0, 0.1);
-    poly([-5, 12, 5, 12, 4, 14, -4, 14], '#4a3836', 1, 0.2);
-    c.restore();
+    wornStaff(wornLevel(o, 'staff'), b, sw, ang, !!o.cold);
     c.restore();
     if (o.pose?.startsWith('strike') && u > 0.3 && u < 0.95) {
       // The swing's smear: a crescent of lantern light along the staff tip's arc.
@@ -137,6 +121,7 @@ export function hero(t: number, o: PaintOpts): void {
   dab(7, -12, 4, 10, '#2d4d5c', 0.55, 0.15);
   line([-8, -24 + b, 2, -12, 7, -6], '#c9a25a', 1.8, 0, 0.3);
   blob(el(8, -5, 4.5, 4, 6), '#8a5a3c', 1.3, 0.3);
+  wornMantle(cloak, b);
   blob(el(o.berry || o.offer ? 17 : 14.5, -16 + b, 3.4, 3, 6), '#ecd0a8', 1.2, 0.3);
   if (o.berry) {
     blob(el(22, -17 + b, 3.2, 3.2, 6), '#d9623a', 1.1, 0.2);

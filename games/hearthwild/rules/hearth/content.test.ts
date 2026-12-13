@@ -157,6 +157,15 @@ describe('hearth content', () => {
     // steps may wait on a later keeper's goods, but never on something nobody makes.
     for (const gear of GEAR) {
       GEAR_DEFS[gear].forEach((step, level) => {
+        // A step nobody is needed for (the first staff) is made in the opening, before any
+        // road: it may cost only what grows at the hearth itself.
+        if (!step.maker) {
+          expect(level, `${gear} ${level + 1} has no maker`).toBe(0);
+          for (const res of Object.keys(step.cost)) {
+            expect(['berries', 'wood', 'stone', 'fibre'], `${gear} 1 needs ${res}`).toContain(res);
+          }
+          return;
+        }
         const i = level === 0 ? KEEPERS.indexOf(step.maker) : KEEPERS.length - 1;
         for (const res of Object.keys(step.cost)) {
           expect(knownAfter[i]!.has(res), `${gear} ${level + 1} needs ${res}`).toBe(true);

@@ -12,7 +12,7 @@ import type { Locator, Page } from '@playwright/test';
 import { GATHER } from '../../games/hearthwild/content/gather';
 import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, panel, readStory, SCREENS_DIR, screen, shot, tap } from './helpers';
-import { holdKey } from './play-steps';
+import { bindFirstStaff, holdKey } from './play-steps';
 
 const hud = (page: Page): Locator => screen(page, 'hearth');
 const mapScene = (page: Page): Locator =>
@@ -381,6 +381,8 @@ test.describe('the hearth', () => {
       if ((await data(page, 'step')) !== 'pickBerries') break;
       await holdKey(page, 'e', 900);
     }
+    // Then the first staff: wood, and a second's hold at the store's workbench (gear.spec.ts).
+    await bindFirstStaff(page);
     await expect(hud(page)).toHaveAttribute('data-step', 'strikeHollow');
 
     // The first Hollow stands at the edge of the light. Walk up and strike it.

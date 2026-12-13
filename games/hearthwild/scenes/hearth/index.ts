@@ -12,7 +12,6 @@ import type { Camera, Frame } from '@thunderclap-engine/engine/render';
 import { AMBIENT, effects, type SpriteOpts, type Stage } from '../../art';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { HOLLOW_DEFS } from '../../content/enemies';
-import { GEAR_DEFS } from '../../content/gear';
 import { HEARTH } from '../../content/hearth';
 import { line } from '../../content/lines';
 import {
@@ -43,9 +42,6 @@ import {
   canPlace,
   cellsGained,
   chooseTask,
-  craftAt,
-  craftHelpers,
-  craftSecondsLeft,
   createHearth,
   createPractice,
   dayFraction,
@@ -59,7 +55,6 @@ import {
   type HollowOutcome,
   haulByHand,
   helpBuild,
-  helpCraft,
   hungerShort,
   type LedgerRow,
   ledgerRows,
@@ -88,6 +83,7 @@ import {
   topUpPack,
   topUpRoom,
   underWork,
+  waitingTotal,
   warmthProgress,
 } from '../../rules/hearth';
 import { figureInReach } from '../../rules/hearth/practice';
@@ -105,6 +101,8 @@ import { clearMoments } from '../../ui/moment';
 import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
 import { FxPool } from '../expedition/fx';
 import { GATHER_RING, holdRing } from '../hold-ring';
+import { WORKBENCH_SCALE } from './gear/bench';
+import { HearthGear } from './gear/hearth-gear';
 import {
   berriesWanted,
   type Goal,
@@ -117,6 +115,7 @@ import {
   workUnderWay,
 } from './guide';
 import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
+import { blessingMoment, buildingMoment } from './moments';
 import { HomePanels, type PanelName } from './panels';
 import { momentWillSay, Space } from './space';
 import { ensureHearthStyles } from './styles';
@@ -397,7 +396,8 @@ class HearthScene implements GameScene {
   private readonly move: [number, number] = [0, 0];
 
   // The first visit.
-  private step: TutorialStep | null;
+  private step: TutorialStep | 'bindStaff' | null;
+  private readonly gear: HearthGear;
   private lit: boolean;
   private berriesNeed = 0;
   private duskFrom = 0;
@@ -527,6 +527,15 @@ class HearthScene implements GameScene {
     this.step = params.tutorial ? 'carryFlame' : null;
     this.lit = !params.tutorial;
     this.state = this.load();
+    this.gear = new HearthGear(ctx, {
+      state: () => this.state,
+      prompt: (text, kind) => this.prompt(text, 'interact', 'gold', kind),
+      hint: (text) => this.hint(text, null, 'plain'),
+      openGear: (here) => this.panels.gear(undefined, here),
+      note: (id) => this.note(id),
+      changed: () => this.changed(),
+    });
+    this.gear.adopt(this.state);
     this.practice = createPractice(kitFromHearth(this.state, ctx.save.get().progress), 1);
     this.kit = new KitDraw(this.practice.sim, -OFF, -OFF);
   }
@@ -606,6 +615,7 @@ class HearthScene implements GameScene {
     this.camY = this.hero.y - 60;
     this.clampCamera();
     this.hud.setHome(this.lit);
+    this.gear.attach(this.hud.root);
     if (this.lit) ctx.sound?.ambience('hearthCrackle');
     this.refreshHud();
   }
@@ -617,6 +627,7 @@ class HearthScene implements GameScene {
     this.dropInput?.();
     this.dropInput = null;
     this.panels.close();
+    clearMoments(this.ctx);
     this.hud.dispose();
     this.ctx.sound?.ambience(null);
     const cam = this.ctx.camera;
@@ -629,6 +640,7 @@ class HearthScene implements GameScene {
   /** Something was pushed over the hearth (the homecoming page). */
   pause(): void {
     this.covered = true;
+    this.gear.cameHome(this.ctx.flow.homecoming()?.keeper ?? null);
     this.hush();
     this.dropInput?.();
     this.dropInput = null;
@@ -643,6 +655,7 @@ class HearthScene implements GameScene {
     // The shell may have changed the hearth while it was covered.
     const saved = this.ctx.flow.hearthState();
     if (this.step === null && isHearthState(saved)) this.state = structuredClone(saved);
+    this.gear.adopt(this.state);
     this.reconciled = false;
     for (const b of this.bodies) b.placed = false;
     this.refreshHud();
@@ -801,6 +814,7 @@ class HearthScene implements GameScene {
     const keptKind = kept ? kept.kind : null;
     const keptId = kept ? kept.id : -1;
     this.spotN = collectSpots(this.state, this.bodies, this.spots);
+    this.spotN = this.gear.addSpot(this.spots, this.spotN);
     this.near =
       this.placing || this.picking
         ? null
@@ -815,6 +829,11 @@ class HearthScene implements GameScene {
       else if (ctx.input.pressed('ledger') && !this.placing && !this.picking) this.panels.ledger();
     }
     if (this.step !== null) this.updateTutorial();
+    // Things won are shown when the traveller is free and nothing threatens.
+    this.gear.tick(
+      dt,
+      this.step === null && this.lit && !this.placing && !(this.foe.on && this.foe.broken < 0),
+    );
 
     this.hudT -= dt;
     if (this.hudT <= 0) this.refreshHud();
@@ -1303,6 +1322,7 @@ class HearthScene implements GameScene {
     const pressed = ready && input.pressed('interact');
     const held = ready && this.holdArmed && input.held('interact');
     let hold = 0;
+    if (s?.kind !== 'bench' && s?.kind !== 'craft') this.gear.away();
     // A press belongs to the thing it began on: one begun elsewhere never greets a keeper or
     // opens its card, however the prompt changes while the key is down.
     if (input.held('interact') && s?.kind !== 'keeper') this.greetArmed = false;
@@ -1471,55 +1491,14 @@ class HearthScene implements GameScene {
         }
         break;
       }
-      case 'craft': {
-        // Gear in the making: hold to help it along, as with a building; a tap opens the gear.
-        const job = craftAt(state, s.id);
-        if (!job) {
-          this.prompt(line('hearthScene.prompt.bench'), 'interact', 'gold', 'bench');
-          if (pressed) this.panels.gear();
-          break;
-        }
-        const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
-        this.prompt(
-          this.kept(0, 'hearthScene.prompt.craft', def.maker, 0) ??
-            this.keep(0, line('hearthScene.prompt.craft', { keeper: KEEPER_NAMES[def.maker] })),
-          'interact',
-          'gold',
-          s.kind,
-        );
-        hold = job.progress / Math.max(1, def.effort);
-        {
-          const helping = held && this.holdT >= TAP_SECONDS;
-          this.timeLeft(
-            craftSecondsLeft(state, s.id, helping),
-            helping,
-            craftHelpers(state, s.id) > 0 ? def.maker : null,
-          );
-        }
-        if (held) {
-          this.holdT += dt;
-          if (this.holdT >= TAP_SECONDS) {
-            this.knockT -= dt;
-            if (this.knockT <= 0) {
-              this.knockT = 0.42;
-              this.ctx.sfx('buildKnock');
-              this.sparkT = 0;
-              this.sparkAt.x = s.x + (this.hero.x < s.x ? -30 : 30);
-              this.sparkAt.y = s.y - 50;
-            }
-            this.flip = s.x < this.hero.x;
-            helpCraft(state, s.id, dt);
-            this.dirty = true;
-          }
-        } else {
-          const tapped = this.holdT > 0 && this.holdT < TAP_SECONDS;
-          this.holdT = 0;
-          if (tapped && this.modalCool <= 0) this.panels.gear();
-        }
-        break;
-      }
+      case 'craft':
       case 'haul': {
         const b = buildingOf(state, s.id);
+        // A bench at work needs no hands (D-049.5): goods waiting there are carried as anywhere.
+        if (s.kind === 'craft' && !(b && waitingTotal(b) > 0)) {
+          hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
+          break;
+        }
         let sum = 0;
         if (b) {
           for (let i = 0; i < RESOURCES.length; i++) {
@@ -1531,7 +1510,7 @@ class HearthScene implements GameScene {
             this.keep(0, line('hearthScene.prompt.haul', { goods: b ? goodsList(b.waiting) : '' })),
           'interact',
           'gold',
-          s.kind,
+          'haul',
         );
         // The same spot is a bench once it is cleared: say so, so the prompt's change is no puzzle.
         if (b && GEAR_BENCHES.has(b.kind) && state.keepers.length > 0) {
@@ -1551,8 +1530,7 @@ class HearthScene implements GameScene {
         break;
       }
       case 'bench':
-        this.prompt(line('hearthScene.prompt.bench'), 'interact', 'gold', s.kind);
-        if (pressed) this.panels.gear();
+        hold = this.gear.atBench(s.id, pressed, held, dt, this.step !== null);
         break;
       case 'keeper': {
         const k = state.keepers[s.id];
@@ -1709,7 +1687,6 @@ class HearthScene implements GameScene {
     const s = this.near;
     if (!s) return 0;
     if (s.kind === 'site') return siteSecondsLeft(this.state, s.id, true);
-    if (s.kind === 'craft') return craftSecondsLeft(this.state, s.id, true);
     return 0;
   }
 
@@ -2334,8 +2311,7 @@ class HearthScene implements GameScene {
           if (e.by !== 'traveller') ctx.sfx('haulDrop', { gain: 0.5 });
           break;
         case 'built':
-          ctx.sfx('buildDone');
-          this.say(hearthLine('home.built', { building: e.kind }), 'success');
+          void buildingMoment(ctx, e.kind, 1);
           this.glow(e.uid);
           if (!this.builtNoted && this.state.keepers.length > 0) {
             this.builtNoted = true;
@@ -2343,21 +2319,14 @@ class HearthScene implements GameScene {
           }
           break;
         case 'upgraded':
-          ctx.sfx('buildDone');
-          this.say(hearthLine('home.upgraded', { building: e.kind, level: e.level }), 'success');
+          void buildingMoment(ctx, e.kind, e.level);
           this.glow(e.uid);
           break;
         case 'gearFinished':
-          ctx.sfx('buildDone');
-          this.say(
-            hearthLine(`home.gear.${e.gear}${e.level}` as Parameters<typeof hearthLine>[0], {
-              keeper: e.keeper,
-            }),
-            'success',
-          );
+          // It counts at once; it is shown at the next quiet moment (`HearthGear.tick`).
           break;
         case 'tierRose':
-          this.say(hearthLine('new.tier', { blessing: e.blessing, tier: e.tier }), 'success');
+          void blessingMoment(ctx, e.blessing, e.tier);
           break;
         case 'rankRose':
           // The level-up is a moment of its own (space.ts): no toast or fanfare here as well.
@@ -2437,7 +2406,14 @@ class HearthScene implements GameScene {
         }
         break;
       case 'pickBerries':
-        if (this.state.pack.berries >= this.berriesNeed) this.callHollow();
+        if (this.state.pack.berries >= this.berriesNeed) {
+          // Then the first staff: started here, ready at the first homecoming.
+          this.step = 'bindStaff';
+          this.refreshHud();
+        }
+        break;
+      case 'bindStaff':
+        if (this.gear.staffStarted()) this.callHollow();
         break;
       default:
         break;
@@ -2488,13 +2464,15 @@ class HearthScene implements GameScene {
         return { step: this.step };
       case 'pickBerries':
         return { step: 'pickBerries', have: state.pack.berries, need: this.berriesNeed };
+      case 'bindStaff':
+        return this.gear.staffGoal();
       default:
         this.view.placing = this.placing;
         this.view.atHearthstone = this.panels.open === 'hearthstone';
         this.view.ledgerSeen = this.ledgerSeen;
         this.view.roadAhead = nextDestination(this.ctx.save.get().progress) !== null;
         this.view.rows = this.rows;
-        return nextGoal(state, this.view);
+        return this.gear.goal(nextGoal(state, this.view));
     }
   }
 
@@ -2511,6 +2489,13 @@ class HearthScene implements GameScene {
     let text = '';
     let count = '';
     let want = '';
+    // Gear has its own words for some goals (./gear/goal.ts): the step stays the guide's.
+    const own = this.gear.goalWords(goal, this.step === 'bindStaff', this.hero.x, this.hero.y);
+    if (own) {
+      if (own.at) this.pointAt(own.x, own.y);
+      this.showGoal(own.text, own.count, '', goal.step);
+      return;
+    }
     switch (goal.step) {
       case 'carryFlame':
       case 'lightHearthstone':
@@ -2819,6 +2804,7 @@ class HearthScene implements GameScene {
     } else if (
       this.nightGoal ||
       !sameGoal(this.goal, goal) ||
+      this.gear.goalChanged() ||
       goal.step === 'pickBerries' ||
       goal.step === 'gatherFor' ||
       goal.step === 'gatherForGear'
@@ -2829,6 +2815,7 @@ class HearthScene implements GameScene {
     } else if (goal.step === 'pickForPack') {
       this.applyGoal(goal);
     }
+    this.gear.hud(this.step !== null);
     const f = dayFraction(state);
     const phase = clockPhase(f);
     hud.setClock(state.day, phase, f);
@@ -3262,6 +3249,16 @@ class HearthScene implements GameScene {
       if (greeted) this.greetMarks(s, body.x, body.y - GREET_LIFT - (o.hop ?? 0), this.greetT);
       if (!body.moving && k.activity === 'sleep')
         effects.zz(s, body.x + 30, body.y - 90, t, i * 0.3);
+    }
+
+    // The store's workbench, with the piece being made lying on it.
+    const wb = this.gear.workbench();
+    if (wb.on) {
+      const o = this.so();
+      o.scale = WORKBENCH_SCALE;
+      const piece = this.gear.onWorkbench();
+      if (piece) o.pose = piece;
+      this.draw(s, 'workbench', wb.x, wb.y, o);
     }
 
     // The Hollow.

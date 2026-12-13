@@ -196,6 +196,79 @@ export async function hearthPoint(page: Page, key: string): Promise<[number, num
   return [x ?? 0, y ?? 0];
 }
 
+// ── Things won: the moment that waits for a press (ui/moment.ts) ────────────────────────────
+
+/**
+ * Every moment the run saw, by kind. A small one (it takes no press and goes by itself) is
+ * counted as `<kind> (small)`. The whole-story run prints this.
+ */
+export const momentsSeen: Record<string, number> = {};
+
+/** `gear 3, hearth 2, building (small) 5`: the count, for a log line. */
+export function momentsLine(): string {
+  const keys = Object.keys(momentsSeen).sort();
+  return keys.length > 0 ? keys.map((k) => `${k} ${momentsSeen[k]}`).join(', ') : 'none';
+}
+
+/**
+ * Take every moment that is up, as a player does: wait until its guard is down (it ignores
+ * presses until then, so nothing is closed early), then press its own button. Moments queue, so
+ * this goes on until none is left. Small ones are only counted. Returns how many were taken.
+ */
+export async function takeMoments(page: Page): Promise<number> {
+  const small = await page.evaluate(() => {
+    const kinds: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('.hw-moment-small')) {
+      if (el.dataset.e2eSeen !== undefined) continue;
+      el.dataset.e2eSeen = '';
+      kinds.push(el.dataset.kind ?? '?');
+    }
+    return kinds;
+  });
+  for (const kind of small) {
+    momentsSeen[`${kind} (small)`] = (momentsSeen[`${kind} (small)`] ?? 0) + 1;
+  }
+  let taken = 0;
+  for (;;) {
+    const el = await page.$('.hw-moment');
+    if (!el) return taken;
+    const kind = (await el.getAttribute('data-kind')) ?? '?';
+    await page.waitForFunction((m) => !m.isConnected || m.hasAttribute('data-armed'), el, {
+      timeout: 15_000,
+    });
+    if (await el.evaluate((m) => m.isConnected)) {
+      const go = await el.$('[data-role="take"]');
+      if (!go) throw new Error(`a ${kind} moment with no button of its own`);
+      await go.click();
+      await page.waitForFunction((m) => !m.isConnected, el, { timeout: 10_000 });
+      momentsSeen[kind] = (momentsSeen[kind] ?? 0) + 1;
+      taken += 1;
+    }
+    await el.dispose();
+  }
+}
+
+/**
+ * Wait for whatever the hearth still owes the traveller (a keeper come home, a finished piece,
+ * a hearth level: `data-won`, `data-level-up`) to be shown, and take each as it comes. A player
+ * sees these arrive in the first second at home and would not start a chore across them.
+ */
+export async function settleWon(page: Page): Promise<void> {
+  const hud = hearthHud(page);
+  const until = Date.now() + 30_000;
+  let quiet = 0;
+  while (Date.now() < until) {
+    const busy =
+      (await takeMoments(page)) > 0 ||
+      (await hud.getAttribute('data-won')) !== null ||
+      (await hud.getAttribute('data-level-up')) !== null;
+    quiet = busy ? 0 : quiet + 1;
+    if (quiet >= 2) return;
+    await page.waitForTimeout(150);
+  }
+  throw new Error('the hearth still owes a moment after 30 s and never showed it');
+}
+
 const KEYS = ['w', 'a', 's', 'd'] as const;
 
 /** Hold a game key down for a while: how things are gathered, at home and in a glade. */
@@ -228,13 +301,22 @@ export async function walk(
       await page.keyboard.up(key);
     }
   };
-  const until = Date.now() + seconds * 1000;
+  let until = Date.now() + seconds * 1000;
   let last = '';
   let stuckSince = 0;
   let aroundUntil = 0;
   let turn = false;
   try {
     while (Date.now() < until) {
+      // Something won is being shown: hands off the keys, take it, and walk on. The time it
+      // took is not the walk's.
+      if ((await page.locator('.hw-moment').count()) > 0) {
+        const t0 = Date.now();
+        for (const key of KEYS) await set(key, false);
+        await takeMoments(page);
+        until += Date.now() - t0;
+        continue;
+      }
       if (await done()) return true;
       const hero = await hearthPoint(page, 'hero');
       const to = target === 'goal' ? await hearthPoint(page, 'goal') : target;
@@ -298,6 +380,43 @@ export const STORE: [number, number] = [450, 150];
 // ── The first visit ─────────────────────────────────────────────────────────────────────────
 
 /**
+ * The opening's staff step by keys: gather the wood, then hold Use at the store's workbench for
+ * a second. The bench works on alone; the staff is ready at the first homecoming.
+ */
+export async function bindFirstStaff(
+  page: Page,
+  beat: (name: string) => Promise<unknown> = async () => {},
+): Promise<void> {
+  const hud = hearthHud(page);
+  await expect(hud).toHaveAttribute('data-step', 'gatherForGear');
+  await beat('staff-wood');
+  // At the marked log (a bush passed on the way also offers a pick: that is not it).
+  const atGoal = async (): Promise<boolean> => {
+    const hero = await hearthPoint(page, 'hero');
+    const goal = await hearthPoint(page, 'goal');
+    return !!hero && !!goal && Math.hypot(goal[0] - hero[0], goal[1] - hero[1]) < 150;
+  };
+  for (let i = 0; i < 12 && (await hearthFact(page, 'step')) === 'gatherForGear'; i++) {
+    await walk(
+      page,
+      'goal',
+      async () =>
+        ((await hearthFact(page, 'prompt')) === 'node' && (await atGoal())) ||
+        (await hearthFact(page, 'step')) !== 'gatherForGear',
+    );
+    if ((await hearthFact(page, 'step')) !== 'gatherForGear') break;
+    await holdKey(page, 'e', 900);
+  }
+  await expect(hud).toHaveAttribute('data-step', 'makeGear');
+  await walk(page, 'goal', promptIs(page, 'bench-start'));
+  await beat('staff-bench');
+  await page.keyboard.down('e');
+  await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
+  await page.keyboard.up('e');
+  await beat('staff-started');
+}
+
+/**
  * The hearth's first visit by real keys: carry the flame, light the hearthstone, pick berries,
  * strike the Hollow, take the road. Ends with the map open. `beat` is called at each step.
  */
@@ -327,6 +446,7 @@ export async function playFirstVisit(
     if ((await hearthFact(page, 'step')) !== 'pickBerries') break;
     await holdKey(page, 'e', 900);
   }
+  await bindFirstStaff(page, beat);
   await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
 
   await page.waitForTimeout(600);
@@ -474,6 +594,15 @@ async function holdWhile(
   await page.keyboard.down(key);
   try {
     while (Date.now() < until) {
+      if ((await page.locator('.hw-moment').count()) > 0) {
+        // Something won is shown mid-hold: let go, take it, and take hold again, unless the
+        // hold is already done (a new press would then be a press on whatever is there now).
+        await page.keyboard.up(key);
+        await takeMoments(page);
+        if (!(await on())) return true;
+        await page.keyboard.down(key);
+        continue;
+      }
       if (!(await on())) return true;
       await page.waitForTimeout(250);
     }
@@ -517,6 +646,8 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
   for (let i = 0; i < budget; i++) {
     // The hearth ignores keys for a moment after a panel closes, so a held key does not leak.
     await page.waitForTimeout(400);
+    // Something won is shown before anything else is asked: take it, then read the chip.
+    await settleWon(page);
     const step = await hearthFact(page, 'step');
     out.steps.push(step);
     same = step === before ? same + 1 : 0;
@@ -613,7 +744,9 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       // bench with no tap of its own, so its gear is asked for at the hearthstone.
       const there = async () => {
         const p = await hearthFact(page, 'prompt');
-        return p === 'bench' || p === 'haul' || p === 'store' || p === 'craft';
+        return (
+          p === 'bench' || p === 'bench-start' || p === 'haul' || p === 'store' || p === 'craft'
+        );
       };
       // Whatever stands in the way at the bench (a keeper at work there takes the prompt), the
       // hearthstone asks for gear too: not reaching the bench is no reason to stop.
@@ -622,6 +755,24 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       if (at === 'haul') {
         await tap(page, 'e');
         await settles(page, async () => (await hearthFact(page, 'prompt')) !== 'haul', 2000);
+        continue;
+      }
+      if (at === 'bench-start') {
+        // The bench has a piece it can start: a one-second hold starts it (D-049.5), and the
+        // chip on the hearth names the piece being made.
+        const started = await holdWhile(
+          page,
+          'e',
+          async () => (await hearthFact(page, 'prompt')) === 'bench-start',
+          6000,
+        );
+        if (!started) {
+          out.gaveUp = 'makeGear: held Use at the bench and nothing started';
+          break;
+        }
+        const chip = screen(page, 'hearth').locator('.hw-gearchip');
+        out.gear.push((await chip.getAttribute('data-gear-making')) ?? '?');
+        same = 0;
         continue;
       }
       if (at === 'bench') {
@@ -698,6 +849,14 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
       out.gaveUp = step;
       break;
     }
+  }
+  // Every chore closes what it opened: a page left up would swallow the next key.
+  const open = page.locator('.tc-panel');
+  if ((await open.count()) > 0) {
+    const name = (await open.first().getAttribute('class')) ?? '';
+    throw new Error(
+      `the chores left a page open (${name}) after: ${out.steps.slice(-4).join(' ')}`,
+    );
   }
   return out;
 }

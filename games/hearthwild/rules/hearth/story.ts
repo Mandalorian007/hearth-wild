@@ -3,7 +3,7 @@
  * homecomings and the finale, played by a scripted traveller. The sim tests and the pacing
  * table in docs/workstreams/rules-hearth.md both come from here.
  */
-import { GEAR } from '../../content/gear';
+import { GEAR, GEAR_DEFS } from '../../content/gear';
 import { AWAY_DAYS } from '../../content/hearth';
 import { REGION_LIGHT, regionLoot } from '../../content/regions';
 import {
@@ -107,11 +107,20 @@ function nominalHaul(to: DestinationId): Haul {
   return { light: REGION_LIGHT[to], loot: regionLoot(to), berries: 0, tonics: 0 };
 }
 
-/** "A hearth at dusk": the tutorial has every traveller pick berries for the road. */
+/**
+ * "A hearth at dusk": the tutorial has every traveller pick berries for the road, then gather
+ * the wood for a staff and start it at the store's workbench (D-049.5). The bench binds it
+ * while they are away, so the first homecoming opens with it.
+ */
 function tutorial(state: HearthState): void {
   for (const n of state.nodes) {
     if (n.res === 'berries') while (gatherByHand(state, n.id).ok) {}
   }
+  const wood = GEAR_DEFS.staff[0]!.cost.wood ?? 0;
+  for (const n of state.nodes) {
+    if (n.res === 'wood') while (state.stock.wood < wood && gatherByHand(state, n.id).ok) {}
+  }
+  queueUpgrade(state, 'staff');
   fillPack(state);
 }
 
@@ -155,9 +164,16 @@ function chores(state: HearthState, step: (seconds: number) => void): void {
   const have = (row: PlanRow) => state.buildings.some((b) => b.kind === row.kind);
   spend((row) => row.upgradeOf < 0 && (row.kind === 'nest' || !have(row)));
   for (const gear of GEAR) queueUpgrade(state, gear);
-  spend((row) => row.upgradeOf >= 0 && (row.kind === 'sawmill' || row.kind === 'storeShelf'));
-  // Keep enough wood back for the next keeper's building.
-  spend((row) => state.stock.wood - (row.cost.wood ?? 0) >= WOOD_RESERVE);
+  // The store first (the pack waits on it). Everything after keeps enough wood back for the
+  // next keeper's building and for the next step of each piece of gear: a traveller who tends
+  // home does not build up the mill or a bed with the wood of their staff.
+  spend((row) => row.upgradeOf >= 0 && row.kind === 'storeShelf');
+  let gearWood = 0;
+  for (const gear of GEAR) gearWood += GEAR_DEFS[gear][state.gear[gear]]?.cost.wood ?? 0;
+  const spare = (row: PlanRow) =>
+    state.stock.wood - (row.cost.wood ?? 0) >= WOOD_RESERVE + gearWood;
+  spend((row) => row.upgradeOf >= 0 && row.kind === 'sawmill' && spare(row));
+  spend(spare);
 }
 
 function pack(state: HearthState): void {

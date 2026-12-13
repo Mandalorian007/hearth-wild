@@ -26,6 +26,7 @@ import {
   followChip,
   hearthHud,
   hurryBot,
+  momentsLine,
   openHearthstone,
   playFirstVisit,
   playMeadow,
@@ -180,6 +181,8 @@ async function homeVisit(page: Page, after: string, blessing: string | null): Pr
 }
 
 test.describe('the whole story', () => {
+  // Moments are taken the way a player takes them (play-steps `takeMoments`), and counted.
+  test.use({ takeMoments: false });
   test('is played from New story to an ending through the real scenes', async ({ page }) => {
     test.setTimeout(Math.round((30 * 60_000) / Math.min(PACE, 2)) + 20 * 60_000);
     await hurryBot(page, PACE);
@@ -307,6 +310,7 @@ test.describe('the whole story', () => {
     // What the run was like, for docs/design/balance.md.
     const falls = trips.filter((t) => t.fell).length;
     console.log(`full run: seed ${SEED}, pace ${PACE}, ${trips.length} trips, ${falls} falls`);
+    console.log(`  moments taken: ${momentsLine()}`);
     for (const t of trips) {
       const stages = t.stages
         .map((s) => `${s.stage}:${Math.round(s.flameIn)}→${Math.round(s.flameOut)} ${s.status}`)
