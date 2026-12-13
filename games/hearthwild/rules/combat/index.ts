@@ -1,6 +1,7 @@
 /** Public face of the blight combat rules (contract C3). */
 
 export {
+  BOT_PROFILES,
   type Bot,
   type BotOptions,
   botInput,
@@ -10,6 +11,7 @@ export {
   runStage,
   type StageResult,
 } from './bot';
+export { hollowsLeft, type WardenGuard, wardenGuard, wardenPhase, wardenPhases } from './facts';
 export type { BandShape, CircleShape, ConeShape, Shape } from './geom';
 export { pointInShape } from './geom';
 export { type CombatOptions, createCombat, MAX_STEP, NO_INPUT, stepCombat } from './sim';

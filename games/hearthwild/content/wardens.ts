@@ -67,6 +67,12 @@ export interface WardenDef {
   region: RegionId | null;
   element: ElementId | null;
   guard: number;
+  /**
+   * How hard this Warden's moves land: a factor over the damage in `MOVE_RULES` (rounded).
+   * The lantern grows along the road and the fights are short, so a later Warden's blow has
+   * to cost a like share of it.
+   */
+  power: number;
   radius: number;
   speed: number;
   /** The distance they like to keep from the traveller. */
@@ -88,13 +94,14 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'gale',
     region: 'highDraught',
     element: 'wind',
-    guard: 900,
+    guard: 720,
+    power: 1.15,
     radius: 26,
     speed: 170,
     range: 360,
     phases: [
-      { until: 0.5, moves: ['dash'], rest: 1.7 },
-      { until: 0, moves: ['dash2', 'dash'], rest: 1.4 },
+      { until: 0.5, moves: ['dash'], rest: 2.3 },
+      { until: 0, moves: ['dash2', 'dash'], rest: 2.0 },
     ],
     companion: {
       kin: 'twigjack',
@@ -116,14 +123,15 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'briar',
     region: 'greenwake',
     element: 'leaf',
-    guard: 1050,
+    guard: 980,
+    power: 1.15,
     radius: 26,
     speed: 130,
     range: 330,
     phases: [
-      { until: 0.6, moves: ['rootPatches', 'lash'], rest: 1.8 },
-      { until: 0.25, moves: ['rootPatches', 'lash', 'lash'], rest: 1.5 },
-      { until: 0, moves: ['rootPatches', 'lash', 'rootPatches', 'lash', 'lash'], rest: 1.2 },
+      { until: 0.6, moves: ['rootPatches', 'lash'], rest: 2.2 },
+      { until: 0.25, moves: ['rootPatches', 'lash', 'lash'], rest: 1.9 },
+      { until: 0, moves: ['rootPatches', 'lash', 'rootPatches', 'lash', 'lash'], rest: 1.6 },
     ],
     companion: {
       kin: 'tumblemoss',
@@ -143,14 +151,15 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'sluice',
     region: 'lowFens',
     element: 'water',
-    guard: 1400,
+    guard: 1080,
+    power: 1.5,
     radius: 26,
     speed: 130,
     range: 380,
     phases: [
-      { until: 0.6, moves: ['wave'], rest: 1.8 },
-      { until: 0.3, moves: ['crossWave', 'wave'], rest: 1.6 },
-      { until: 0, moves: ['summonWick', 'crossWave', 'wave', 'wave'], rest: 1.4 },
+      { until: 0.6, moves: ['wave'], rest: 2.2 },
+      { until: 0.3, moves: ['crossWave', 'wave'], rest: 2.0 },
+      { until: 0, moves: ['summonWick', 'crossWave', 'wave', 'wave'], rest: 1.8 },
     ],
     companion: {
       kin: 'pailican',
@@ -170,13 +179,14 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'cairn',
     region: 'shalefall',
     element: 'stone',
-    guard: 1450,
+    guard: 1250,
+    power: 1.2,
     radius: 30,
     speed: 110,
     range: 220,
     phases: [
-      { until: 0.5, moves: ['shellUp', 'slam', 'boulders', 'slam'], rest: 1.8 },
-      { until: 0, moves: ['shellUp', 'boulders', 'slam', 'boulders'], rest: 1.5 },
+      { until: 0.5, moves: ['shellUp', 'slam', 'boulders', 'slam'], rest: 2.1 },
+      { until: 0, moves: ['shellUp', 'boulders', 'slam', 'boulders'], rest: 1.8 },
     ],
     companion: {
       kin: 'grubble',
@@ -196,14 +206,15 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'ashmother',
     region: 'cinderSteps',
     element: 'fire',
-    guard: 1700,
+    guard: 1500,
+    power: 1,
     radius: 26,
     speed: 130,
     range: 300,
     phases: [
-      { until: 0.65, moves: ['cone'], rest: 1.7 },
-      { until: 0.3, moves: ['sweep', 'cone'], rest: 1.5 },
-      { until: 0, moves: ['embers', 'sweep', 'cone'], rest: 1.3 },
+      { until: 0.65, moves: ['cone'], rest: 2.0 },
+      { until: 0.3, moves: ['sweep', 'cone'], rest: 1.8 },
+      { until: 0, moves: ['embers', 'sweep', 'cone'], rest: 1.6 },
     ],
     companion: {
       kin: 'kilnback',
@@ -223,14 +234,15 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'glass',
     region: 'stormfield',
     element: 'spark',
-    guard: 2200,
+    guard: 2000,
+    power: 1,
     radius: 26,
     speed: 150,
     range: 380,
     phases: [
-      { until: 0.65, moves: ['chain', 'bolt'], rest: 1.6 },
-      { until: 0.3, moves: ['summonFlits', 'chain', 'bolt', 'bolt'], rest: 1.4 },
-      { until: 0, moves: ['summonFlits', 'chain', 'bolt', 'chain', 'bolt'], rest: 1.2 },
+      { until: 0.65, moves: ['chain', 'bolt'], rest: 1.9 },
+      { until: 0.3, moves: ['summonFlits', 'chain', 'bolt', 'bolt'], rest: 1.7 },
+      { until: 0, moves: ['summonFlits', 'chain', 'bolt', 'chain', 'bolt'], rest: 1.5 },
     ],
     companion: {
       kin: 'glimmoth',
@@ -250,17 +262,18 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'ringwright',
     region: null,
     element: null,
-    guard: 3000,
+    guard: 2400,
+    power: 2,
     radius: 28,
     speed: 140,
     range: 340,
     phases: [
-      { until: 0.87, moves: ['dash'], rest: 1.5, ring: 'wind' },
-      { until: 0.74, moves: ['rootPatches', 'lash'], rest: 1.5, ring: 'leaf' },
-      { until: 0.61, moves: ['wave'], rest: 1.5, ring: 'water' },
-      { until: 0.48, moves: ['shellUp', 'slam', 'boulders'], rest: 1.5, ring: 'stone' },
-      { until: 0.35, moves: ['cone', 'sweep'], rest: 1.4, ring: 'fire' },
-      { until: 0.22, moves: ['summonFlits', 'chain', 'bolt'], rest: 1.4, ring: 'spark' },
+      { until: 0.87, moves: ['dash'], rest: 1.8, ring: 'wind' },
+      { until: 0.74, moves: ['rootPatches', 'lash'], rest: 1.8, ring: 'leaf' },
+      { until: 0.61, moves: ['wave'], rest: 1.8, ring: 'water' },
+      { until: 0.48, moves: ['shellUp', 'slam', 'boulders'], rest: 1.8, ring: 'stone' },
+      { until: 0.35, moves: ['cone', 'sweep'], rest: 1.7, ring: 'fire' },
+      { until: 0.22, moves: ['summonFlits', 'chain', 'bolt'], rest: 1.7, ring: 'spark' },
       { until: 0, moves: ['dash', 'rootPatches', 'wave', 'cone', 'bolt', 'slam'], rest: 1.2 },
     ],
     companion: { kin: null, base: 'brute', hp: 140, damage: 0.8, scale: 1.3, hesitates: true },
@@ -290,19 +303,19 @@ export const WARDEN_RULES = {
 
 /** Numbers for each cold-mirror move. Lengths in px, times in seconds. */
 export const MOVE_RULES = {
-  dash: { windup: 0.9, length: 640, half: 50, damage: 14, after: 0.3 },
+  dash: { windup: 0.9, length: 480, half: 50, damage: 14, after: 0.3 },
   /** Two dashes in a row; the second is quicker. */
-  dash2: { windup: 0.9, second: 0.7, length: 640, half: 50, damage: 14, after: 0.3 },
+  dash2: { windup: 0.9, second: 0.7, length: 480, half: 50, damage: 14, after: 0.3 },
   rootPatches: {
     windup: 0.95,
     radius: 105,
     damage: 6,
-    hold: 1.5,
+    hold: 1.0,
     /** Patches per phase (index = phase, clamped). */
-    count: [3, 4, 5],
+    count: [2, 3, 3],
     spread: [150, 280],
     /** The patch stays as thorns that hold whoever steps in. */
-    stay: 3.5,
+    stay: 2.5,
     after: 0.2,
   },
   lash: { windup: 0.7, length: 420, half: 46, damage: 14, after: 0.2 },
