@@ -391,3 +391,15 @@ code as it is.
 - **Decision:** The gold button at a building or its keeper always opens that place's one card (who works here, what it makes, what it needs, and the player's few actions as buttons). No contextual verb that changes between see, check and help. One menu, opened one way, holds every page (gear, keepers, plans, ledger, the hearthstone, how to play, settings) in one frame with the same controls. Gear worn and gear that can be made are separate sights.
 - **Why:** The player: "The situational items for see pet/check building/help with thing are tricky. seeing what player has gear wise vs what can be crafted is confusing. Have a clean, clear, intuitive menu system."
 - **Source:** `docs/workstreams/_round8.md`.
+
+## D-057 The ending thanks the player and points to the Discord
+- **Date:** 2026-12-13
+- **Status:** Accepted; building (round 8)
+- **Decision:** The ending is a finale with a recap of this player's story, a plain thank-you for playing, and one button to the ThunderClap Discord (`https://discord.gg/thunderclap`, a single constant in content; a blank or non-https value hides the button). The link opens only on the player's press; the game itself still makes no request.
+- **Why:** The player: "The end needs to feel more satisfying and it can thank people for playing and also route them to thunderclap gaming discord."
+
+## D-058 Stormwatch, built switched off (amends non-negotiable 6)
+- **Date:** 2026-12-13
+- **Status:** Accepted to build; turning it on is the user's call
+- **Decision:** Hearthwild gets the same Stormwatch integration as The Last Rune: game events and Link Discord through the engine entry `@thunderclap-engine/engine/stormwatch`. The only runtime network calls ever allowed are to the Stormwatch hub, and the hub URL is one config constant that ships as `null`: while it is null the game shows no Stormwatch UI and makes no requests, and a test proves it. Turning it on needs the hub to know this game (work in the Stormwatch repo and a deploy to its live data), which only the user does or approves.
+- **Why:** The player: "We have a stormwatch integration with the last-rune we should consider for this as well."

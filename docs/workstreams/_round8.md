@@ -41,3 +41,13 @@ Sent to craft-r7: the reveal is an animation that pops up by itself, and each le
 > pack contents menu on left side covers working pets details
 
 Sent to design-r8c: the hearth HUD gets a fixed place for each thing and a tested rule that no two boxes ever overlap, at every size with 0 to 6 keepers. Built by hearth-r8.
+
+## The sixth playtest (same day)
+
+> overall upgrade clarity is still low menu ise. End of game narrative kind of cool, but bosses need more telegraphing and interest. The hollows the boss have go down quck maybe think about how to use them more tactically. The end needs to feel more satisfying and it can thank people for playing and also route them to thunderclap gaming discord. We have a stormwatch integration with the last-rune we should consider for this as well
+
+### What the PM takes from it
+8. **Upgrades are still unclear in the menus** → design-r8c (what an upgrade is, what it changes, what it costs, said once, in one place).
+9. **Wardens: louder telegraphs, more to do, and their Hollows matter.** A Warden's Hollows are part of the duel, not fodder: the player uses them (and the Warden uses them) in ways that change the fight. → `wardens-r8`.
+10. **The ending lands.** A real finale: what the player did, shown; a thank-you for playing; a way on to the ThunderClap Discord. → `ending-r8`.
+11. **Stormwatch**, as in The Last Rune: game events and Link Discord through the engine's Stormwatch client, built switched off (no hub URL, no UI, no requests) until the hub knows this game and the user turns it on. → `stormwatch-r8`.
