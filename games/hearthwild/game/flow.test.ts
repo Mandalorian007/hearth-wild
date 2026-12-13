@@ -574,4 +574,70 @@ describe('flow', () => {
     flow.newStory();
     expect(seen).toEqual(['null>title', 'title>story']);
   });
+
+  it('the meadow spends the berries it offered from the pack, and the bush is free past that', () => {
+    const c = atHearth();
+    const { flow, stack } = c;
+    const hearth = flow.hearth();
+    hearth.stock.berries = 12;
+    fillPack(hearth, { berries: 4, tonics: 0 });
+    flow.saveHearth(hearth);
+    expect(flow.berries()).toBe(4);
+    setOut(c, 'highDraught');
+    flow.stageCleared(result({ berries: 4, tonics: 0 }));
+    flow.stageCleared(result({ berries: 3, tonics: 0 }));
+    flow.stageCleared(result({ berries: 2, tonics: 0 }));
+    expect(stack.top.name).toBe('befriend');
+    expect(flow.berries()).toBe(2);
+    // Four offers: two from the pack, two from the meadow's bush.
+    flow.finishBefriend({ berriesSpent: 4 });
+    expect(flow.homecoming()).toMatchObject({ kind: 'keeper', keeper: 'twigjack' });
+    expect(flow.hearth().pack).toEqual({ berries: 0, tonics: 0 });
+  });
+
+  it('a keeper met without a fight is offered berries from the pack as it left the hearth', () => {
+    const c = atHearth();
+    const { flow } = c;
+    setOut(c, 'highDraught');
+    clearAll(c);
+    flow.retreat();
+    flow.closeHomecoming();
+    const hearth = flow.hearth();
+    hearth.stock.berries = 10;
+    fillPack(hearth, { berries: 2, tonics: 0 });
+    flow.saveHearth(hearth);
+    setOut(c, 'highDraught');
+    expect(flow.state).toBe('befriend');
+    expect(flow.berries()).toBe(2);
+    flow.finishBefriend({ berriesSpent: 1 });
+    expect(flow.hearth().pack.berries).toBe(1);
+  });
+
+  it('a meadow that reports nothing spends nothing', () => {
+    const c = atHearth();
+    const { flow } = c;
+    const hearth = flow.hearth();
+    hearth.stock.berries = 12;
+    fillPack(hearth, { berries: 4, tonics: 0 });
+    flow.saveHearth(hearth);
+    setOut(c, 'highDraught');
+    flow.stageCleared(result({ berries: 4, tonics: 0 }));
+    flow.stageCleared(result({ berries: 4, tonics: 0 }));
+    flow.stageCleared(result({ berries: 3, tonics: 0 }));
+    flow.finishBefriend();
+    expect(flow.hearth().pack).toEqual({ berries: 3, tonics: 0 });
+  });
+
+  it('seats a befriended keeper the saved hearth does not have (repair)', () => {
+    const c = atHearth();
+    const { flow, save } = c;
+    save.update((d) => {
+      d.progress = freeRegion(d.progress, 'highDraught');
+    });
+    expect(flow.hearth().keepers).toEqual([]);
+    flow.toHearth();
+    expect(flow.hearth().keepers.map((k) => k.id)).toEqual(['twigjack']);
+    flow.toHearth();
+    expect(flow.hearth().keepers.length).toBe(1);
+  });
 });

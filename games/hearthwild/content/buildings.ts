@@ -51,7 +51,7 @@ export const BUILDING_DEFS: Record<BuildingId, BuildingDef> = {
     siteCap: 0,
     upgrades: [
       { cost: { wood: 10, stone: 8 }, effort: 60, rank: 3 },
-      { cost: { wood: 16, stone: 12, ingots: 4 }, effort: 90, rank: 5 },
+      { cost: { wood: 14, stone: 12 }, effort: 90, rank: 4 },
     ],
     levelMult: [1, 2, 3],
   },

@@ -75,6 +75,15 @@ describe.each(SEEDS)('an attentive player, seed %i', (seed) => {
     expect(c.story.state.gear.staff).toBe(GEAR_DEFS.staff.length);
   });
 
+  it('makes the bigger pack in time to carry it into the finale', () => {
+    const kit = firstTrip(c, 'ringworks').kit;
+    expect(kit.berries + kit.tonics).toBe(GEAR_DEFS.pack[GEAR_DEFS.pack.length - 1]!.value);
+  });
+
+  it('does not drown in berries: the store holds a few suppers, not a harvest', () => {
+    for (const h of c.homecomings) expect(h.stock.berries, h.from).toBeLessThanOrEqual(110);
+  });
+
   it('carries a kit that only grows, and never a blessing whose keeper is not home', () => {
     let last = c.trips[0]!.kit;
     expect(last).toMatchObject({ maxFlame: 100, staffLevel: 0, loadout: [] });
