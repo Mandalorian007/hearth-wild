@@ -61,7 +61,12 @@ if (process.env.E2E_SKIP_BUILD && process.env.TEST_WORKER_INDEX === undefined) {
   }
 }
 
-/** Browsers at once: Playwright's own choice (half the cores) unless `E2E_WORKERS` says. */
+/**
+ * Browsers at once: Playwright's own choice (half the cores) unless `E2E_WORKERS` says. Not
+ * lowered: on ten cores, 36 tests of four specs passed on 3 workers (2.3 min, slowest game speed
+ * 0.74x) and on 5 (1.5 min, slowest 0.79x), so fewer workers bought no faster a game clock there.
+ * A whole-suite comparison on a quiet machine is still owed (docs/workstreams/tests-r8.md).
+ */
 const workers = Number(process.env.E2E_WORKERS) || undefined;
 
 const preview = `pnpm exec vite preview --port ${PREVIEW_PORT} --strictPort --host 127.0.0.1`;

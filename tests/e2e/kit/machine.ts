@@ -48,15 +48,19 @@ function cwds(pids: number[]): Map<number, string> {
 }
 
 /**
- * Load a whole-suite run may start under, per core. The suite itself adds about 0.6 a core
- * with four workers on the ten-core machine it was sized on; above 0.5 before it starts, frames
- * in the headless browser fall behind 133 ms and the game clock slows (measured: see
- * docs/workstreams/tests-r8.md). `E2E_MAX_LOAD` overrides it (a number per core).
+ * Load a whole-suite run may start under, per core. Measured on ten cores
+ * (docs/workstreams/tests-r8.md): at load 28 the game ran at 0.57x to 0.74x of real time; 36
+ * tests started at load 4.6 to 9.3 all passed, the slowest at 0.74x. Half a core each is where
+ * those passing runs began, not a proven edge: move it only with a whole-suite measurement.
+ * `E2E_MAX_LOAD` overrides it (a number per core).
  */
 export const MAX_LOAD_PER_CORE = Number(process.env.E2E_MAX_LOAD) || 0.5;
 
-/** Read the machine. `root` is this checkout; `mine` are pids to leave out (this run's own). */
-export function machine(root: string = process.cwd(), mine: readonly number[] = []): Machine {
+/**
+ * Read the machine. `root` is this checkout. `own: true` is for a reading taken at the end of
+ * a run: the load is then mostly the run's own, so only other checkouts' runs count against it.
+ */
+export function machine(root: string = process.cwd(), opts: { own?: boolean } = {}): Machine {
   const cores = cpus().length || 1;
   const load = loadavg()[0] ?? 0;
   const found: { pid: number; kind: Neighbour['kind'] }[] = [];
@@ -65,7 +69,7 @@ export function machine(root: string = process.cwd(), mine: readonly number[] = 
     if (!m) continue;
     const pid = Number(m[1]);
     const cmd = m[2] as string;
-    if (pid === process.pid || mine.includes(pid)) continue;
+    if (pid === process.pid) continue;
     if (/@playwright\/test\/cli\.js\s+test\b/.test(cmd)) found.push({ pid, kind: 'playwright' });
     else if (/vite\/bin\/vite\.js/.test(cmd)) found.push({ pid, kind: 'vite' });
   }
@@ -78,9 +82,11 @@ export function machine(root: string = process.cwd(), mine: readonly number[] = 
   }
   const runs = neighbours.filter((n) => n.kind === 'playwright');
   const servers = neighbours.filter((n) => n.kind === 'vite');
-  const busy = load > cores * MAX_LOAD_PER_CORE;
+  const busy = !opts.own && load > cores * MAX_LOAD_PER_CORE;
   const quiet = runs.length === 0 && !busy;
-  const bits = [`load ${load.toFixed(1)} on ${cores} cores`];
+  const bits = [
+    `load ${load.toFixed(1)} on ${cores} cores${opts.own ? ' (this run included)' : ''}`,
+  ];
   if (runs.length > 0) {
     const names = [...new Set(runs.map((n) => n.cwd.split('/').pop() || `pid ${n.pid}`))];
     bits.push(

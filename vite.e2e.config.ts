@@ -5,7 +5,7 @@
  * A run tests the source as it stood when the page loaded it.
  */
 import { mergeConfig } from 'vite';
-import base from './vite.config';
+import base from './vite.config.ts';
 
 export default mergeConfig(base, {
   server: { hmr: false, watch: null },

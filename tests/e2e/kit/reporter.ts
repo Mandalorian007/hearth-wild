@@ -46,6 +46,8 @@ export interface Summary {
   slow: number;
   /** Median game speed over the tests that measured one. */
   pace: number | null;
+  /** The slowest test's game speed. */
+  slowest: number | null;
   machineBefore: string;
   machineAfter: string;
   quiet: boolean;
@@ -127,7 +129,7 @@ export default class GateReporter implements Reporter {
   }
 
   onEnd(result: FullResult): void {
-    const after = machine(this.root);
+    const after = machine(this.root, { own: true });
     const failures: FailureLine[] = [];
     const paces: number[] = [];
     let passed = 0;
@@ -169,6 +171,7 @@ export default class GateReporter implements Reporter {
       status: result.status,
       slow: paces.filter((p) => p < 0.8).length,
       pace: paces.length ? (paces[Math.floor(paces.length / 2)] as number) : null,
+      slowest: paces.length ? (paces[0] as number) : null,
       machineBefore: this.before?.say ?? '',
       machineAfter: after.say,
       quiet: (this.before?.quiet ?? false) && after.quiet,
@@ -210,7 +213,8 @@ export function sayRun(s: Summary, label = 'browser suite'): string {
   );
   if (s.pace !== null)
     lines.push(
-      `game speed: median ${s.pace.toFixed(2)}x of real time; ${s.slow} test${s.slow === 1 ? '' : 's'} under 0.8x`,
+      `game speed: median ${s.pace.toFixed(2)}x of real time, slowest ${(s.slowest ?? 0).toFixed(2)}x; ` +
+        `${s.slow} test${s.slow === 1 ? '' : 's'} under 0.8x`,
     );
   lines.push(`machine before: ${s.machineBefore}`, `machine after:  ${s.machineAfter}`);
   if (!s.quiet && s.failures.length > 0)
