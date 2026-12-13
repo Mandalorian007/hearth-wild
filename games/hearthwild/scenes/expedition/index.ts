@@ -1,0 +1,909 @@
+/**
+ * The expedition: one stage of the blight, played. The rules (`rules/combat`) own every number
+ * and every outcome; this scene feeds them the player's hands, draws what they say, and answers
+ * each thing that happens with something seen and something heard.
+ *
+ * Dev only: `?bot=1` lets the rules bot hold the controls (same input path), `?seed=` fixes the
+ * stage's seed. Both read nothing in a production build.
+ */
+import type { Camera } from '@thunderclap-engine/engine/render';
+import { AMBIENT, PALETTE, PICTURE_BOOK_POST } from '../../art';
+import { BLESSING_META, TRAVELLER } from '../../content/blessings';
+import { line } from '../../content/lines';
+import { wardenLines } from '../../content/lines/story';
+import { regionName } from '../../content/lines/ui';
+import { STAGES } from '../../content/regions';
+import { WARDEN_DEFS } from '../../content/wardens';
+import type { Action } from '../../game/actions';
+import type { GameCtx, GameScene } from '../../game/ctx';
+import type { SceneParams } from '../../game/flow';
+import {
+  type Bot,
+  botInput,
+  type CombatEvent,
+  type CombatInput,
+  type CombatState,
+  createBot,
+  createCombat,
+  type Hollow,
+  MAX_STEP,
+  stepCombat,
+} from '../../rules/combat';
+import type { BlessingId } from '../../rules/types';
+import { StageDraw, spriteOf, type View } from './draw';
+import { FX, FxPool } from './fx';
+import { Hud, keyText } from './hud';
+import { fall, guardRetreat, openRun, resultOf, stageCleared } from './run-seam';
+
+const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
+const STRIKE_SFX = ['strike1', 'strike2', 'strike3'] as const;
+
+/** How the scene holds the page while something is being said or done. */
+type Phase = 'play' | 'intro' | 'fall' | 'choice' | 'leave' | 'done';
+
+const INTRO_SECONDS = 2.2;
+const FALL_SECONDS = 2.8;
+const LEAVE_SECONDS = 0.7;
+const CHOICE_HOLD = 0.9;
+const HINT_SECONDS = 8;
+const VIEW_W = 1920;
+const VIEW_H = 1080;
+
+let runs = 0;
+
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+class ExpeditionScene implements GameScene {
+  readonly name = 'expedition';
+  private ctx!: GameCtx;
+  private s!: CombatState;
+  private draw!: StageDraw;
+  private hud!: Hud;
+  private readonly fx = new FxPool();
+  private readonly input: CombatInput = {
+    moveX: 0,
+    moveY: 0,
+    aim: null,
+    strike: false,
+    sidestep: false,
+    blessing: -1,
+    eat: false,
+    interact: false,
+  };
+  private readonly aim = { x: 0, y: 0 };
+  private readonly stick: [number, number] = [0, 0];
+  private readonly view: View = {
+    warm: 0,
+    freed: false,
+    gutter: 0,
+    fade: 0,
+    exitOpen: false,
+    choice: 0,
+  };
+  private bot: Bot | null = null;
+  private restoreRetreat: (() => void) | null = null;
+  private phase: Phase = 'play';
+  private phaseT = 0;
+  private mouseAim = false;
+  private hitStop = 0;
+  private trauma = 0;
+  private hurtFlash = 0;
+  private freeIn = -1;
+  private bannerT = 0;
+  private hintId = '';
+  private hintT = 0;
+  private hintText = '';
+  // Prompt lines, built once per input device (they carry the key's name).
+  private device = '';
+  private pChoice = '';
+  private pRing = '';
+  private pGather = '';
+  private pShut = '';
+  private pWait = '';
+  private choiceHold = 0;
+  private warmTo = 0;
+  // Camera: where it was, where it is (render interpolates), and what it was before we came.
+  private camX = 0;
+  private camY = 0;
+  private camPX = 0;
+  private camPY = 0;
+  private focusX = 0;
+  private focusY = 0;
+  private focusT = 0;
+  private camera: Camera | null = null;
+  private camWas = { x: 0, y: 0, zoom: 1 };
+  // Where each frost mark lies, so its landing can be drawn after the rules drop it.
+  private readonly tgId = new Int32Array(48);
+  private readonly tgX = new Float32Array(48);
+  private readonly tgY = new Float32Array(48);
+  private readonly tgR = new Float32Array(48);
+  private tgN = 0;
+  private liveShown = -1;
+  private tgShown = -1;
+  private faceShown = '';
+  private flameShown = -1;
+  private txShown = -1;
+  private tyShown = -1;
+
+  constructor(private readonly params: SceneParams['expedition']) {}
+
+  enter(ctx: GameCtx): void {
+    this.ctx = ctx;
+    const stages = STAGES[this.params.destination];
+    const index = Math.max(0, Math.min(stages.length - 1, Math.round(this.params.stage) - 1));
+    const stage = stages[index]!;
+    const run = openRun(ctx, this.params.destination);
+    let seed = (hash(stage.id) ^ Math.imul(++runs, 2654435761)) >>> 0;
+    let bot = false;
+    if (import.meta.env.DEV) {
+      const q = new URLSearchParams(location.search);
+      bot = q.get('bot') === '1';
+      const fixed = Number(q.get('seed'));
+      if (q.has('seed') && Number.isFinite(fixed)) seed = fixed >>> 0;
+    }
+    this.s = createCombat(stage, run.kit, seed, run.carry ?? {});
+    if (bot) this.bot = createBot(seed);
+    this.draw = new StageDraw(this.s);
+    this.hud = new Hud(ctx, this.s);
+    this.hud.fact('bot', bot ? '1' : '0');
+    this.restoreRetreat = guardRetreat(ctx, () => resultOf(this.s));
+    this.prepare(stage.destination === 'ringworks');
+    ctx.post?.set(PICTURE_BOOK_POST);
+    ctx.music(stage.ground === 'finale' ? 'finale' : 'blight');
+    ctx.sound?.ambience('blightWind');
+    this.snap();
+    this.syncHud(0);
+  }
+
+  exit(): void {
+    this.restoreRetreat?.();
+    this.restoreRetreat = null;
+    this.ctx.sound?.ambience(null);
+    this.hud.dispose();
+    const cam = this.camera;
+    if (cam) {
+      cam.x = this.camWas.x;
+      cam.y = this.camWas.y;
+      cam.zoom = this.camWas.zoom;
+    }
+  }
+
+  /**
+   * The big rare figures (Wardens, their companion Hollows, the Ringwright) are painted on
+   * first draw on newer art; ask for this stage's ahead of time so none is missing for a frame.
+   * (`prepare` is absent on older art, where they are baked at boot.)
+   */
+  private prepare(all: boolean): void {
+    const stage = this.ctx.art?.stage as { prepare?: (ids: string[]) => void } | undefined;
+    if (!stage?.prepare) return;
+    const ids: string[] = [];
+    for (const e of this.s.stage.encounters) {
+      if (!e.warden) continue;
+      const def = WARDEN_DEFS[e.warden];
+      ids.push(def.element ? `warden.${def.element}` : 'ringwright');
+      if (def.companion?.kin) ids.push(`hollow.${def.companion.kin}`);
+    }
+    if (all) {
+      for (const def of Object.values(WARDEN_DEFS)) {
+        const kin = def.companion?.kin;
+        if (kin && !ids.includes(`hollow.${kin}`)) ids.push(`hollow.${kin}`);
+      }
+    }
+    if (ids.length > 0) stage.prepare(ids);
+  }
+
+  // ---- input ----
+
+  private readInput(): CombatInput {
+    const s = this.s;
+    if (this.bot) return botInput(this.bot, s);
+    const input = this.ctx.input;
+    const out = this.input;
+    input.stick('moveLeft', 'moveRight', 'moveUp', 'moveDown', this.stick);
+    out.moveX = this.stick[0];
+    out.moveY = this.stick[1];
+    out.strike = input.held('strike');
+    out.sidestep = input.pressed('sidestep');
+    out.eat = input.pressed('eat');
+    out.interact = input.held('interact');
+    out.blessing = -1;
+    for (let i = 0; i < SLOT_ACTIONS.length; i++) {
+      if (input.pressed(SLOT_ACTIONS[i]!)) out.blessing = i;
+    }
+    // Aim: the mouse while it is the hand in use; otherwise the rules' soft aim (facing, and
+    // the nearest Hollow in front), which is also what a gamepad gets.
+    const p = input.pointer;
+    if (input.lastDevice === 'gamepad') this.mouseAim = false;
+    else if (p.down || Math.abs(p.dx) + Math.abs(p.dy) > 0.5) this.mouseAim = p.inside;
+    else if (out.strike) this.mouseAim = false;
+    if (this.mouseAim) {
+      // The rules take a direction: from the traveller's middle to the pointer in the world.
+      this.aim.x = p.x + this.camX - s.traveller.x;
+      this.aim.y = p.y + this.camY - (s.traveller.y - 40);
+      out.aim = this.aim;
+    } else out.aim = null;
+    return out;
+  }
+
+  // ---- update ----
+
+  update(dt: number): void {
+    const ctx = this.ctx;
+    const s = this.s;
+    ctx.art?.stage.tick(dt);
+    if (ctx.ui.stack.hasModal) return;
+    this.fx.update(dt);
+    this.draw.update(dt);
+    this.camPX = this.camX;
+    this.camPY = this.camY;
+    if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 4);
+    if (this.trauma > 0) this.trauma = Math.max(0, this.trauma - dt * 2.4);
+    if (this.view.warm < this.warmTo)
+      this.view.warm = Math.min(this.warmTo, this.view.warm + dt * 0.5);
+    if (this.freeIn > 0) {
+      this.freeIn -= dt;
+      if (this.freeIn <= 0) this.view.freed = true;
+    }
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      if (this.bannerT <= 0) this.hud.banner(null);
+    }
+    if (this.hintT > 0) this.hintT -= dt;
+    if (this.focusT > 0) this.focusT -= dt;
+
+    switch (this.phase) {
+      case 'play':
+        this.play(dt);
+        break;
+      case 'intro':
+        this.draw.remember();
+        this.phaseT -= dt;
+        if (this.phaseT <= 0 || this.bot || this.skip()) this.phase = 'play';
+        break;
+      case 'fall':
+        this.draw.remember();
+        this.phaseT += dt;
+        this.view.gutter = Math.min(1, this.phaseT / 1.2);
+        this.hud.fade(Math.max(0, (this.phaseT - (FALL_SECONDS - 0.8)) / 0.8));
+        if (this.phaseT >= FALL_SECONDS || (this.phaseT > 1.2 && this.skip())) {
+          this.phase = 'done';
+          fall(ctx, resultOf(s));
+          return;
+        }
+        break;
+      case 'choice':
+        this.draw.remember();
+        this.choice(dt);
+        break;
+      case 'leave':
+        this.draw.remember();
+        this.phaseT += dt;
+        this.hud.fade(this.phaseT / LEAVE_SECONDS);
+        if (this.phaseT >= LEAVE_SECONDS) {
+          this.phase = 'done';
+          stageCleared(ctx, resultOf(s));
+          return;
+        }
+        break;
+      case 'done':
+        return;
+    }
+    this.follow(dt);
+    this.syncHud(dt);
+  }
+
+  private skip(): boolean {
+    const input = this.ctx.input;
+    return input.pressed('strike') || input.pressed('interact') || input.pressed('sidestep');
+  }
+
+  private play(dt: number): void {
+    const s = this.s;
+    const input = this.readInput();
+    this.draw.remember();
+    if (this.hitStop > 0) {
+      // A beat of stillness on a blow that matters: the sim simply waits.
+      this.hitStop -= dt;
+      return;
+    }
+    this.snapshotTelegraphs();
+    stepCombat(s, input, Math.min(dt, MAX_STEP));
+    for (const e of s.events) this.on(e);
+  }
+
+  /** The Ringwright's ring is broken and the ember is in your hands: say so, then ask. */
+  private choice(dt: number): void {
+    const ctx = this.ctx;
+    this.phaseT += dt;
+    const ready = this.phaseT > 2.5;
+    if (!ready) return;
+    const holding = this.bot !== null || ctx.input.held('interact');
+    this.choiceHold = holding ? this.choiceHold + dt / CHOICE_HOLD : 0;
+    this.view.choice = Math.min(1, this.choiceHold);
+    if (this.choiceHold >= 1) {
+      this.view.choice = 0;
+      ctx.sfx('confirm');
+      this.phase = 'leave';
+      this.phaseT = 0;
+    }
+  }
+
+  private snapshotTelegraphs(): void {
+    const list = this.s.telegraphs;
+    const n = Math.min(list.length, this.tgId.length);
+    for (let i = 0; i < n; i++) {
+      const tg = list[i]!;
+      const sh = tg.shape;
+      this.tgId[i] = tg.id;
+      if (sh.kind === 'band') {
+        this.tgX[i] = sh.x + sh.dx * sh.len * 0.5;
+        this.tgY[i] = sh.y + sh.dy * sh.len * 0.5;
+        this.tgR[i] = sh.half;
+      } else if (sh.kind === 'cone') {
+        this.tgX[i] = sh.x + Math.cos(sh.dir) * sh.r * 0.55;
+        this.tgY[i] = sh.y + Math.sin(sh.dir) * sh.r * 0.55;
+        this.tgR[i] = sh.r * 0.45;
+      } else {
+        this.tgX[i] = sh.x;
+        this.tgY[i] = sh.y;
+        this.tgR[i] = sh.r;
+      }
+    }
+    this.tgN = n;
+  }
+
+  private telegraphAt(id: number): number {
+    for (let i = 0; i < this.tgN; i++) if (this.tgId[i] === id) return i;
+    for (let i = 0; i < this.s.telegraphs.length && i < this.tgId.length; i++) {
+      if (this.s.telegraphs[i]!.id === id) {
+        this.snapshotTelegraphs();
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  private hollow(id: number): Hollow | null {
+    for (const h of this.s.hollows) if (h.id === id) return h;
+    return null;
+  }
+
+  private pan(x: number): number {
+    return Math.max(-1, Math.min(1, (x - (this.camX + VIEW_W / 2)) / (VIEW_W / 2))) * 0.7;
+  }
+
+  private stop(seconds: number): void {
+    if (this.ctx.settings.reducedMotion) return;
+    if (seconds > this.hitStop) this.hitStop = seconds;
+  }
+
+  private shake(amount: number): void {
+    if (!this.ctx.settings.screenShake) return;
+    if (amount > this.trauma) this.trauma = Math.min(1, amount);
+  }
+
+  private banner(title: string, body: string, seconds: number): void {
+    this.hud.banner(title, body);
+    this.bannerT = seconds;
+  }
+
+  // ---- every event, answered ----
+
+  private on(e: CombatEvent): void {
+    const ctx = this.ctx;
+    const s = this.s;
+    const t = s.traveller;
+    const fx = this.fx;
+    switch (e.type) {
+      case 'strike':
+        ctx.sfx(STRIKE_SFX[e.step] ?? 'strike1');
+        break;
+      case 'sidestep':
+        ctx.sfx('sidestep');
+        break;
+      case 'hit': {
+        this.draw.flash(e.id);
+        if (e.source === 'burning') {
+          fx.add(FX.spark, e.x, e.y - 40, 0.2);
+          break;
+        }
+        fx.add(FX.spark, e.x, e.y - 40, e.heavy ? 0.34 : 0.26);
+        ctx.sfx('hit', { pan: this.pan(e.x), rate: e.heavy ? 0.8 : 1, gain: e.heavy ? 1 : 0.8 });
+        this.stop(e.heavy ? 0.08 : 0.045);
+        if (e.heavy) this.shake(0.3);
+        break;
+      }
+      case 'shielded':
+        fx.add(FX.deflect, e.x, e.y - 40, 0.3, 46);
+        ctx.sfx('deny', { pan: this.pan(e.x), gain: 0.7 });
+        break;
+      case 'broken': {
+        const m = fx.add(FX.shatter, e.x, e.y, 0.55);
+        m.sprite = this.draw.forget(e.id) || e.kind;
+        ctx.sfx('broken', { pan: this.pan(e.x) });
+        this.stop(0.07);
+        this.shake(0.25);
+        break;
+      }
+      case 'lightReturned':
+        fx.add(FX.motes, e.x, e.y - 40, 0.9, 6);
+        ctx.sfx('lightReturned', { delay: 0.3, gain: 0.7 });
+        this.hud.pulse();
+        break;
+      case 'spawn':
+        fx.add(FX.rise, e.x, e.y, 0.6, 70);
+        ctx.sfx('telegraph', { pan: this.pan(e.x), gain: 0.25, rate: 0.6 });
+        break;
+      case 'telegraphStart':
+        ctx.sfx('telegraph', { gain: e.heavy ? 0.9 : 0.5, rate: e.heavy ? 0.8 : 1 });
+        break;
+      case 'telegraphLand': {
+        const i = this.telegraphAt(e.id);
+        if (i >= 0) {
+          fx.add(FX.land, this.tgX[i]!, this.tgY[i]!, 0.3, this.tgR[i]!);
+          ctx.sfx('telegraphLand', { pan: this.pan(this.tgX[i]!), gain: e.hit ? 1 : 0.6 });
+        } else ctx.sfx('telegraphLand', { gain: 0.6 });
+        break;
+      }
+      case 'telegraphCancel': {
+        const i = this.telegraphAt(e.id);
+        if (i >= 0) fx.add(FX.fizzle, this.tgX[i]!, this.tgY[i]!, 0.35, this.tgR[i]!);
+        ctx.sfx('chip', { gain: 0.3, rate: 0.7 });
+        break;
+      }
+      case 'blessingCast': {
+        const m = fx.add(FX.flare, t.x, t.y, 0.5);
+        m.element = BLESSING_META[e.blessing].element;
+        ctx.sfx(e.blessing);
+        this.stop(0.03);
+        break;
+      }
+      case 'hurt':
+        fx.add(FX.cold, t.x, t.y - 44, 0.32);
+        ctx.sfx('hurt');
+        this.stop(0.06);
+        this.shake(e.source === 'burning' ? 0.15 : 0.55);
+        this.hurtFlash = e.source === 'burning' ? 0.4 : 1;
+        break;
+      case 'evaded':
+        fx.add(FX.warm, t.x, t.y - 44, 0.3, 60);
+        ctx.sfx('sidestep', { gain: 0.5, rate: 1.5 });
+        break;
+      case 'shieldAbsorb': {
+        const m = fx.add(FX.flare, t.x, t.y, 0.35);
+        m.element = 'stone';
+        ctx.sfx('stoneSkin', { rate: 1.4, gain: 0.8 });
+        this.stop(0.04);
+        break;
+      }
+      case 'shieldCracked': {
+        const m = fx.add(FX.flare, t.x, t.y, 0.5);
+        m.element = 'stone';
+        ctx.sfx('broken', { rate: 1.5, gain: 0.7 });
+        break;
+      }
+      case 'shieldFaded':
+        ctx.sfx('deny', { gain: 0.4, rate: 0.8 });
+        fx.add(FX.fizzle, t.x, t.y, 0.4, 60);
+        break;
+      case 'status':
+        if (e.target === 'traveller') {
+          ctx.sfx('telegraphLand', { gain: 0.35, rate: 1.4 });
+          fx.add(FX.cold, t.x, t.y - 30, 0.25);
+        } else {
+          const h = this.hollow(e.target);
+          if (h) fx.add(FX.warm, h.x, h.y - 30, 0.25, h.radius + 14);
+          ctx.sfx('chip', { gain: 0.25, rate: 1.3 });
+        }
+        break;
+      case 'ate':
+        ctx.sfx(e.food === 'tonic' ? 'tonic' : 'eat');
+        fx.add(FX.warm, t.x, t.y - 44, 0.5, 70);
+        break;
+      case 'stagger': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.spark, h.x, h.y - 60, 0.4);
+        ctx.sfx('hit', { rate: 0.65 });
+        this.stop(0.09);
+        this.shake(0.3);
+        break;
+      }
+      case 'plateCracked': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.cold, h.x, h.y - 50, 0.4);
+        ctx.sfx('broken', { rate: 1.3, gain: 0.6 });
+        break;
+      }
+      case 'hesitate': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.warm, h.x, h.y - 60, 0.6, 50);
+        ctx.sfx('trustUp', { gain: 0.5 });
+        this.hint('beat.hesitate', line('beat.hesitate'), 4);
+        break;
+      }
+      case 'encounterStart':
+        ctx.sfx('telegraph', { gain: e.hunted ? 0.8 : 0.4, rate: 0.5 });
+        break;
+      case 'waveStart':
+        if (e.wave > 0) ctx.sfx('telegraph', { gain: 0.4, rate: 0.6 });
+        break;
+      case 'encounterCleared':
+        fx.add(FX.warm, t.x, t.y - 44, 0.6, 110);
+        ctx.sfx('chip');
+        break;
+      case 'hazard':
+        ctx.sfx('telegraph', { gain: 0.3, rate: 1.3 });
+        break;
+      case 'gathered': {
+        const n = s.nodes[e.node];
+        if (n) fx.add(FX.motes, n.x, n.y - 20, 0.6, 4);
+        ctx.sfx('gather');
+        this.hud.gathered(t.loot);
+        break;
+      }
+      case 'wardenPhase': {
+        const h = this.hollow(s.wardenId);
+        if (h) {
+          fx.add(FX.land, h.x, h.y, 0.5, 220);
+          fx.add(FX.cold, h.x, h.y - 80, 0.5);
+        }
+        ctx.sfx('broken', { rate: 0.7 });
+        this.stop(0.12);
+        this.shake(0.6);
+        break;
+      }
+      case 'ringBroken': {
+        const h = this.hollow(s.wardenId);
+        if (h) {
+          fx.add(FX.warm, h.x, h.y - 80, 0.8, 200);
+          fx.add(FX.motes, h.x, h.y - 80, 1, 8);
+        }
+        ctx.sfx('lightReturned');
+        break;
+      }
+      case 'shellUp': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.deflect, h.x, h.y - 70, 0.5, h.radius + 40);
+        ctx.sfx('stoneSkin', { rate: 0.7 });
+        break;
+      }
+      case 'shellCrack': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.cold, h.x, h.y - 70, 0.35);
+        ctx.sfx('hit', { rate: 0.6 });
+        this.stop(0.06);
+        break;
+      }
+      case 'shellBroken': {
+        const h = this.hollow(e.id);
+        if (h) {
+          fx.add(FX.spark, h.x, h.y - 70, 0.5);
+          fx.add(FX.land, h.x, h.y, 0.4, h.radius + 60);
+        }
+        ctx.sfx('broken', { rate: 0.85 });
+        this.stop(0.1);
+        this.shake(0.5);
+        break;
+      }
+      case 'companionStilled': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.warm, h.x, h.y - 50, 0.6, 80);
+        ctx.sfx('trustUp');
+        break;
+      }
+      case 'companionRises': {
+        const h = this.hollow(e.id);
+        if (h) fx.add(FX.rise, h.x, h.y, 0.6, 90);
+        ctx.sfx('telegraph', { rate: 0.7 });
+        break;
+      }
+      case 'wardenBroken':
+        fx.add(FX.wash, e.x, e.y - 60, 1.4);
+        fx.add(FX.motes, e.x, e.y - 80, 1.2, 10);
+        ctx.sfx('wardenFreed');
+        ctx.sound?.ambience(null);
+        ctx.music(s.stage.ground === 'finale' ? 'finale' : 'meadow');
+        this.stop(0.25);
+        this.shake(1);
+        this.freeIn = this.ctx.settings.reducedMotion ? 0.01 : 0.7;
+        this.warmTo = 1;
+        this.focusX = e.x;
+        this.focusY = e.y;
+        this.focusT = 2.2;
+        this.banner(line('ui.stage.wardenBroken'), '', 2.6);
+        break;
+      case 'ringReturned': {
+        const h = this.hollow(e.id);
+        if (h) {
+          fx.add(FX.wash, h.x, h.y - 40, 1.2);
+          fx.add(FX.warm, h.x, h.y - 40, 0.8, 140);
+        }
+        ctx.sfx('befriended');
+        break;
+      }
+      case 'choice':
+        this.phase = 'choice';
+        this.phaseT = 0;
+        this.choiceHold = 0;
+        break;
+      case 'say':
+        this.say(e.id, e.warden);
+        break;
+      case 'hint':
+        this.hint(e.id, this.hintLine(e.id), HINT_SECONDS);
+        break;
+      case 'stageCleared': {
+        ctx.sfx('stageClear');
+        ctx.sound?.ambience(null);
+        this.warmTo = 1;
+        const region = s.wardenId >= 0 && s.stage.destination !== 'ringworks';
+        this.banner(
+          region
+            ? line('ui.stage.regionFreed', { region: line(regionName(s.stage.destination)) })
+            : line('ui.stage.cleared'),
+          '',
+          2.8,
+        );
+        break;
+      }
+      case 'exitReached':
+        ctx.sfx('pageTurn');
+        this.phase = 'leave';
+        this.phaseT = 0;
+        break;
+      case 'fell':
+        ctx.sfx('fall');
+        ctx.music(null);
+        ctx.sound?.ambience(null);
+        this.phase = 'fall';
+        this.phaseT = 0;
+        this.banner(line('ui.fall.title'), line('ui.fall.body'), 99);
+        break;
+    }
+  }
+
+  private say(id: string, warden: keyof typeof WARDEN_DEFS): void {
+    const region = WARDEN_DEFS[warden].region;
+    let text = line(id);
+    // The story's own words for meeting and freeing a Warden, where it has them.
+    if (region && id.endsWith('.before')) text = line(wardenLines(region).before);
+    else if (region && id.endsWith('.after')) text = line(wardenLines(region).after);
+    this.hud.caption(line(`warden.${warden}.name`), text, 6);
+    if (id.endsWith('.before')) {
+      const h = this.hollow(this.s.wardenId);
+      this.ctx.music(this.s.stage.ground === 'finale' ? 'finale' : 'warden');
+      if (h) {
+        this.focusX = h.x;
+        this.focusY = h.y;
+        this.focusT = INTRO_SECONDS;
+      }
+      this.phase = 'intro';
+      this.phaseT = INTRO_SECONDS;
+    }
+  }
+
+  private hint(id: string, text: string, seconds: number): void {
+    this.hintId = id;
+    this.hintText = text;
+    this.hintT = seconds;
+    this.ctx.sfx('chip', { gain: 0.5 });
+  }
+
+  private hintLine(id: string): string {
+    let action: Action = 'interact';
+    if (id === 'hint.sidestep') action = 'sidestep';
+    else if (id === 'hint.eat') action = 'eat';
+    else if (id === 'hint.bramble') action = this.slotAction('galeStep');
+    return line(id, { key: keyText(this.ctx, action) });
+  }
+
+  private slotAction(blessing: BlessingId): Action {
+    const slots = this.s.traveller.slots;
+    for (let i = 0; i < slots.length; i++) {
+      if (slots[i]?.blessing === blessing) return SLOT_ACTIONS[i] ?? 'blessing1';
+    }
+    return 'blessing1';
+  }
+
+  // ---- camera ----
+
+  private target(): void {
+    const s = this.s;
+    const t = s.traveller;
+    let x = t.x + t.fx * 70;
+    let y = t.y + t.fy * 40 - 40;
+    if (this.focusT > 0) {
+      // Look toward what is speaking, without losing the traveller.
+      x = (x + this.focusX) / 2;
+      y = (y + this.focusY) / 2;
+    }
+    const maxX = Math.max(-160, s.stage.width - VIEW_W + 160);
+    const maxY = Math.max(-220, s.stage.height - VIEW_H + 150);
+    this.focusX2 = Math.max(-160, Math.min(maxX, x - VIEW_W / 2));
+    this.focusY2 = Math.max(-220, Math.min(maxY, y - VIEW_H / 2));
+  }
+  private focusX2 = 0;
+  private focusY2 = 0;
+
+  private snap(): void {
+    this.target();
+    this.camX = this.camPX = this.focusX2;
+    this.camY = this.camPY = this.focusY2;
+  }
+
+  private follow(dt: number): void {
+    this.target();
+    const k = 1 - Math.exp(-dt * 5);
+    this.camX += (this.focusX2 - this.camX) * k;
+    this.camY += (this.focusY2 - this.camY) * k;
+  }
+
+  // ---- HUD ----
+
+  private syncHud(dt: number): void {
+    const s = this.s;
+    const t = s.traveller;
+    const hud = this.hud;
+    const boss = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
+    hud.sync(s, boss, dt);
+    hud.fact('status', s.status);
+    hud.fact('scene', this.phase);
+
+    let live = 0;
+    for (const h of s.hollows) {
+      if (!h.broken && h.state !== 'still' && h.state !== 'kneel' && h.state !== 'warmed') live++;
+    }
+    if (live !== this.liveShown) {
+      this.liveShown = live;
+      hud.fact('hollows', live);
+    }
+    let shown = 0;
+    for (const tg of s.telegraphs) if (tg.t >= 0) shown++;
+    if (shown !== this.tgShown) {
+      this.tgShown = shown;
+      hud.fact('telegraphs', shown);
+    }
+    const flame = Math.ceil(t.flame);
+    if (flame !== this.flameShown) {
+      this.flameShown = flame;
+      hud.fact('flame', flame);
+    }
+    const face = t.fx < 0 ? 'left' : 'right';
+    if (face !== this.faceShown) {
+      this.faceShown = face;
+      hud.fact('face', face);
+    }
+    const qx = Math.round(t.x / 10);
+    const qy = Math.round(t.y / 10);
+    if (qx !== this.txShown || qy !== this.tyShown) {
+      this.txShown = qx;
+      this.tyShown = qy;
+      hud.fact('tx', qx * 10);
+      hud.fact('ty', qy * 10);
+    }
+
+    // The way on: gold once it is open; an arrow when it is off the page.
+    const open = s.status === 'cleared' || s.status === 'left';
+    this.view.exitOpen = open;
+    const ex = s.stage.exit;
+    const dExit = Math.hypot(t.x - ex.x, t.y - ex.y);
+    const mark = open ? ex : s.status === 'active' ? s.pathMarker : null;
+    let arrow = false;
+    if (mark && this.phase === 'play') {
+      const sx = mark.x - this.camX;
+      const sy = mark.y - this.camY;
+      if (sx < 40 || sx > VIEW_W - 40 || sy < 150 || sy > VIEW_H - 220) {
+        const cx = VIEW_W / 2;
+        const cy = VIEW_H / 2 - 30;
+        const a = Math.atan2(sy - cy, sx - cx);
+        const k = Math.min(
+          (VIEW_W / 2 - 110) / Math.max(0.001, Math.abs(Math.cos(a))),
+          (VIEW_H / 2 - 250) / Math.max(0.001, Math.abs(Math.sin(a))),
+        );
+        hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a);
+        arrow = true;
+      }
+    }
+    if (!arrow) hud.point(false);
+
+    const device = this.ctx.input.lastDevice;
+    if (device !== this.device) {
+      this.device = device;
+      const key = keyText(this.ctx, 'interact');
+      this.pChoice = line('expedition.choice.prompt', { key });
+      this.pRing = line('prompt.returnRing', { key });
+      this.pGather = line('prompt.gather', { key });
+      this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
+      this.pWait = line('expedition.exit.gather');
+    }
+    // One prompt: what your hands can do here, then why the way is shut, then a lesson.
+    if (this.phase === 'choice') {
+      if (this.phaseT > 2.5) {
+        hud.prompt('choice', null, this.pChoice, 'lantern');
+      } else hud.prompt(null);
+      return;
+    }
+    if (this.phase !== 'play') {
+      hud.prompt(null);
+      return;
+    }
+    if (s.status === 'ringReturn') {
+      hud.prompt('returnRing', null, this.pRing, 'lantern');
+      return;
+    }
+    const reach = TRAVELLER.gather.reach;
+    for (const n of s.nodes) {
+      if (n.taken || Math.hypot(n.x - t.x, n.y - t.y) > reach) continue;
+      hud.prompt('gather', null, this.pGather, 'lantern');
+      return;
+    }
+    if (dExit < 200) {
+      if (s.status === 'active') {
+        hud.prompt('exitShut', null, this.pShut);
+        return;
+      }
+      if (s.status === 'cleared' && !s.exitArmed) {
+        hud.prompt('exitGather', null, this.pWait);
+        return;
+      }
+    }
+    if (this.hintT > 0) hud.prompt(this.hintId, null, this.hintText);
+    else hud.prompt(null);
+  }
+
+  private get hasWarden(): boolean {
+    return this.s.stage.ground !== 'glade';
+  }
+
+  // ---- render ----
+
+  render(
+    frame: Parameters<NonNullable<GameScene['render']>>[0],
+    camera: Camera,
+    alpha: number,
+  ): void {
+    const stage = this.ctx.art?.stage;
+    if (!this.camera) {
+      this.camera = camera;
+      this.camWas.x = camera.x;
+      this.camWas.y = camera.y;
+      this.camWas.zoom = camera.zoom;
+    }
+    if (!stage) {
+      frame.clear(0.16, 0.14, 0.2);
+      return;
+    }
+    const a = this.phase === 'done' ? 1 : alpha;
+    let x = this.camPX + (this.camX - this.camPX) * a;
+    let y = this.camPY + (this.camY - this.camPY) * a;
+    if (this.trauma > 0) {
+      const k = this.trauma * this.trauma * 16;
+      x += Math.sin(stage.time * 71) * k;
+      y += Math.cos(stage.time * 59) * k;
+    }
+    camera.x = Math.round(x);
+    camera.y = Math.round(y);
+    camera.zoom = 1;
+    stage.begin(
+      camera,
+      AMBIENT.blight,
+      this.s.stage.ground === 'finale' ? AMBIENT.dusk : AMBIENT.gold,
+      this.view.warm,
+    );
+    this.draw.draw(stage, a, this.view);
+    this.fx.draw(stage, this.draw.tx + this.s.traveller.fx * 18, this.draw.ty - 58);
+    if (this.hurtFlash > 0) stage.fx.wash(PALETTE.frost, this.hurtFlash * 0.16);
+    stage.end(frame);
+  }
+}
+
+export function createScene(ctx: GameCtx, params: SceneParams['expedition']): GameScene {
+  void ctx;
+  return new ExpeditionScene(params);
+}
+
+export { spriteOf };

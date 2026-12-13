@@ -1,0 +1,551 @@
+/**
+ * Draws a stage of the blight from the sim's state. Everything here tells the truth about the
+ * rules: a frost shape on the ground is exactly where the blow lands and fills as it winds up,
+ * the lantern's light shrinks with the flame, gold marks what is yours to take.
+ *
+ * No allocation per frame: one scratch `SpriteOpts`, and a `Mark` per Hollow made when it rises.
+ */
+import { effects, PALETTE, type SpriteOpts, type Stage, UNIT } from '../../art';
+import { EL } from '../../art/ink';
+import { BLESSING_META, ECHO_SECONDS, TIDE_WALL, TRAVELLER } from '../../content/blessings';
+import { WARDEN_DEFS } from '../../content/wardens';
+import type { CombatState, Hazard, Hollow, Shape } from '../../rules/combat';
+import type { ResourceId } from '../../rules/types';
+
+const U = UNIT;
+const FROST = PALETTE.frost;
+const GOLD = PALETTE.glow;
+const INK = PALETTE.ink;
+
+/** What the renderer remembers about one Hollow between frames. */
+interface Mark {
+  /** Where it stood before the last sim step (render interpolates from here). */
+  px: number;
+  py: number;
+  /** 1 when just hit, fading: a white flash. */
+  flash: number;
+  sprite: string;
+  /** A phase offset so a pack does not walk in step. */
+  phase: number;
+}
+
+/** What the scene tells the renderer each frame. */
+export interface View {
+  /** 0 in the blight, 1 once the light is back: the ambient cross-fade. */
+  warm: number;
+  /** The Warden's region has its colour back (the ground itself changes). */
+  freed: boolean;
+  /** 0..1 as the lantern goes out when the traveller falls. */
+  gutter: number;
+  /** 0..1 fade to the page colour when leaving. */
+  fade: number;
+  /** The exit is open (drawn gold) or still shut (drawn as a plain cairn). */
+  exitOpen: boolean;
+  /** Hold progress 0..1 on the Ringwright's ember (the choice beat), else 0. */
+  choice: number;
+}
+
+const NODE_SPRITE: Record<ResourceId, string> = {
+  berries: 'berryBush',
+  wood: 'deadwood',
+  stone: 'looseStone',
+  fibre: 'reeds',
+  ore: 'ore',
+  ingots: 'chest',
+  tonics: 'chest',
+};
+
+const POSE_OF: Record<Hollow['state'], string> = {
+  rising: 'idle',
+  approach: 'walk',
+  circle: 'walk',
+  windup: 'windup',
+  attack: 'attack',
+  recover: 'idle',
+  stagger: 'hurt',
+  hesitate: 'idle',
+  channel: 'windup',
+  still: 'idle',
+  kneel: 'broken',
+  warmed: 'happy',
+};
+
+/** The sprite a Hollow is drawn with. */
+export function spriteOf(h: Hollow): string {
+  if (h.boss) {
+    const el = WARDEN_DEFS[h.boss.warden].element;
+    return el ? `warden.${el}` : 'ringwright';
+  }
+  if (h.companion && h.kin) return `hollow.${h.kin}`;
+  return h.kind === 'warden' ? 'stalker' : h.kind;
+}
+
+export class StageDraw {
+  private readonly marks = new Map<number, Mark>();
+  private readonly so: SpriteOpts = {};
+  private tpx = 0;
+  private tpy = 0;
+  /** Interpolated traveller position of the last frame drawn (camera and FX read it). */
+  tx = 0;
+  ty = 0;
+  private readonly blight: string;
+  private readonly gold: string;
+  private readonly obstacleSprite: string[] = [];
+
+  constructor(private readonly s: CombatState) {
+    const dest = s.stage.destination;
+    this.blight = dest === 'ringworks' ? 'ringworks' : `${dest}:blight`;
+    this.gold = dest === 'ringworks' ? 'ringworks' : `${dest}:gold`;
+    const stones = s.stage.ground === 'finale' || dest === 'shalefall' || dest === 'cinderSteps';
+    for (let i = 0; i < s.stage.obstacles.length; i++) {
+      this.obstacleSprite.push(stones || i % 3 === 2 ? 'looseStone' : 'deadTree');
+    }
+    this.tpx = this.tx = s.traveller.x;
+    this.tpy = this.ty = s.traveller.y;
+    for (const h of s.hollows) this.mark(h);
+  }
+
+  private mark(h: Hollow): Mark {
+    let m = this.marks.get(h.id);
+    if (!m) {
+      m = { px: h.x, py: h.y, flash: 0, sprite: spriteOf(h), phase: (h.id * 0.37) % 1 };
+      this.marks.set(h.id, m);
+    }
+    return m;
+  }
+
+  /** Call before each sim step: where everything stands now is where it is drawn from. */
+  remember(): void {
+    const s = this.s;
+    this.tpx = s.traveller.x;
+    this.tpy = s.traveller.y;
+    for (const h of s.hollows) {
+      const m = this.mark(h);
+      m.px = h.x;
+      m.py = h.y;
+    }
+  }
+
+  /** A Hollow was hit: flash it. */
+  flash(id: number): void {
+    const m = this.marks.get(id);
+    if (m) m.flash = 1;
+  }
+
+  /** A Hollow is gone: returns the sprite it wore (for the fading shape it leaves). */
+  forget(id: number): string {
+    const m = this.marks.get(id);
+    this.marks.delete(id);
+    return m?.sprite ?? '';
+  }
+
+  update(dt: number): void {
+    for (const m of this.marks.values()) if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 7);
+  }
+
+  draw(stage: Stage, alpha: number, v: View): void {
+    const s = this.s;
+    const t = s.traveller;
+    const calm = stage.reducedMotion;
+    const time = stage.time;
+    this.tx = this.tpx + (t.x - this.tpx) * alpha;
+    this.ty = this.tpy + (t.y - this.tpy) * alpha;
+    const tx = this.tx;
+    const ty = this.ty;
+
+    stage.field(v.freed ? this.gold : this.blight, -70);
+
+    // ---- ground ----
+    for (const hz of s.hazards) this.hazard(stage, hz, time);
+    this.exit(stage, v);
+    if (s.pathMarker && s.status === 'active') {
+      stage.ground.pathMarker(s.pathMarker.x, s.pathMarker.y, 16 * U);
+    }
+    for (const tg of s.telegraphs) {
+      if (tg.t < 0) continue;
+      this.telegraph(stage, tg.shape, Math.min(1, tg.t / tg.duration));
+    }
+    this.effectsGround(stage);
+
+    // ---- things standing in the world ----
+    const so = this.so;
+    const obs = s.stage.obstacles;
+    for (let i = 0; i < obs.length; i++) {
+      const o = obs[i]!;
+      stage.ground.dab(o.x, o.y, o.r, o.r * 0.8, INK, 0.28, 0.4);
+      reset(so);
+      so.scale = o.r / 62;
+      so.flip = i % 2 === 1;
+      stage.sprite(this.obstacleSprite[i]!, o.x, o.y + o.r * 0.35, so);
+    }
+    for (let i = 0; i < s.nodes.length; i++) {
+      const n = s.nodes[i]!;
+      if (n.taken) continue;
+      stage.ground.pathMarker(n.x, n.y, 13 * U);
+      reset(so);
+      stage.sprite(NODE_SPRITE[n.resource], n.x, n.y + 14, so);
+      stage.light(n.x, n.y - 20, 120, 'warm', 0.45);
+      if (t.holdNode === i && t.holdProgress > 0) {
+        stage.ground.ring(n.x, n.y, 62, 62, GOLD, 3 * U, 0, 0, 0, 1, t.holdProgress);
+      }
+    }
+
+    for (const h of s.hollows) this.hollow(stage, h, alpha, v, time, calm);
+    for (const p of s.projectiles) {
+      const u = Math.min(1, Math.max(0, p.t / p.duration));
+      const x = p.fromX + (p.toX - p.fromX) * u;
+      const y = p.fromY + (p.toY - p.fromY) * u;
+      const lift = Math.sin(u * Math.PI) * (p.kind === 'boulder' ? 150 : 70);
+      const r = p.kind === 'boulder' ? 9 * U : 5 * U;
+      stage.ground.shadow(x, y, r * 1.2);
+      stage.fx.dab(x, y - 30 - lift, r, r, FROST, 0.95, 0.2, 1);
+      stage.fx.dab(x, y - 30 - lift, r * 2.2, r * 2.2, FROST, 0.25, 1);
+      stage.light(x, y - 30 - lift, 110, 'cold', 0.5);
+    }
+
+    // ---- the traveller and the lantern ----
+    reset(so);
+    so.flip = t.fx < 0;
+    if (s.status === 'fell') so.pose = 'kneel';
+    else if (t.sidestepT > 0 || t.dashT > 0) {
+      so.pose = 'sidestep';
+      so.progress = t.dashT > 0 ? 0.5 : 1 - Math.min(1, t.sidestepT / TRAVELLER.sidestep.duration);
+    } else if (t.swing >= 0) {
+      so.pose = `strike${t.swing + 1}`;
+      so.progress = Math.min(0.999, t.swingT / t.swingDuration);
+    } else if (t.hurtT > 0) so.pose = 'hurt';
+    else if (t.moving) so.pose = 'walk';
+    else so.pose = 'idle';
+    if (t.hurtT > 0) so.flash = Math.min(1, t.hurtT * 3);
+    if (t.invulnerable > 0 && t.hurtT > 0 && !calm) so.alpha = 0.6 + 0.4 * Math.sin(time * 40);
+    if (t.sidestepT > 0) so.alpha = 0.75;
+    const k = t.slots;
+    stage.ground.bands(tx, ty, bandOf(k[0]), bandOf(k[1]), bandOf(k[2]), bandOf(k[3]), 1);
+    stage.sprite('hero', tx, ty, so);
+
+    const frac = Math.max(0, Math.min(1, t.flame / t.maxFlame)) * (1 - v.gutter);
+    let glow = 0.95;
+    if (frac <= 0.25 && !calm) glow = 0.7 + 0.25 * Math.sin(time * 17) * Math.sin(time * 5.3);
+    if (frac > 0) {
+      // The lantern's circle is the flame: full flame, full reach.
+      stage.light(tx + t.fx * 18, ty - 58, 150 + 400 * frac, 'warm', glow * (0.45 + 0.55 * frac));
+    }
+    if (t.shieldHits > 0) {
+      const pulse = calm ? 0 : Math.sin(time * 4) * 2;
+      for (let i = 0; i < t.shieldHits; i++) {
+        const r = 58 + i * 9 + pulse;
+        stage.fx.ring(tx, ty - 44, r, r, EL.stone, 2 * U, 0.85);
+      }
+    }
+    if (t.eatT > 0 && t.eating) {
+      const u = 1 - t.eatT / TRAVELLER[t.eating].over;
+      stage.fx.ring(tx, ty - 50, 30 + u * 40, 30 + u * 40, GOLD, 2 * U, 1 - u);
+    }
+    if (t.echo && t.echoT > 0) {
+      effects.keeperEcho(
+        stage,
+        t.echo,
+        tx - t.fx * 70,
+        ty + 4,
+        1 - t.echoT / ECHO_SECONDS,
+        t.fx < 0,
+      );
+    }
+    if (t.rooted > 0) stage.ground.ring(tx, ty, 40, 26, FROST, 2 * U, 3 * U, 3 * U, 0, 0.9);
+    if (t.burning > 0) stage.fx.dab(tx, ty - 50, 34, 44, FROST, 0.3, 1);
+
+    if (v.choice > 0) {
+      stage.ground.ring(tx, ty, 70, 70, GOLD, 3 * U, 0, 0, 0, 1, v.choice);
+    }
+    if (s.status === 'ringReturn' && t.holdProgress > 0) {
+      stage.ground.ring(tx, ty, 70, 70, GOLD, 3 * U, 0, 0, 0, 1, t.holdProgress);
+    }
+
+    this.effectsAir(stage);
+    if (!v.freed && v.warm < 0.5) {
+      effects.blightAir(stage, calm ? 0 : time, stage.viewX, stage.viewY, stage.viewW, stage.viewH);
+    } else {
+      effects.pollen(
+        stage,
+        calm ? 0 : time,
+        14,
+        stage.viewX,
+        stage.viewY,
+        stage.viewW,
+        stage.viewH,
+      );
+    }
+  }
+
+  private hollow(
+    stage: Stage,
+    h: Hollow,
+    alpha: number,
+    v: View,
+    time: number,
+    calm: boolean,
+  ): void {
+    const m = this.mark(h);
+    const x = m.px + (h.x - m.px) * alpha;
+    const y = m.py + (h.y - m.py) * alpha;
+    const so = this.so;
+    reset(so);
+    const scale = h.scale || 1;
+    so.scale = scale;
+    so.flip = h.fx < 0;
+    so.phase = m.phase;
+    so.flash = m.flash;
+    let sprite = m.sprite;
+    let pose = POSE_OF[h.state];
+    const quiet = h.state === 'still' || h.state === 'kneel' || h.state === 'warmed';
+    if (h.state === 'rising') so.reveal = Math.min(1, h.stateT / Math.max(0.01, h.stateDuration));
+    if (h.state === 'attack') {
+      so.progress = Math.min(0.999, h.stateT / Math.max(0.05, h.stateDuration));
+    }
+    if (h.state === 'warmed' && h.kin) sprite = h.kin;
+    else if (h.state === 'warmed') pose = 'idle';
+    if (h.kind === 'wick') pose = m.flash > 0.2 ? 'hurt' : 'idle';
+    if (h.state === 'still') so.grey = 0.5;
+    if (h.kind === 'flit' && !quiet) so.hop = 26 + (calm ? 0 : Math.sin(time * 5 + h.id) * 6);
+    if (h.state === 'stagger' && !calm) so.hop = (so.hop ?? 0) + Math.abs(Math.sin(time * 30)) * 3;
+    so.pose = stage.has(sprite, pose) ? pose : 'idle';
+    stage.sprite(sprite, x, y, so);
+
+    const tall = (h.boss ? 150 : h.kind === 'brute' ? 110 : 70) * scale;
+    if (h.state === 'warmed' || (quiet && v.freed)) {
+      stage.light(x, y - tall * 0.5, 200, 'warm', 0.6);
+    } else if (!quiet) {
+      // Every Hollow's heart is a cold light.
+      const wind = h.state === 'windup' || h.state === 'channel' ? 0.25 : 0;
+      stage.light(x, y - tall * 0.5, (h.boss ? 260 : 130) * scale, 'cold', 0.5 + wind);
+    }
+    if (quiet) return;
+
+    // What it is wearing, drawn the way the rules treat it.
+    if (h.shielded) {
+      // Lit by a wick: swings do nothing until the wick is snuffed.
+      const r = h.radius + 16;
+      stage.fx.ring(x, y - tall * 0.45, r, r * 1.1, FROST, 1.6 * U, 0.75);
+    }
+    if (h.plated) stage.ground.ring(x, y, h.radius + 10, (h.radius + 10) * 0.6, INK, 2.4 * U);
+    if (h.boss && h.boss.shell > 0) {
+      for (let i = 0; i < h.boss.shell; i++) {
+        const r = h.radius + 22 + i * 12;
+        stage.fx.ring(x, y - tall * 0.45, r, r, FROST, 2 * U, 0.8);
+      }
+    }
+    if (h.rooted > 0)
+      stage.ground.ring(
+        x,
+        y,
+        h.radius + 8,
+        (h.radius + 8) * 0.6,
+        EL.leaf,
+        2.4 * U,
+        3 * U,
+        3 * U,
+        0,
+        0.9,
+      );
+    if (h.soaked > 0)
+      stage.ground.dab(x, y, h.radius + 10, (h.radius + 10) * 0.55, EL.water, 0.4, 0.3);
+    if (h.burning > 0) stage.fx.dab(x, y - tall * 0.5, 26 * scale, 36 * scale, EL.fire, 0.4, 1, 1);
+    if (h.state === 'hesitate') {
+      // The companion knows the lantern: a warm flicker where its heart is.
+      stage.fx.dab(x, y - tall * 0.55, 20, 20, GOLD, 0.5 + 0.3 * Math.sin(time * 9), 1, 1);
+    }
+
+    // A small bar for anything that takes more than a swing or two; the Warden's is in the HUD.
+    if (!h.boss && h.kind !== 'wick' && h.hp < h.maxHp) {
+      const w = 26 * scale + 14;
+      const by = y - tall - 18;
+      const f = Math.max(0, h.hp / h.maxHp);
+      stage.fx.streak(x - w, by, x + w, by, 7, INK, 0.7);
+      if (f > 0) stage.fx.streak(x - w, by, x - w + 2 * w * f, by, 4, FROST, 0.95);
+    }
+  }
+
+  private telegraph(stage: Stage, shape: Shape, u: number): void {
+    if (shape.kind === 'circle') stage.ground.telegraphCircle(shape.x, shape.y, shape.r, u, 1);
+    else if (shape.kind === 'cone') {
+      stage.ground.telegraphCone(shape.x, shape.y, shape.r, shape.dir, shape.half, u, 1);
+    } else {
+      // The stage draws a line `width` longer than its ends: pull them in so the mark is the
+      // band, no more.
+      const h = Math.min(shape.half, shape.len / 2);
+      stage.ground.telegraphLine(
+        shape.x + shape.dx * h,
+        shape.y + shape.dy * h,
+        shape.x + shape.dx * (shape.len - h),
+        shape.y + shape.dy * (shape.len - h),
+        shape.half * 2,
+        u,
+      );
+    }
+  }
+
+  private hazard(stage: Stage, hz: Hazard, time: number): void {
+    const sh = hz.shape;
+    const arming = hz.armIn > 0;
+    if (sh.kind === 'band') {
+      const x1 = sh.x + sh.dx * sh.len;
+      const y1 = sh.y + sh.dy * sh.len;
+      if (hz.kind === 'gale') {
+        const hex = hz.friendly ? EL.wind : FROST;
+        stage.fx.streak(sh.x, sh.y, x1, y1, sh.half * 2, hex, hz.friendly ? 0.22 : 0.3);
+      } else {
+        stage.ground.telegraphLine(sh.x, sh.y, x1, y1, sh.half * 2, arming ? 0 : 1);
+      }
+      return;
+    }
+    if (sh.kind !== 'circle') return;
+    const { x, y, r } = sh;
+    switch (hz.kind) {
+      case 'bramble': {
+        // Stage terrain: dead thorn, plain ink. It slows; it is not frost.
+        stage.ground.dab(x, y, r, r, '#3a3040', 0.55, 0.15);
+        stage.ground.ring(x, y, r, r, INK, 2 * U, 5 * U, 4 * U, 0, 0.7);
+        for (let i = 0; i < 5; i++) {
+          const a = i * 1.2566 + 0.4;
+          const d = r * 0.5;
+          stage.ground.dab(x + Math.cos(a) * d, y + Math.sin(a) * d, r * 0.22, r * 0.12, INK, 0.5);
+        }
+        break;
+      }
+      case 'puddle':
+        stage.ground.dab(x, y, r, r, '#2e3a48', 0.6, 0.1);
+        stage.ground.ring(x, y, r * 0.96, r * 0.96, '#6f8a9a', 1.2 * U, 0, 0, 0, 0.6);
+        break;
+      case 'thorns':
+      case 'burning': {
+        // Laid by the blight: frost, like every other harm.
+        const a = arming ? 0.25 : 0.5 + 0.1 * Math.sin(time * 6 + hz.id);
+        stage.ground.dab(x, y, r, r, FROST, a * 0.6, 0.2);
+        stage.ground.ring(x, y, r, r, FROST, 2 * U, arming ? 3 * U : 0, arming ? 3 * U : 0, 0, 0.9);
+        break;
+      }
+      case 'gale': {
+        const hex = hz.friendly ? EL.wind : FROST;
+        stage.ground.ring(x, y, r, r, hex, 2 * U, 6 * U, 6 * U, time * 60, hz.friendly ? 0.6 : 0.9);
+        break;
+      }
+    }
+  }
+
+  private exit(stage: Stage, v: View): void {
+    const ex = this.s.stage.exit;
+    const so = this.so;
+    reset(so);
+    if (!v.exitOpen) so.grey = 0.7;
+    stage.sprite('roadSign', ex.x, ex.y - 30, so);
+    if (v.exitOpen) {
+      stage.ground.pathMarker(ex.x, ex.y, 30 * U);
+      stage.light(ex.x, ex.y - 40, 260, 'warm', 0.8);
+    } else {
+      stage.ground.ring(ex.x, ex.y, 80, 80, INK, 1.6 * U, 4 * U, 5 * U, 0, 0.5);
+    }
+  }
+
+  /** Blessing marks that lie on the ground. */
+  private effectsGround(stage: Stage): void {
+    for (const e of this.s.effects) {
+      const u = Math.min(1, e.t / e.duration);
+      const sh = e.shape;
+      const hex = EL[BLESSING_META[e.blessing].element];
+      if (e.blessing === 'rootSnare' && sh.kind === 'circle') {
+        stage.ground.dab(sh.x, sh.y, sh.r, sh.r, hex, 0.3 * (1 - u * 0.6), 0.2);
+        stage.ground.ring(sh.x, sh.y, sh.r, sh.r, hex, 2.4 * U, 5 * U, 4 * U, 0, 1 - u * 0.5);
+      } else if (e.blessing === 'kilnBreath' && sh.kind === 'cone') {
+        for (let i = 0; i < 9; i++) {
+          const a = sh.dir + ((i % 3) - 1) * sh.half * 0.6;
+          const d = sh.r * (0.25 + 0.3 * Math.floor(i / 3)) * (0.6 + 0.4 * u);
+          stage.fx.dab(
+            sh.x + Math.cos(a) * d,
+            sh.y + Math.sin(a) * d - 30,
+            40 + i * 3,
+            40 + i * 3,
+            i % 2 ? hex : GOLD,
+            (1 - u) * 0.7,
+            1,
+            1,
+          );
+        }
+        stage.light(
+          sh.x + Math.cos(sh.dir) * sh.r * 0.5,
+          sh.y + Math.sin(sh.dir) * sh.r * 0.5,
+          sh.r,
+          'fire',
+          1 - u,
+        );
+      }
+    }
+  }
+
+  /** Blessing marks in the air. */
+  private effectsAir(stage: Stage): void {
+    for (const e of this.s.effects) {
+      const u = Math.min(1, e.t / e.duration);
+      const sh = e.shape;
+      const hex = EL[BLESSING_META[e.blessing].element];
+      if (e.blessing === 'galeStep' && sh.kind === 'band') {
+        stage.fx.streak(
+          sh.x,
+          sh.y - 40,
+          sh.x + sh.dx * sh.len,
+          sh.y + sh.dy * sh.len - 40,
+          sh.half * (1.4 - u),
+          hex,
+          (1 - u) * 0.6,
+        );
+      } else if (e.blessing === 'tideWall' && sh.kind === 'band') {
+        const front = Math.min(sh.len, TIDE_WALL.speed * e.t);
+        const cx = sh.x + sh.dx * front;
+        const cy = sh.y + sh.dy * front;
+        const a = 1 - u * 0.5;
+        stage.fx.streak(
+          cx + sh.dy * sh.half,
+          cy - sh.dx * sh.half,
+          cx - sh.dy * sh.half,
+          cy + sh.dx * sh.half,
+          46,
+          hex,
+          a,
+        );
+        stage.fx.streak(
+          cx + sh.dy * sh.half - sh.dx * 26,
+          cy - sh.dx * sh.half - sh.dy * 26,
+          cx - sh.dy * sh.half - sh.dx * 26,
+          cy + sh.dx * sh.half - sh.dy * 26,
+          30,
+          '#cfe6ea',
+          a * 0.5,
+        );
+      } else if (e.blessing === 'chainSpark') {
+        const p = e.points;
+        for (let i = 2; i + 1 < p.length; i += 2) {
+          stage.fx.streak(p[i - 2]!, p[i - 1]! - 40, p[i]!, p[i + 1]! - 40, 10, hex, 1 - u);
+          stage.fx.streak(p[i - 2]!, p[i - 1]! - 40, p[i]!, p[i + 1]! - 40, 4, '#fff6d0', 1 - u);
+          stage.fx.dab(p[i]!, p[i + 1]! - 40, 26, 26, hex, (1 - u) * 0.7, 1, 1);
+        }
+      }
+    }
+  }
+}
+
+function bandOf(slot: CombatState['traveller']['slots'][number] | undefined): number {
+  if (!slot) return 0;
+  return slot.dimmed ? 0.35 : slot.cooldown > 0 ? 0.6 : 1;
+}
+
+function reset(so: SpriteOpts): void {
+  so.pose = 'idle';
+  so.flip = false;
+  so.scale = 1;
+  so.alpha = 1;
+  so.hop = 0;
+  so.progress = 0;
+  so.phase = 0;
+  so.flash = 0;
+  so.grey = 0;
+  so.reveal = 1;
+}
