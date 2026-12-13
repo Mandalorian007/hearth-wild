@@ -218,7 +218,7 @@ class MapScene implements GameScene {
     });
     let art: HTMLCanvasElement | null = null;
     try {
-      art = ctx.art?.plate('map', 1280) ?? null;
+      art = ctx.art?.plate('mapBare', 1280) ?? null;
     } catch {
       art = null;
     }

@@ -81,11 +81,14 @@ const PAUSE_COOLDOWN = 0.25;
 
 export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
   const { ui, input, save, stack, hooks } = engine;
+  // Set once the ctx exists; the art stage follows the motion setting from then on.
+  let ctxRef: GameCtx | null = null;
 
   const settings = new SettingsController(save, {
     systemReducedMotion: () => isReducedMotion(),
     apply: (e) => {
       ui.root.toggleAttribute('data-reduced-motion', e.reducedMotion);
+      if (ctxRef?.art) ctxRef.art.stage.reducedMotion = e.reducedMotion;
       applyTextScale(ui.root, e.textScale, (t) => ui.setTheme(t));
     },
   });
@@ -133,6 +136,7 @@ export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
   hooks.hide = () => flow.commit();
 
   settings.apply();
+  ctxRef = ctx;
   return ctx;
 }
 

@@ -16,9 +16,10 @@ _Updated by the PM._
 | hearth-scene | 2 | ws/hearth-scene | 🏃 |
 | expedition-scene | 2 | ws/expedition-scene | 🏃 |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
-| plates | 2 | ws/plates | 🏃 |
+| plates | 2 | ws/plates | ✅ merged: 23 story plates, live title cover, atlas 186 → 75 MB (+3–16 MB on demand), parallax; 745 unit / 36 e2e |
 
 ## Notes
+- Art after plates: big figures (`hollow.<keeper>`, `warden.<element>`, `ringwright`) are lazy: scenes call `ctx.art.stage.prepare([...])` while loading or the figure misses its first frame. Worst case ~108 MB with several big figures on stage. Softer ink above 1080p. The six region plates share one composition (wave 3: vary them).
 - After plates lands: switch the map to the numeral-free plate, put `storyPlate` behind story/ending pages, recheck the title cover behind the menu. Hearth scene should offer `flow.turnBackPage()` after an ending. `Backspace` as cancel on the map is DOM-handled (engine buttonKeys lacks it).
 - Balance to revisit in wave 3 with a person at the keys: Warden Gale's dash is ~27 of High Draught's 59% lantern loss; Shalefall glade 2 is soft; late berry glut (~160); pack level 2 is never worth making; a careless hearth makes the finale tight.
 - This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.

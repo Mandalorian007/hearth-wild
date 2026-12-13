@@ -102,6 +102,7 @@ async function attachOptional(ctx: GameCtx): Promise<void> {
     const createArt = ART && fn(await ART(), 'createArt');
     if (createArt) {
       ctx.art = (await createArt(ctx)) as GameCtx['art'];
+      if (ctx.art) ctx.art.stage.reducedMotion = ctx.settings.reducedMotion;
       const post = (await ART?.()) as { PICTURE_BOOK_POST?: Parameters<typeof ctx.post.set>[0] };
       if (post.PICTURE_BOOK_POST) ctx.post.set(post.PICTURE_BOOK_POST);
     }
