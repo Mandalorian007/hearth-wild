@@ -202,6 +202,13 @@ describe('every sound, rendered and measured', () => {
     expect(BANK.berryTimed.vary).toBeUndefined();
   });
 
+  it('gives the curious look its own soft chirp: short, high and under the trust steps', () => {
+    expect(m('curious').seconds).toBeLessThan(0.8);
+    expect(crossings('curious')).toBeGreaterThan(crossings('trustUp'));
+    expect(BANK.curious.level).toBeLessThanOrEqual(BANK.trustUp.level);
+    expect(BANK.curious.bus).toBe('sfx');
+  });
+
   it('makes the gather ring close with a short pop, a little over the pick itself', () => {
     expect(m('gatherDone').seconds).toBeLessThan(0.6);
     expect(BANK.gatherDone.level).toBeGreaterThan(BANK.gather.level);

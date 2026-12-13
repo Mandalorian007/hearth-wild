@@ -424,6 +424,29 @@ async function setDownHere(page: Page, from: number): Promise<boolean> {
   return false;
 }
 
+/**
+ * Hold a game key while `on` stays true, for up to `ms`. True if `on` turned false in time:
+ * how a player lends a hand at a site or a bench until the chip moves on.
+ */
+async function holdWhile(
+  page: Page,
+  key: string,
+  on: () => Promise<boolean>,
+  ms: number,
+): Promise<boolean> {
+  const until = Date.now() + ms;
+  await page.keyboard.down(key);
+  try {
+    while (Date.now() < until) {
+      if (!(await on())) return true;
+      await page.waitForTimeout(250);
+    }
+  } finally {
+    await page.keyboard.up(key);
+  }
+  return !(await on());
+}
+
 /** What the chores did, for the spec to assert on and to print. */
 export interface Chores {
   steps: string[];
@@ -484,6 +507,44 @@ export async function followChip(page: Page, budget = 14): Promise<Chores> {
         .toBe(true);
       await page.keyboard.up('e');
       out.built += 1;
+    } else if (step === 'helpRaise' || step === 'helpGear') {
+      // Work under way that a keeper finishes alone: lend a hand (hold E) until the chip moves
+      // on. The hearth says how many seconds are left (D-042), so a hand is never a blind wait.
+      const at = step === 'helpRaise' ? 'site' : 'craft';
+      if (!(await walk(page, 'goal', promptIs(page, at), 25, false))) {
+        out.gaveUp = step;
+        break;
+      }
+      const stillHere = async () =>
+        (await hearthFact(page, 'step')) === step && (await hearthFact(page, 'prompt')) === at;
+      await holdWhile(page, 'e', stillHere, 90_000);
+      if ((await hearthFact(page, 'step')) === step && (await hearthFact(page, 'prompt')) !== at) {
+        // Walked off or pushed aside: try again from the top of the loop.
+        continue;
+      }
+      if ((await hearthFact(page, 'step')) === step) {
+        out.gaveUp = step;
+        break;
+      }
+      if (step === 'helpRaise') out.built += 1;
+      same = 0;
+    } else if (step === 'feed') {
+      // A keeper went hungry: berries in the pack go to its supper at the store, or else the
+      // chip points at a bush to pick from (D-042).
+      const fed = async () => (await hearthFact(page, 'step')) !== 'feed';
+      const there = async () => {
+        const p = await hearthFact(page, 'prompt');
+        return p === 'store-feed' || p === 'node' || (await fed());
+      };
+      if (!(await walk(page, 'goal', there, 25, false))) {
+        out.gaveUp = 'feed';
+        break;
+      }
+      const p = await hearthFact(page, 'prompt');
+      if (p === 'store-feed') await tap(page, 'e');
+      else if (p === 'node') await holdKey(page, 'e', 1300);
+      await page.waitForTimeout(300);
+      same = 0;
     } else if (step === 'gatherFor' || step === 'pickForPack') {
       const found = await walk(
         page,
@@ -764,7 +825,7 @@ export async function playMeadow(
             .poll(
               async () => {
                 const f = await facts();
-                return !f || f.mood !== 'curious' || f.laid;
+                return f?.mood !== 'curious' || f.laid;
               },
               { timeout: 10_000, intervals: [50] },
             )
