@@ -66,7 +66,7 @@ describe('createGameAudio', () => {
   it('exports the typed lists the game and the dev scene use', () => {
     expect(SFX_NAMES.length).toBeGreaterThan(30);
     for (const b of BLESSINGS) expect(SFX_NAMES).toContain(b);
-    expect(MOODS).toHaveLength(9);
+    expect(MOODS).toHaveLength(15);
   });
 
   it('builds every sound into a buffer of the right shape', async () => {

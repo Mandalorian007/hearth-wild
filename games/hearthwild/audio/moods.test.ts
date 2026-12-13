@@ -4,10 +4,11 @@ import { barSignature, fitRange, MOOD_DEFS, MOODS, phraseKind, planBar } from '.
 import { scheduleBar } from './music';
 import { BEATS_PER_BAR, barSeconds, HOME_ROOT, SCALES, THEME_BARS, themeBar } from './theory';
 
-const pitchClass = (midi: number) => (((midi - HOME_ROOT) % 12) + 12) % 12;
+/** The step of the scale a note is, counted from the root of the key it is played in. */
+const pitchClass = (midi: number, key = 0) => (((midi - HOME_ROOT - key) % 12) + 12) % 12;
 
 describe('the moods', () => {
-  it('are the nine of contract C8, each with a definition', () => {
+  it('are the nine of contract C8 and the six of the road, each with a definition', () => {
     expect([...MOODS]).toEqual([
       'title',
       'hearthDay',
@@ -18,6 +19,12 @@ describe('the moods', () => {
       'finale',
       'endingWarm',
       'endingCold',
+      'highDraught',
+      'greenwake',
+      'lowFens',
+      'shalefall',
+      'cinderSteps',
+      'stormfield',
     ]);
     expect(Object.keys(MOOD_DEFS).sort()).toEqual([...MOODS].sort());
   });
@@ -81,7 +88,7 @@ describe('planBar', () => {
         expect(Math.abs(e.pan)).toBeLessThanOrEqual(1);
         expect(Math.abs(e.cents)).toBeLessThanOrEqual(def.detune);
         if (e.inst !== 'thump' && e.inst !== 'knock') {
-          expect(allowed.has(pitchClass(e.midi))).toBe(true);
+          expect(allowed.has(pitchClass(e.midi, def.key))).toBe(true);
         }
         const bases = INSTRUMENTS[e.inst];
         expect(e.midi).toBeGreaterThanOrEqual(bases[0] - 5);
@@ -99,7 +106,7 @@ describe('planBar', () => {
           (e) => e.inst === def.lead && Math.abs(e.pan + 0.1) < 1e-9,
         );
         const want = themeBar(bar).map((t) => SCALES[def.scale][t.degree % 5]!);
-        expect(lead.map((e) => pitchClass(e.midi))).toEqual(want);
+        expect(lead.map((e) => pitchClass(e.midi, def.key))).toEqual(want);
       }
     }
   });

@@ -29,7 +29,7 @@ import { createMusicDirector, MOOD_FADE } from './music';
 import { rateFor } from './theory';
 
 export { GAME_SFX, LOOP_NAMES, type LoopName, SFX_NAMES, type SfxName, UI_SFX } from './bank';
-export { MOODS, type Mood } from './moods';
+export { MOODS, type Mood, REGION_MOODS, regionMood } from './moods';
 
 /** What `createGameAudio` needs from the engine ctx. */
 export interface AudioHost {
