@@ -1,6 +1,6 @@
 /**
  * Teaching copy (contract C7, story-audio): every objective chip and prompt in the beat sheet
- * (game-design §6), the short notes that explain what just happened, and the how-to-play page.
+ * (game-design §6), and the short notes that explain what just happened.
  *
  * Written for someone who has read nothing: one idea each, the verb first, the pitch's nouns.
  *
@@ -10,7 +10,8 @@
  *   prompt names exactly one button, written `{key}`; `TUTORIAL_KEYS` says which action's
  *   glyph to put there (the glyph follows the last-used device). At most `PROMPT_MAX`.
  * - `tutorial.note.*` is one sentence shown once, after the player has done the thing.
- * - `tutorial.howto.*` is the how-to-play page.
+ *
+ * The how-to-play page's words are the shell's (`shell.how.*` in `ui/lines.ts`).
  */
 
 /** Longest objective chip, in characters. */
@@ -133,29 +134,6 @@ export const TUTORIAL = {
   'tutorial.objective.choose': 'Choose what to do with the ember',
   'tutorial.prompt.mend': 'Hold {key} to mend it',
   'tutorial.prompt.keep': 'Hold {key} to keep it',
-
-  // ------------------------------------------------------------------ how to play
-  'tutorial.howto.title': 'How to play',
-  'tutorial.howto.rule': 'Warm light is home. Cold light is harm.',
-  'tutorial.howto.ruleGold': 'Gold is yours. Walk to it, use it, stand in it.',
-  'tutorial.howto.ruleFrost': 'Frost hurts. Step out of it before it fills.',
-  'tutorial.howto.controls': 'Controls',
-  'tutorial.howto.move': 'Walk',
-  'tutorial.howto.strike': 'Strike with the lantern',
-  'tutorial.howto.sidestep': 'Step aside',
-  'tutorial.howto.blessings': 'Call a blessing',
-  'tutorial.howto.interact': 'Use, or hold to offer',
-  'tutorial.howto.eat': 'Eat from your pack',
-  'tutorial.howto.ledger': 'Hearth ledger, at home',
-  'tutorial.howto.build': 'Plans, at home',
-  'tutorial.howto.pause': 'Pause, or go back',
-  'tutorial.howto.loop': 'The book, read in a circle',
-  'tutorial.howto.loop.1': 'Break the blight. Fight alone and free a region.',
-  'tutorial.howto.loop.2': 'Befriend. Coax the creature you freed into coming home.',
-  'tutorial.howto.loop.3': 'Tend the hearth. Their work becomes gear, buildings and blessings.',
-  'tutorial.howto.loop.4': 'Choose your blessings. Then go a little further.',
-  'tutorial.howto.fall': 'If your flame goes out you wake at home. Nothing is lost but the day.',
-  'tutorial.howto.close': 'Back to the book',
 } as const;
 
 export type TutorialLineId = keyof typeof TUTORIAL;
@@ -201,19 +179,6 @@ export const TUTORIAL_KEYS = {
   'tutorial.prompt.mend': 'interact',
   'tutorial.prompt.keep': 'interact',
 } as const satisfies Partial<Record<TutorialLineId, TutorialAction>>;
-
-/** The how-to-play page's control rows, in order: label line and the action whose glyph it shows. */
-export const HOWTO_CONTROLS: readonly { line: TutorialLineId; action: TutorialAction }[] = [
-  { line: 'tutorial.howto.move', action: 'move' },
-  { line: 'tutorial.howto.strike', action: 'strike' },
-  { line: 'tutorial.howto.sidestep', action: 'sidestep' },
-  { line: 'tutorial.howto.blessings', action: 'blessing' },
-  { line: 'tutorial.howto.interact', action: 'interact' },
-  { line: 'tutorial.howto.eat', action: 'eat' },
-  { line: 'tutorial.howto.ledger', action: 'ledger' },
-  { line: 'tutorial.howto.build', action: 'build' },
-  { line: 'tutorial.howto.pause', action: 'pause' },
-];
 
 /** Every `{param}` other than `{key}`, and what to pass. */
 export const TUTORIAL_PARAMS: Partial<Record<TutorialLineId, Readonly<Record<string, string>>>> = {

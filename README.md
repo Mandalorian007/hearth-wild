@@ -21,17 +21,19 @@ whatever you used last.
 | To do this | Keys and mouse | Gamepad | Touch |
 |---|---|---|---|
 | Move | W A S D or arrows | Left stick or d-pad | Drag a thumb on the left, or tap the ground (Settings) |
-| Use (hold to work) | E | A | The gold button that names the job (hold it to work) |
+| Use what is at hand (hold to work) | E | A | The gold button. It names what it does here: **Gather**, **Light**, **Open**, **Offer** |
 | Lantern strike | J or left mouse | X | **Strike** |
-| Sidestep | Space | B | **Step** |
+| Sidestep | Space | B | **Sidestep** |
 | Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
-| Eat a berry, on the road | Q | Y | **Eat** |
-| Plans, at the hearth | B | Y | **Plans** |
+| Eat a berry | Q | Y | **Eat** |
+| Plans, at the hearth | B | R3 (press the right stick) | **Plans** |
 | Keeper ledger | Tab | Select | **Ledger** |
-| Pause | Esc | Start | The pause button |
-| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want |
+| Pause | Esc | Start | The round pause button |
+| In menus | Arrows, then Enter. Esc goes back. | D-pad or stick to move. A chooses, B goes back. | Tap what you want. Tap outside a page to close it. A page after a fight closes only by its button. |
 
-You do not have to aim: a strike turns to a Hollow in reach.
+You do not have to aim: a strike turns to a Hollow in reach. The buttons are the same at the
+hearth and on the road, and the game names a PlayStation or Nintendo pad's buttons as that pad
+does.
 
 The same table is in the game under **How to play** (title screen and pause menu). A longer guide
 is in [docs/how-to-play.md](docs/how-to-play.md).

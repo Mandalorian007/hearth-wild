@@ -689,13 +689,119 @@ test.describe('how to play on a phone', () => {
     await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
     await page.evaluate(() => (window as unknown as Dev).__hw.panels.pause());
     await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' }).tap();
-    const table = panel(page, 'hw-how-panel').locator('.hw-controls');
+    const how = panel(page, 'hw-how-panel');
+    const table = how.locator('.hw-controls');
     const use = table.locator('tbody tr').nth(1).locator('td[data-col="touch"]');
     await expect(use).toBeVisible();
     await expect(use).toHaveText(
-      'The gold button. It names what it does here: Gather, Talk, Open.',
+      'The gold button. It names what it does here: Gather, Light, Open.',
     );
     await expect(use.locator('kbd')).toHaveCount(0);
+    // The notes name the gold button by the job it has in each place, as the glass does: no
+    // button on a phone ever reads "Use" while there is something to do with it.
+    const said = (place: string) => how.locator(`[data-how="${place}"] .hw-key:visible`);
+    await expect(said('hearth')).toHaveText(['Gather']);
+    await expect(said('road')).toHaveText(['Strike', 'Sidestep', 'Eat', 'Gather']);
+    await expect(said('meadow')).toHaveText(['Offer']);
+    // Menus: a page after a fight is the one that a tap outside does not close.
+    await expect(table.locator('tbody tr').last().locator('td[data-col="touch"]')).toHaveText(
+      'Tap what you want. Tap outside a page to close it. A page after a fight closes only by its button.',
+    );
+    // Nowhere on the page is Sidestep called by its old short name.
+    await expect(how).not.toContainText(/\bStep\b/);
+  });
+
+  test('in a meadow the prompt names the gold button as the button names itself', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, `${DEV_URL}?scene=befriend&region=highDraught&seed=4&berries=4`);
+    const root = screen(page, 'befriend');
+    await expect(root).toBeVisible();
+    // Walk into the ring by keys, only while it looks (moving while it looks away startles it).
+    for (let i = 0; i < 6 && (await root.getAttribute('data-near')) === null; i++) {
+      await expect(root).toHaveAttribute('data-mood', 'curious', { timeout: 30_000 });
+      await page.keyboard.down('KeyD');
+      await expect
+        .poll(
+          async () =>
+            (await root.getAttribute('data-near')) !== null ||
+            (await root.getAttribute('data-mood')) !== 'curious',
+          { intervals: [40] },
+        )
+        .toBe(true);
+      await page.keyboard.up('KeyD');
+    }
+    await expect(root).toHaveAttribute('data-near', '');
+    // A finger on the glass: the hands come up.
+    await page.touchscreen.tap(422, 24);
+    await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
+    // Its next look: the chip asks for an offer, and its glyph and the button say "Offer".
+    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.offer', {
+      timeout: 30_000,
+    });
+    const glyph = root.locator('.hwx-prompt .hw-chip .hw-key:visible');
+    const use = page.locator('.hw-tb[data-touch="interact"]');
+    await expect(glyph).toHaveText(['Offer']);
+    await expect(use).toBeVisible();
+    await expect(use).toContainText('Offer');
+    await expect(use).not.toContainText('Use');
+    await shot(page, 'join-r7/meadow-offer-844');
+  });
+});
+
+test.describe('how to play on a small phone', () => {
+  test.use({ viewport: { width: 667, height: 375 }, hasTouch: true, isMobile: true });
+
+  /** The table's columns in view, and whether any cell of it runs past the page's right edge. */
+  const table = (page: Page): Promise<{ cols: string[]; past: number }> =>
+    panel(page, 'hw-how-panel')
+      .locator('.hw-panel-body')
+      .evaluate((body) => {
+        const right = body.getBoundingClientRect().right;
+        const seen = (el: Element): boolean => (el as HTMLElement).offsetParent !== null;
+        const cells = [...body.querySelectorAll('.hw-controls th, .hw-controls td')].filter(seen);
+        return {
+          cols: [...body.querySelectorAll('.hw-controls thead th')]
+            .filter(seen)
+            .map((th) => (th.textContent ?? '').trim()),
+          past: cells.filter((c) => c.getBoundingClientRect().right > right + 1).length,
+        };
+      });
+
+  const open = async (page: Page, by: 'click' | 'tap' = 'click'): Promise<void> => {
+    await page.evaluate(() => (window as unknown as Dev).__hw.panels.pause());
+    await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' })[by]();
+    await expect(panel(page, 'hw-how-panel')).toBeVisible();
+  };
+
+  test('the table shows the one column for the hand in use, and none of it is cut off', async ({
+    page,
+  }) => {
+    await plugPad(page);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    // Keys in hand: the keys column, whole.
+    await tap(page, 'ArrowLeft');
+    await open(page);
+    expect(await table(page)).toEqual({ cols: ['To do this', 'Keys and mouse'], past: 0 });
+    // A pad in hand: its column takes the place of the keys.
+    await padButton(page, 13, true);
+    await page.waitForTimeout(80);
+    await padButton(page, 13, false);
+    await expect(page.locator('.tc-overlay')).toHaveAttribute('data-device', 'gamepad');
+    expect(await table(page)).toEqual({ cols: ['To do this', 'Gamepad'], past: 0 });
+    await expect(
+      panel(page, 'hw-how-panel').locator('.hw-controls td[data-col="pad"]').last(),
+    ).toBeVisible();
+    await shot(page, 'join-r7/how-667-pad-table');
+  });
+
+  test('by touch the table is the touch column, whole', async ({ page }) => {
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await page.touchscreen.tap(333, 12);
+    await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
+    await open(page, 'tap');
+    expect(await table(page)).toEqual({ cols: ['To do this', 'Touch'], past: 0 });
   });
 });
 

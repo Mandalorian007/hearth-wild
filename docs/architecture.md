@@ -33,9 +33,13 @@ games/hearthwild/
                      under the pause menu; music and UI sounds go on) (C6)
   ui/                parchment theme, fonts, kit (chips, notes, glyphs, openPanel), panels
                      (pause, settings, how to play), toast-place.ts (toasts sit below the
-                     chips), lines.ts (the shell's own copy), touch.ts (and its own copy)
+                     chips), lines.ts (the shell's own copy), touch.ts (and its own copy),
+                     moment.ts (the one "you got something" moment, D-050),
+                     press-guard.ts (a press that began before a page opened does not count)
   scenes/            title, story, hearth, map, expedition, befriend, homecoming, ending;
                      hold-ring.ts (the gold hold ring both play scenes draw);
+                     combat-kit/ (the fighting kit for any scene that runs rules/combat:
+                     action bar, pictures, sounds; the hearth uses it for practice at home);
                      dev/ (the UI kit page) and _dev/ (gallery, audio bench): dev routes only
 scripts/             check-boundaries.mjs (layering), check-public.mjs (no personal data or
                      secrets), check-dist.mjs (no dev code in dist/)
@@ -43,10 +47,20 @@ tests/e2e/           Playwright specs, fixtures and shared steps (see testing.md
 ```
 Unit tests sit beside the code as `*.test.ts`.
 
-In flight and not on `main` (round 6): a `scenes/combat-kit/` folder, if hearth-r6 needs scene
-code shared by the hearth and the road for the fighting kit at home, and
-`tests/e2e/perf.spec.ts` and `gamepad.spec.ts`. This page describes `main`; update it when
-those merge.
+Three shared pieces arrived in round 6:
+
+- **`scenes/combat-kit/`** (`ActionBar`, `KitDraw`, `playEvents`): the action bar, the Hollow
+  and strike pictures and the fight sounds, for any scene that runs `rules/combat`. The hearth
+  uses it so the whole fighting kit works at home (D-046). The road still draws with its own
+  copies; moving it onto the kit is an open request in `workstreams/hearth-r6.md`.
+- **`ui/moment.ts`** (`showMoment(ctx, {...})`): the one reward beat for gear, a blessing, a
+  keeper, a hearth level or a building (D-050). Three sizes; medium and large take no input
+  until their guard is down. Its dev room is `?scene=moment`.
+- **`ui/press-guard.ts`**: the rule `openPanel` applies to every page. A key or pointer that
+  was down when the page opened does nothing until it is let go. A page opened with
+  `afterFight: true` (the homecoming report) also ignores every press for its first second
+  and afterwards reads only Enter, Tab and the scrolling keys: Escape and a tap outside never
+  close it, only its own button.
 
 ## Layering rules
 1. `rules/` imports nothing from the engine, DOM, `art/`, `scenes/`, `ui/`, `game/`, `audio/`. It may import `content/` **data** and line-id types.
@@ -123,8 +137,8 @@ The flow owns every scene change and every save write (D-026). Scenes call it; t
 ## Input
 One set of actions (`game/actions.ts`), three sources, all through the engine's input:
 
-- **Keys and mouse**, **gamepad**: bindings in `game/actions.ts`. Pad buttons are named by the standard layout. `build` and `eat` share pad Y (plans at the hearth, eating on the road; D-015).
-- **Touch** (`ui/touch.ts`, installed by `installTouch(ctx)` in `main.ts`): movement on one side and buttons on the other (Use, Strike, Step, Eat, one per carried blessing, Plans and Ledger at the hearth) plus pause, drawn as DOM over the canvas and fed in as an engine action source, so no scene reads touches. Three ways to walk (D-034): a free stick, a fixed stick, or tap to walk; left-handed swaps the sides. There is no aim stick (D-018). The controls show only at the hearth, on the road and in the meadow while no panel is open; portrait shows "Turn your device".
+- **Keys and mouse**, **gamepad**: bindings in `game/actions.ts`. Pad buttons are named by the standard layout. Pad Y is `eat` everywhere and `build` (Plans, at the hearth) is R3, the right stick's click, so the fighting buttons mean the same at home and on the road (D-046). Prompts and the How to play page name the pad in hand: Xbox, PlayStation or Nintendo names (`ui/kit.ts`, D-047); an action with no button on the device in hand reads "Not in this place".
+- **Touch** (`ui/touch.ts`, installed by `installTouch(ctx)` in `main.ts`): movement on one side and buttons on the other (Strike, Sidestep, Eat, one per carried blessing, Plans and Ledger at the hearth, and the gold Use button in its own place above them, named by the prompt's verb: Gather, Light, Open, Offer) plus pause, drawn as DOM over the canvas and fed in as an engine action source, so no scene reads touches. Three ways to walk (D-034): a free stick, a fixed stick, or tap to walk; left-handed swaps the sides. There is no aim stick (D-018). The controls show only at the hearth, on the road and in the meadow while no panel is open; portrait shows "Turn your device".
 - **The touch contract with scenes** (D-041): the touch layer owns the bottom corners and publishes them (`touchKeepOut(root)`, `touchCovers(root, x, y, margin)`, CSS variables `--hw-touch-left-w/-h` and `--hw-touch-right-w/-h`); scenes keep signs, exits, arrows and prompts out of them. Scenes publish what the touch layer needs as `data-` attributes (the hearth's `data-reach="x,y"` for the thing in reach, D-042; `data-placing` while a plan is in hand; the road's `data-dimmed` on a blessing slot). A scene change drops held movement and presses until the finger lifts. The touch layer takes no touch that starts on an open panel.
 - The page root carries `data-input="touch|pad|keys"` for the device last used; glyphs and the How to play table follow it.
 

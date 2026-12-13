@@ -1,8 +1,10 @@
 /**
  * The game on a gamepad, end to end: the title, the first page, a hearth task (gather by hold,
- * set a plan down), a road fight (strike, sidestep, a blessing, a berry), a meadow, the map,
- * pause and settings. And the page's words: prompts and how-to-play name the pad's buttons
- * while the pad is the hand in use, and the keys again after a key press.
+ * set a plan down), the fighting kit at the hearth and on the road (strike, sidestep, a
+ * blessing, a berry: the same buttons at both, D-046), a meadow, the map, pause and settings.
+ * And the page's words: prompts and how-to-play name the pad's buttons, in the pad's own names
+ * (Xbox, PlayStation, Nintendo), while the pad is the hand in use, and the keys again after a
+ * key press.
  *
  * The pad here is a stand-in for `navigator.getGamepads()` with the standard mapping. It proves
  * the game reads the Gamepad API the way the spec lays it out; it is not a real pad (no driver,
@@ -20,6 +22,8 @@ const Y = 3;
 const LB = 4;
 const SELECT = 8;
 const START = 9;
+/** The right stick pressed in: Plans, at the hearth. */
+const R3 = 11;
 const UP = 12;
 const DOWN = 13;
 const LEFT = 14;
@@ -88,6 +92,21 @@ async function press(page: Page, i: number): Promise<void> {
 }
 
 const overlay = (page: Page): Locator => page.locator('.tc-overlay');
+
+/** Start, then How to play from the pause menu. Returns the page. */
+async function openHow(page: Page): Promise<Locator> {
+  await press(page, START);
+  const pause = panel(page, 'hw-pause-panel');
+  await expect(pause).toBeVisible();
+  await focusOn(page, DOWN, pause.getByRole('button', { name: 'How to play' }));
+  await press(page, A);
+  const how = panel(page, 'hw-how-panel');
+  await expect(how).toBeVisible();
+  return how;
+}
+
+/** How to play's gamepad column, a row at a time, as text. */
+const padColumn = (how: Locator): Locator => how.locator('.hw-controls tbody td[data-col="pad"]');
 const hearth = (page: Page): Locator => screen(page, 'hearth');
 
 /** The glyphs a player can see inside `root`, as text. */
@@ -340,33 +359,30 @@ test.describe('gamepad', () => {
     await expect(strike).toHaveText(['X']);
     await stick(page, 0, 0);
 
-    // How to play: a column for each, and the notes in the buttons of the hand in use.
-    await press(page, START);
-    const pause = panel(page, 'hw-pause-panel');
-    await expect(pause).toBeVisible();
-    await focusOn(page, DOWN, pause.getByRole('button', { name: 'How to play' }));
-    await press(page, A);
-    const how = panel(page, 'hw-how-panel');
-    await expect(how).toBeVisible();
+    // How to play: a column for each, and the notes in the buttons of the hand in use. Y eats
+    // and Plans is the right stick pressed in: no button is named twice (D-046).
+    const how = await openHow(page);
     await expect(glyphs(how.locator('[data-how="road"]'))).toHaveText(['X', 'B', 'Y', 'A']);
-    const padColumn = how.locator('.hw-controls tbody td[data-col="pad"]');
-    await expect(padColumn).toHaveText([
+    await expect(padColumn(how)).toHaveText([
       'Left stick or d-pad',
       'A',
       'X',
       'B',
       'LBRBLTRT',
       'Y',
-      'Y',
+      'R3(press the right stick)',
       'Select',
       'Start',
-      'D-pad, then A. B goes back.',
+      'D-pad or stick to move. A chooses, B goes back.',
     ]);
+    await shot(page, 'join-r7/how-pad-road-1280');
     await page.keyboard.press('ArrowDown');
     await expect(glyphs(how.locator('[data-how="road"]'))).toHaveText(['J', 'Space', 'Q', 'E']);
   });
 
-  test("a pad family's own names: Cross and Circle on a DualSense", async ({ page }) => {
+  test("a pad family's own names: Cross and Circle on a DualSense, in the HUD and in How to play", async ({
+    page,
+  }) => {
     await plugPad(page, 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c)');
     await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
     const root = screen(page, 'expedition');
@@ -377,6 +393,79 @@ test.describe('gamepad', () => {
     await expect(glyphs(root.locator('.hwx-slot[data-act="sidestep"]'))).toHaveText(['Circle']);
     await expect(glyphs(root.locator('.hwx-pack'))).toHaveText(['Triangle']);
     await shot(page, 'gamepad-r6/road-hud-dualsense');
+
+    // The same names reach How to play: its notes and every row of its gamepad column.
+    const how = await openHow(page);
+    await expect(glyphs(how.locator('[data-how="road"]'))).toHaveText([
+      'Square',
+      'Circle',
+      'Triangle',
+      'Cross',
+    ]);
+    await expect(padColumn(how)).toHaveText([
+      'Left stick or d-pad',
+      'Cross',
+      'Square',
+      'Circle',
+      'L1R1L2R2',
+      'Triangle',
+      'R3(press the right stick)',
+      'Share',
+      'Options',
+      'D-pad or stick to move. Cross chooses, Circle goes back.',
+    ]);
+    await shot(page, 'join-r7/how-pad-dualsense-1280');
+  });
+
+  test("a Nintendo pad's own names reach How to play: B is the lower button", async ({ page }) => {
+    await plugPad(page, 'Nintendo Switch Pro Controller (STANDARD GAMEPAD Vendor: 057e)');
+    await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
+    const root = screen(page, 'expedition');
+    await expect(root).toBeVisible();
+    await press(page, RIGHT);
+    await expect(overlay(page)).toHaveAttribute('data-device', 'gamepad');
+    // The standard mapping goes by where a button is: the lower one uses, and on this pad it
+    // is lettered B.
+    await expect(glyphs(root.locator('.hwx-slot[data-act="strike"]'))).toHaveText(['Y']);
+    await expect(glyphs(root.locator('.hwx-pack'))).toHaveText(['X']);
+    const how = await openHow(page);
+    await expect(padColumn(how)).toHaveText([
+      'Left stick or d-pad',
+      'B',
+      'Y',
+      'A',
+      'LRZLZR',
+      'X',
+      'R3(press the right stick)',
+      '-',
+      '+',
+      'D-pad or stick to move. B chooses, A goes back.',
+    ]);
+    await shot(page, 'join-r7/how-pad-nintendo-1280');
+  });
+
+  test('How to play says "Not in this place" where no pad button does a thing', async ({
+    page,
+  }) => {
+    await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
+    await expect(screen(page, 'expedition')).toBeVisible();
+    // Every action has a pad button in every place today (D-046). A place that takes one away
+    // (here: Eat left with its key only) must say so, never borrow the key's name.
+    await page.evaluate(() => {
+      type Hw = {
+        __hw: { input: { pushContext(name: string, ctx: { bindings: object }): () => void } };
+      };
+      (window as unknown as Hw).__hw.input.pushContext('no-pad-eat', {
+        bindings: { eat: [{ key: 'KeyQ' }] },
+      });
+    });
+    await press(page, RIGHT);
+    await expect(overlay(page)).toHaveAttribute('data-device', 'gamepad');
+    const how = await openHow(page);
+    const eat = how.locator('.hw-controls tbody tr', { hasText: 'Eat a berry' });
+    await expect(eat.locator('td[data-col="pad"]')).toHaveText('Not in this place');
+    await expect(eat.locator('td[data-col="keys"]')).toHaveText('Q');
+    await expect(padColumn(how).filter({ hasText: 'Not in this place' })).toHaveCount(1);
   });
 
   test('a hearth task: gather by hold, open the plans, set one down, the ledger', async ({
@@ -405,17 +494,25 @@ test.describe('gamepad', () => {
 
     // The chip asks for a nest and names the pad's button for the plans.
     await expect(root).toHaveAttribute('data-step', 'openPlans');
-    await expect(glyphs(action(page, 'plans'))).toHaveText(['Y']);
+    // Plans is the right stick pressed in (R3); Y is Eat here as on the road (D-046).
+    await expect(glyphs(action(page, 'plans'))).toHaveText(['R3']);
     await expect(glyphs(action(page, 'ledger'))).toHaveText(['Select']);
-    await press(page, Y);
     const plans = panel(page, 'hw-plans-panel');
+    // Y eats: a bite is taken (nothing is spent at home), and no panel opens.
+    const bites = async () => Number(await data(root, 'bites')) || 0;
+    const bitesBefore = await bites();
+    await press(page, Y);
+    await expect.poll(bites).toBeGreaterThan(bitesBefore);
+    await expect(root).toHaveAttribute('data-eating', '1');
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await press(page, R3);
     await expect(plans).toBeVisible();
     await shot(page, 'gamepad-r6/hearth-plans-pad');
-    // B puts the panel away; Y opens it again.
+    // B puts the panel away; R3 opens it again.
     await press(page, B);
     await expect(plans).toHaveCount(0);
     await expect(async () => {
-      await press(page, Y);
+      await press(page, R3);
       await expect(plans).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     // The d-pad finds the nest, A takes it in hand.
@@ -424,18 +521,29 @@ test.describe('gamepad', () => {
     await expect(plans).toHaveCount(0);
     await expect(root).toHaveAttribute('data-placing', 'nest');
 
-    // B puts the plan away, and nothing was set down.
+    // B is Sidestep here as on the road (D-046): with a plan in both hands it says so, and
+    // neither sets the plan down nor puts it away. (The panel that handed the plan over
+    // swallows buttons for a moment as it shuts.)
     await expect(async () => {
       await press(page, B);
+      await expect(root.locator('.hw-hearth-prompt')).toContainText('hands are full', {
+        timeout: 1000,
+      });
+    }).toPass({ timeout: 10_000 });
+    await expect(root).toHaveAttribute('data-placing', 'nest');
+    // R3, the button that took the plan up, puts it away, and nothing was set down.
+    await expect(async () => {
+      await press(page, R3);
       await expect(root).toHaveAttribute('data-placing', '', { timeout: 1000 });
     }).toPass({ timeout: 10_000 });
+    await expect(plans).toHaveCount(0);
     expect(await hearthState(page, (hook) => hook.state().buildings.length)).toBe(
       await hearthState(page, (hook) => hook.state().buildings.filter((b) => b.built).length),
     );
 
     // Again, and this time the stick carries it to a spot that fits; A sets it down.
     await expect(async () => {
-      await press(page, Y);
+      await press(page, R3);
       await expect(plans).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await focusWith(page, DOWN, 'plan-nest');
@@ -481,15 +589,23 @@ test.describe('gamepad', () => {
     await expect(ledger).toHaveCount(0);
     await expect(root).toHaveAttribute('data-placing', '');
 
-    // How to play, read at the hearth: the pad column never borrows a key's name for a thing
-    // no pad button does here (it read "Q" for Eat).
-    await press(page, START);
-    const pause = panel(page, 'hw-pause-panel');
-    await expect(pause).toBeVisible();
-    await focusOn(page, DOWN, pause.getByRole('button', { name: 'How to play' }));
-    await press(page, A);
-    const how = panel(page, 'hw-how-panel');
-    await expect(how).toBeVisible();
+    // How to play, read at the hearth: the pad column never borrows a key's name (it read "Q"
+    // for Eat), and it is the road's column to the letter: one set of controls.
+    const how = await openHow(page);
+    await expect(padColumn(how)).toHaveText([
+      'Left stick or d-pad',
+      'A',
+      'X',
+      'B',
+      'LBRBLTRT',
+      'Y',
+      'R3(press the right stick)',
+      'Select',
+      'Start',
+      'D-pad or stick to move. A chooses, B goes back.',
+    ]);
+    await expect(padColumn(how).filter({ hasText: 'Not in this place' })).toHaveCount(0);
+    await shot(page, 'join-r7/how-pad-hearth-1280');
     const cells = await how
       .locator('.hw-controls tbody tr')
       .evaluateAll((rows) =>
@@ -501,6 +617,78 @@ test.describe('gamepad', () => {
     expect(cells.length).toBeGreaterThan(8);
     for (const [keys, pad] of cells) if (keys) expect(pad).not.toBe(keys);
     expect(cells.map(([, pad]) => pad)).toContain('Select');
+  });
+
+  test('the whole fighting kit at the hearth, by pad: the road buttons, and nothing is spent', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    const root = hearth(page);
+    // Two berries in the pack and Gale Step carried, as the keys test has it.
+    await page.evaluate(() => {
+      const hook = (
+        window as unknown as {
+          __hwHearth: {
+            state(): { pack: { berries: number }; loadout: (string | null)[] };
+            changed(): void;
+          };
+        }
+      ).__hwHearth;
+      const s = hook.state();
+      s.pack.berries = 2;
+      s.loadout[0] = 'galeStep';
+      hook.changed();
+    });
+    const fact = async (name: string): Promise<number> => Number(await data(root, name)) || 0;
+    const pack = () => hearthState(page, (hook) => hook.state().pack.berries);
+    await press(page, LEFT);
+    await expect(overlay(page)).toHaveAttribute('data-device', 'gamepad');
+    await expect(root).toHaveAttribute('data-fight', '');
+
+    // The bar names the pad's buttons, the same ones as on the road.
+    const bar = root.locator('.hw-hearth-fight');
+    await expect(glyphs(bar.locator('.hwx-slot[data-act="strike"]'))).toHaveText(['X']);
+    await expect(glyphs(bar.locator('.hwx-slot[data-act="sidestep"]'))).toHaveText(['B']);
+    await expect(glyphs(bar.locator('.hwx-slot[data-blessing="galeStep"]'))).toHaveText(['LB']);
+    await expect(root.locator('.hw-key[data-pad-act="eat"]:visible')).toHaveText(['Y']);
+
+    // The stick walks to the straw Hollow; the prompt says what it is for.
+    await walk(page, [-108, 560], promptIs(page, 'practice'), 20);
+    await expect(root.locator('.hw-hearth-prompt')).toContainText('straw Hollow');
+    await expect(glyphs(root.locator('.hw-hearth-prompt'))).toHaveText(['X']);
+    await shot(page, 'join-r7/hearth-kit-pad-1280');
+
+    // X strikes, held: the swings land on the figure.
+    await hold(page, X);
+    await expect.poll(() => fact('figure-hits'), { timeout: 15_000 }).toBeGreaterThan(0);
+    await release(page, X);
+    await frames(page);
+    // B sidesteps. (A press in the middle of a swing's recovery is not taken, here as on the
+    // road: press until one is.)
+    const steps = await fact('sidesteps');
+    await expect(async () => {
+      await press(page, B);
+      await expect.poll(() => fact('sidesteps'), { timeout: 1500 }).toBeGreaterThan(steps);
+    }).toPass({ timeout: 20_000 });
+    // LB calls the carried blessing.
+    const casts = await fact('casts');
+    await expect(async () => {
+      await press(page, LB);
+      await expect.poll(() => fact('casts'), { timeout: 1500 }).toBeGreaterThan(casts);
+    }).toPass({ timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-cast', 'galeStep');
+    // Y eats.
+    const bites = await fact('bites');
+    await expect(async () => {
+      await press(page, Y);
+      await expect.poll(() => fact('bites'), { timeout: 1500 }).toBeGreaterThan(bites);
+    }).toPass({ timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-eating', '1');
+    // No fighting button opened a panel or took up a plan, and the berry is still in the pack.
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await expect(root).toHaveAttribute('data-placing', '');
+    expect(await pack()).toBe(2);
   });
 
   test('a road fight: strike, sidestep, a blessing and a berry', async ({ page }) => {
