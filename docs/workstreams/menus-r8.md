@@ -143,6 +143,9 @@ well, so `hud-fit.spec.ts` finds it either way; count it once.
   no longer exists. Use `pause.locator('[data-close]')` (or `action(page, 'close')`).
 - Lane B, `tests/e2e/touch.spec.ts:1525`: Settings in the book is a tab:
   `pause.getByRole('tab', { name: 'Settings' })`.
+- Lane B, `tests/e2e/touch.spec.ts:1196-1207` ("Settings has the touch rows"): on the title
+  there is no `reset-story` and Close is above the page, so `order.reset` and `order.close`
+  are no longer after Touch. Drop those two lines (Comfort after Touch still holds).
 - Lane B: place `.hw-hearth-home` (the Day box) with `--hw-menu-room` in
   `scenes/hearth/styles.ts`, then tell me to drop my rule. The road lane: the same for
   `.hwx-tr` in the expedition styles.
