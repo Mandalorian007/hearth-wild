@@ -420,6 +420,10 @@ export interface StageSpec {
   pulses?: readonly PulseDef[];
   props?: readonly PropDef[];
   boards?: readonly WallDef[];
+  /** Slice B: what comes down the road behind (`rules/combat/front.ts`). */
+  front?: FrontDef;
+  /** Slice C: the stray (`rules/combat/stray.ts`). */
+  stray?: StrayDef;
   goal?: StageDef['goal'];
 }
 
@@ -513,6 +517,8 @@ export function stage(destination: DestinationId, index: number, spec: StageSpec
   if (spec.pulses) def.pulses = spec.pulses;
   if (spec.props) def.props = spec.props;
   if (spec.boards) def.boards = spec.boards;
+  if (spec.front) def.front = spec.front;
+  if (spec.stray) def.stray = spec.stray;
   if (spec.goal) def.goal = spec.goal;
   return def;
 }

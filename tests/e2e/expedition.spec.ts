@@ -220,6 +220,9 @@ test.describe('expedition', () => {
       }).toPass({ timeout: 30_000, intervals: [50] });
       for (const key of [...held]) await hold(key, false);
     };
+    // The kite path runs between two drops, and the nearest glow as the crow flies is across
+    // one: walk the first straight to the glow that lies on it.
+    await walkTo(page, 1000, 1540, 60);
     await toNode(async () => false);
     // The prompt says the key and the thing, and that it is a hold.
     await expect(root).toHaveAttribute('data-prompt', 'gather');
@@ -385,9 +388,12 @@ test.describe('expedition', () => {
     // Said once: the next press, still cooling, only says it is not ready.
     await tap(page, 'Digit1');
     await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.cooling');
-    // The step woke a brute. Its lesson waited for the note instead of wiping it, and is still
-    // said afterwards.
-    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 20_000 });
+    // Walk on until a brute wakes. Its lesson waits for whatever is being said instead of
+    // wiping it, and is still said afterwards.
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.keyboard.up('KeyD');
+    await expect(root).toHaveAttribute('data-prompt', 'hint.brute', { timeout: 30_000 });
   });
 
   test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {
@@ -696,13 +702,26 @@ test.describe('expedition', () => {
 
   test('a won glade says what to do next', async ({ page }) => {
     test.setTimeout(240_000);
+    // The way on is beside the last pack now, and the bot is through it within a second: so
+    // the page itself keeps what was said, the moment it is said.
+    await page.addInitScript(() => {
+      const seen = { next: '' };
+      (window as unknown as { __said: typeof seen }).__said = seen;
+      new MutationObserver(() => {
+        const root = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+        if (root?.dataset.prompt === 'next')
+          seen.next = root.querySelector('.hwx-prompt')?.textContent ?? '';
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-prompt'] });
+    });
     await boot(page, url('dest=highDraught&stage=1&bot=1&seed=7'));
-    const root = expedition(page);
-    await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 200_000 });
-    await expect(root).toHaveAttribute('data-prompt', 'next', { timeout: 30_000 });
-    await expect(root.locator('.hwx-prompt')).toHaveText(
-      'The way is open. Walk on through the gold marker.',
-    );
+    await expect
+      .poll(
+        () => page.evaluate(() => (window as unknown as { __said: { next: string } }).__said.next),
+        {
+          timeout: 200_000,
+        },
+      )
+      .toBe('The way is open. Walk on through the gold marker.');
   });
 
   test('eating is never silent: the pack says a berry is working, and why a second waits', async ({
@@ -838,11 +857,10 @@ test.describe('the shape of the road', () => {
     await expect(root).toHaveAttribute('data-status', 'active');
     await expect(root).toHaveAttribute('data-stones', '0/0');
     // The first straight is the wind lane (420 to 940): nothing else is awake there.
-    await page.keyboard.down('KeyD');
-    await expect.poll(() => fact(page, 'tx'), { timeout: 5000 }).toBeGreaterThan(450);
+    await walkTo(page, 520, 1430, 60);
     await shot(page, 'road-r8a/wind-lane');
-    await expect.poll(() => fact(page, 'tx'), { timeout: 30_000 }).toBeGreaterThan(960);
-    await page.keyboard.up('KeyD');
+    // Out of its far end, and no further: the first pack wakes from 1090.
+    await walkTo(page, 980, 1430, 30);
     expect(await fact(page, 'flame')).toBe(100);
     expect(await fact(page, 'hollows')).toBe(0);
   });

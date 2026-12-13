@@ -44,9 +44,10 @@ export const HIGH_DRAUGHT: readonly StageDef[] = [
       { kind: 'kitePost', x: 2960, y: 100 },
     ],
     loot: REGION_NODES.highDraught,
+    // Two glows side by side past the wind, before anything wakes: hold, and walk on holding.
     spots: [
       { x: 1080, y: 1570 },
-      { x: 1500, y: 770 },
+      { x: 1060, y: 1300 },
       { x: 240, y: 700 },
       { x: 240, y: 880 },
     ],
