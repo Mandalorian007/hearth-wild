@@ -27,3 +27,4 @@ See `CLAUDE.md` non-negotiables: the light rule, intuitiveness, green gate, proc
 | Date | Feedback (verbatim) | Owner | State |
 |---|---|---|---|
 | 2026-12-12 | "this is an autonomous build out. I will check in occasionally but you are expected to make decisions and execute and I will react to produced result for tweaks." | PM | standing direction |
+| 2026-12-12 | "I authortize up to 10 parallel subagents and as versions come out you are welcome to send them live via github. Just ensure there are no secrets checked in and we are good to go. The goal has not changed." | PM | standing direction; repo public and Pages live |

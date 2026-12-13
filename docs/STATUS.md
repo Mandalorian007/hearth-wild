@@ -20,6 +20,7 @@ _Updated by the PM._
 | plates | 2 | ws/plates | ✅ merged: 23 story plates, live title cover, atlas 186 → 75 MB (+3–16 MB on demand), parallax; 745 unit / 36 e2e |
 
 ## Notes
+- Live: https://mandalorian007.github.io/hearth-wild/ (Pages deploys on every push to main). Before each push: scan the diff for secrets and personal data. Live site checked in a WebGPU browser: boots, no console errors, no outside requests, dev hook absent.
 - Hearth follow-ups (wave 3): no pad binding for `build`; toasts can cover a panel title at 720p; idle keepers stand over the traveller; `tutorial.objective.openPlans` names Twigjack; gear panel scrolls at 720p; night Hollow not yet seen in a screenshot; static art import removed the lazy chunk. After an ending the road sign offers `flow.turnBackPage()`. Shell specs skip the first visit through `__hw.flow` on the dev server; hearth.spec.ts plays it by hand.
 - Expedition follow-ups (wave 3): the walk-home confirm is a monkeypatch of `flow.retreat` in `run-seam.ts` (move into the pause panel/flow); meadow does not charge berries; first trip shows no blessing slots. journey/story e2e pass fights through `__hw.flow` on the dev server; a real full-run bot spec is still owed.
 - Art after plates: big figures (`hollow.<keeper>`, `warden.<element>`, `ringwright`) are lazy: scenes call `ctx.art.stage.prepare([...])` while loading or the figure misses its first frame. Worst case ~108 MB with several big figures on stage. Softer ink above 1080p. The six region plates share one composition (wave 3: vary them).
