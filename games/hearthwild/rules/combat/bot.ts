@@ -1,0 +1,439 @@
+/**
+ * A headless player for balance proofs: a competent novice, not a perfect machine. It sees
+ * only what a player sees (telegraphs, cooldowns, the objective), notices telegraphs after a
+ * reaction delay, misses some of them outright, and uses its kit by simple rules of thumb.
+ * `runStage` plays a whole stage with it and reports the result.
+ */
+import {
+  CHAIN_SPARK,
+  KILN_BREATH,
+  ROOT_SNARE,
+  STATUS,
+  TIDE_WALL,
+  TRAVELLER,
+} from '../../content/blessings';
+import { STAGES, type StageDef } from '../../content/regions';
+import { chance, createRng } from '../rng';
+import type { BlessingId, DestinationId, ExpeditionKit, ResourceId, Rng } from '../types';
+import { type Exit, exitFrom, pointInShape } from './geom';
+import { type CombatOptions, createCombat, stepCombat } from './sim';
+import type { CombatInput, CombatState, CombatStatus, Hollow } from './types';
+
+export interface BotOptions {
+  /** Stands still and does nothing: must lose every stage. */
+  passive?: boolean;
+  /** Seconds before a telegraph registers. */
+  reaction?: number;
+  /** Chance a telegraph is not noticed at all. */
+  miss?: number;
+  /** Gather nodes once the stage is cleared. */
+  gather?: boolean;
+}
+
+export interface Bot {
+  rng: Rng;
+  passive: boolean;
+  reaction: number;
+  miss: number;
+  gather: boolean;
+  /** Telegraph id → the time it registers, or -1 if it never will. */
+  seen: Record<number, number>;
+  input: CombatInput;
+}
+
+export function createBot(seed: number, opts: BotOptions = {}): Bot {
+  return {
+    rng: createRng((seed * 7919 + 13) >>> 0),
+    passive: opts.passive ?? false,
+    reaction: opts.reaction ?? 0.32,
+    miss: opts.miss ?? 0.25,
+    gather: opts.gather ?? true,
+    seen: {},
+    input: {
+      moveX: 0,
+      moveY: 0,
+      aim: null,
+      strike: false,
+      sidestep: false,
+      blessing: -1,
+      eat: false,
+      interact: false,
+    },
+  };
+}
+
+const PAD = 34;
+const exit: Exit = { x: 0, y: 0, dist: 0 };
+
+function slotOf(s: CombatState, blessing: BlessingId): number {
+  const slots = s.traveller.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const sl = slots[i];
+    if (sl && sl.blessing === blessing && sl.cooldown <= 0) return i;
+  }
+  return -1;
+}
+
+function live(h: Hollow): boolean {
+  return !h.broken && h.state !== 'still' && h.state !== 'kneel' && h.state !== 'warmed';
+}
+
+function noticed(bot: Bot, s: CombatState, id: number): boolean {
+  const at = bot.seen[id];
+  return at !== undefined && at >= 0 && s.time >= at;
+}
+
+/** Is this spot inside something the bot knows will hurt? */
+function unsafe(bot: Bot, s: CombatState, x: number, y: number): boolean {
+  for (const tg of s.telegraphs) {
+    if (tg.t >= 0 && noticed(bot, s, tg.id) && pointInShape(tg.shape, x, y, PAD)) return true;
+  }
+  for (const hz of s.hazards) {
+    if (hz.friendly || (hz.kind !== 'burning' && hz.kind !== 'thorns')) continue;
+    if (pointInShape(hz.shape, x, y, 12)) return true;
+  }
+  return false;
+}
+
+function pickTarget(s: CombatState): Hollow | null {
+  const t = s.traveller;
+  let best: Hollow | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+  for (const h of s.hollows) {
+    if (!live(h)) continue;
+    const d = Math.hypot(h.x - t.x, h.y - t.y) - h.radius;
+    // Snuff the cold light first; leave companions be (they only rise again).
+    let score = d;
+    if (h.kind === 'wick') score -= 5000;
+    else if (h.companion) score += 20000;
+    else if (h.boss) score += h.shielded ? 9000 : 600;
+    else if (h.shielded) score += 3000;
+    if (score < bestScore) {
+      best = h;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** The input for this step. The returned object is reused. */
+export function botInput(bot: Bot, s: CombatState): CombatInput {
+  const input = bot.input;
+  input.moveX = 0;
+  input.moveY = 0;
+  input.aim = null;
+  input.strike = false;
+  input.sidestep = false;
+  input.blessing = -1;
+  input.eat = false;
+  input.interact = false;
+  if (bot.passive) return input;
+  const t = s.traveller;
+  if (s.status === 'fell' || s.status === 'left' || s.status === 'choice') return input;
+
+  // Notice telegraphs (late, and not always).
+  for (const tg of s.telegraphs) {
+    if (tg.t < 0 || bot.seen[tg.id] !== undefined) continue;
+    bot.seen[tg.id] = chance(bot.rng, bot.miss) ? -1 : s.time + bot.reaction;
+  }
+
+  // Eat when the flame is low.
+  if (t.flame < t.maxFlame * 0.5 && t.nextEat && !t.eating && t.regen <= 0) input.eat = true;
+
+  let speed: number = TRAVELLER.speed;
+  if (t.soaked > 0 || t.slowed > 0) speed *= STATUS.travellerSlow;
+  if (t.inBramble) speed *= STATUS.brambleSlow;
+
+  // 1. Get out of what is about to land.
+  let urgent = Number.POSITIVE_INFINITY;
+  let ex = 0;
+  let ey = 0;
+  let ed = 0;
+  for (const tg of s.telegraphs) {
+    if (tg.t < 0 || !noticed(bot, s, tg.id)) continue;
+    if (!pointInShape(tg.shape, t.x, t.y, PAD)) continue;
+    const left = tg.duration - tg.t;
+    if (left >= urgent) continue;
+    exitFrom(tg.shape, t.x, t.y, exit);
+    urgent = left;
+    ex = exit.x;
+    ey = exit.y;
+    ed = exit.dist + PAD;
+  }
+  if (urgent < Number.POSITIVE_INFINITY) {
+    const gale = slotOf(s, 'galeStep');
+    input.moveX = ex;
+    input.moveY = ey;
+    const need = t.rooted > 0 ? Number.POSITIVE_INFINITY : ed / speed;
+    if (need > urgent - 0.04) {
+      if (t.rooted > 0) {
+        if (gale >= 0 && urgent < 0.3) input.blessing = gale;
+      } else if (urgent <= 0.13 && t.sidestepCooldown <= 0) {
+        input.sidestep = true;
+      } else if (urgent <= 0.16 && gale >= 0) {
+        input.blessing = gale;
+      }
+    }
+    return input;
+  }
+  // Standing in fire: step out.
+  for (const hz of s.hazards) {
+    if (hz.friendly || hz.kind !== 'burning' || !pointInShape(hz.shape, t.x, t.y, 12)) continue;
+    exitFrom(hz.shape, t.x, t.y, exit);
+    input.moveX = exit.x;
+    input.moveY = exit.y;
+    return input;
+  }
+
+  const target = pickTarget(s);
+  if (!target) {
+    wander(bot, s, input);
+    return input;
+  }
+
+  // 2. Fight.
+  const dx = target.x - t.x;
+  const dy = target.y - t.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d;
+  const uy = dy / d;
+  const gap = d - target.radius;
+  input.aim = { x: ux, y: uy };
+  if (gap > 95) {
+    input.moveX = ux;
+    input.moveY = uy;
+  }
+  if (gap <= TRAVELLER.strikeReach - 12) input.strike = true;
+
+  let near = 0;
+  let inWave = 0;
+  let inCone = 0;
+  let inSpark = 0;
+  for (const h of s.hollows) {
+    if (!live(h)) continue;
+    const hd = Math.hypot(h.x - t.x, h.y - t.y) - h.radius;
+    if (hd <= ROOT_SNARE.radius - 30 && h.kind !== 'wick') near += 1;
+    if (hd <= CHAIN_SPARK.range - 40 && !h.shielded) inSpark += 1;
+    const along = (h.x - t.x) * ux + (h.y - t.y) * uy;
+    const side = Math.abs(-(h.x - t.x) * uy + (h.y - t.y) * ux);
+    if (along > 0 && along < TIDE_WALL.travel - 60 && side < TIDE_WALL.half && !h.shielded)
+      inWave += 1;
+    if (hd <= KILN_BREATH.reach - 40 && !h.shielded) {
+      const cos = along / (Math.hypot(h.x - t.x, h.y - t.y) || 1);
+      if (cos > Math.cos(KILN_BREATH.half * 0.8)) inCone += 1;
+    }
+  }
+  const boss = target.boss;
+  const shelled = boss !== null && boss.shell > 0;
+  let cast = -1;
+  const stone = slotOf(s, 'stoneSkin');
+  const kiln = slotOf(s, 'kilnBreath');
+  const tide = slotOf(s, 'tideWall');
+  const root = slotOf(s, 'rootSnare');
+  const spark = slotOf(s, 'chainSpark');
+  const gale = slotOf(s, 'galeStep');
+  if (stone >= 0 && t.shieldHits === 0 && gap < 520) cast = stone;
+  else if (kiln >= 0 && inCone > 0 && gap < KILN_BREATH.reach - 40 && !target.shielded) cast = kiln;
+  else if (tide >= 0 && gap < 380 && (shelled || inWave >= 2 || (inWave >= 1 && target.hp > 40)))
+    cast = tide;
+  else if (spark >= 0 && inSpark > 0) cast = spark;
+  else if (root >= 0 && (near >= 2 || (near >= 1 && (boss !== null || target.kind === 'brute'))))
+    cast = root;
+  else if (gale >= 0 && gap > 170 && gap < 380 && !target.shielded && !shelled) {
+    // Dash through, if it does not end somewhere worse.
+    const lx = t.x + ux * 420;
+    const ly = t.y + uy * 420;
+    if (
+      !unsafe(bot, s, lx, ly) &&
+      lx > 60 &&
+      ly > 60 &&
+      lx < s.stage.width - 60 &&
+      ly < s.stage.height - 60
+    ) {
+      cast = gale;
+      input.moveX = ux;
+      input.moveY = uy;
+    }
+  }
+  input.blessing = cast;
+
+  // Do not walk into something known.
+  if (input.moveX !== 0 || input.moveY !== 0) avoid(bot, s, input, speed);
+  return input;
+}
+
+/** Stop (or slip sideways) rather than step into a telegraph or a burning patch. */
+function avoid(bot: Bot, s: CombatState, input: CombatInput, speed: number): void {
+  const t = s.traveller;
+  const look = speed * 0.18;
+  const mx = input.moveX;
+  const my = input.moveY;
+  if (!unsafe(bot, s, t.x + mx * look, t.y + my * look)) return;
+  if (!unsafe(bot, s, t.x - my * look, t.y + mx * look)) {
+    input.moveX = -my;
+    input.moveY = mx;
+  } else if (!unsafe(bot, s, t.x + my * look, t.y - mx * look)) {
+    input.moveX = my;
+    input.moveY = -mx;
+  } else {
+    input.moveX = 0;
+    input.moveY = 0;
+  }
+}
+
+/** Nothing to fight: follow the path, gather, give the ring back, leave. */
+function wander(bot: Bot, s: CombatState, input: CombatInput): void {
+  const t = s.traveller;
+  let gx = t.x;
+  let gy = t.y;
+  let stopAt = 20;
+  if (s.status === 'ringReturn') {
+    for (const h of s.hollows) {
+      if (!h.companion) continue;
+      gx = h.x;
+      gy = h.y;
+      stopAt = h.radius + TRAVELLER.returnRing.reach - 30;
+    }
+    if (Math.hypot(gx - t.x, gy - t.y) <= stopAt) {
+      input.interact = true;
+      return;
+    }
+  } else if (s.status === 'cleared') {
+    let node = -1;
+    let nodeD = Number.POSITIVE_INFINITY;
+    if (bot.gather) {
+      for (let i = 0; i < s.nodes.length; i++) {
+        const n = s.nodes[i]!;
+        if (n.taken) continue;
+        const nd = Math.hypot(n.x - t.x, n.y - t.y);
+        if (nd < nodeD) {
+          node = i;
+          nodeD = nd;
+        }
+      }
+    }
+    if (node >= 0) {
+      gx = s.nodes[node]!.x;
+      gy = s.nodes[node]!.y;
+      stopAt = TRAVELLER.gather.reach - 25;
+      if (nodeD <= stopAt) {
+        input.interact = true;
+        return;
+      }
+    } else {
+      gx = s.stage.exit.x;
+      gy = s.stage.exit.y;
+    }
+  } else if (s.pathMarker) {
+    gx = s.pathMarker.x;
+    gy = s.pathMarker.y;
+  } else {
+    return;
+  }
+  let dx = gx - t.x;
+  let dy = gy - t.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= stopAt) return;
+  dx /= d;
+  dy /= d;
+  // Lean round rocks that are in the way.
+  for (const o of s.stage.obstacles) {
+    const ox = o.x - t.x;
+    const oy = o.y - t.y;
+    const along = ox * dx + oy * dy;
+    if (along < 0 || along > o.r + 150) continue;
+    const side = -ox * dy + oy * dx;
+    if (Math.abs(side) > o.r + t.radius + 14) continue;
+    const turn = side >= 0 ? -1 : 1;
+    dx += -dy * turn * 0.9;
+    dy += dx * turn * 0.9;
+    const l = Math.hypot(dx, dy) || 1;
+    dx /= l;
+    dy /= l;
+    break;
+  }
+  input.moveX = dx;
+  input.moveY = dy;
+  // Gale Step clears brambles.
+  if (t.inBramble) {
+    const gale = slotOf(s, 'galeStep');
+    if (gale >= 0) input.blessing = gale;
+  }
+  avoid(bot, s, input, TRAVELLER.speed);
+}
+
+export interface StageResult {
+  stage: string;
+  won: boolean;
+  status: CombatStatus;
+  /** Seconds simulated. */
+  time: number;
+  flame: number;
+  maxFlame: number;
+  damageTaken: number;
+  light: number;
+  loot: Partial<Record<ResourceId, number>>;
+  berries: number;
+  tonics: number;
+  /** For determinism checks: the whole final state as text. */
+  final: string;
+}
+
+export interface RunOptions extends BotOptions, CombatOptions {
+  /** Give up after this many simulated seconds. */
+  limit?: number;
+  dt?: number;
+}
+
+/** Play one stage to its end with the bot. */
+export function runStage(
+  stage: StageDef,
+  kit: ExpeditionKit,
+  seed: number,
+  opts: RunOptions = {},
+): StageResult {
+  const s = createCombat(stage, kit, seed, opts);
+  const bot = createBot(seed, opts);
+  const dt = opts.dt ?? 1 / 30;
+  const limit = opts.limit ?? 420;
+  while (s.time < limit && s.status !== 'left' && s.status !== 'fell' && s.status !== 'choice') {
+    stepCombat(s, botInput(bot, s), dt);
+  }
+  const t = s.traveller;
+  return {
+    stage: stage.id,
+    won: s.status === 'left' || s.status === 'choice',
+    status: s.status,
+    time: s.time,
+    flame: t.flame,
+    maxFlame: t.maxFlame,
+    damageTaken: t.damageTaken,
+    light: t.light,
+    loot: t.loot,
+    berries: t.berries,
+    tonics: t.tonics,
+    final: JSON.stringify(s),
+  };
+}
+
+/** Play a destination's stages in a row, carrying the flame and the pack from one to the next. */
+export function runExpedition(
+  destination: DestinationId,
+  kit: ExpeditionKit,
+  seed: number,
+  opts: RunOptions = {},
+): StageResult[] {
+  const out: StageResult[] = [];
+  let flame = kit.maxFlame;
+  let berries = kit.berries;
+  let tonics = kit.tonics;
+  for (const stage of STAGES[destination]) {
+    const r = runStage(stage, kit, seed + out.length * 101, { ...opts, flame, berries, tonics });
+    out.push(r);
+    if (!r.won) break;
+    flame = r.flame;
+    berries = r.berries;
+    tonics = r.tonics;
+  }
+  return out;
+}

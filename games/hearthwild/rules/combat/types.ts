@@ -1,0 +1,422 @@
+/**
+ * The combat state (contract C3): plain JSON data that exposes everything a scene needs to
+ * draw exactly what is true. Positions are px on the stage ground (x right, y down);
+ * times are seconds.
+ */
+import type { HollowKind, TwistId } from '../../content/enemies';
+import type { StageDef } from '../../content/regions';
+import type { MoveId, WardenId } from '../../content/wardens';
+import type { BlessingId, ElementId, KeeperId, ResourceId, Rng, Tier } from '../types';
+import type { Shape } from './geom';
+
+export interface CombatInput {
+  /** Move vector; any length (longer than 1 is clamped). */
+  moveX: number;
+  moveY: number;
+  /** Explicit aim direction from the traveller (mouse), or null for soft aim. */
+  aim: { x: number; y: number } | null;
+  /** Held or pressed: swings, and continues the combo while held. */
+  strike: boolean;
+  sidestep: boolean;
+  /** Blessing slot pressed this step (0–3), or -1. */
+  blessing: number;
+  eat: boolean;
+  /** Held: gather at a node; give the ring back. */
+  interact: boolean;
+}
+
+/** `active` fighting or walking; `ringReturn` Cinder Steps after the fight; `choice` the finale's end. */
+export type CombatStatus = 'active' | 'cleared' | 'ringReturn' | 'choice' | 'fell' | 'left';
+
+export interface SlotState {
+  blessing: BlessingId;
+  tier: Tier;
+  dimmed: boolean;
+  /** Seconds until it can be cast again (0 = ready), and the full cooldown for the ring sweep. */
+  cooldown: number;
+  cooldownMax: number;
+}
+
+export interface Traveller {
+  x: number;
+  y: number;
+  /** Unit facing vector. */
+  fx: number;
+  fy: number;
+  radius: number;
+  moving: boolean;
+  flame: number;
+  maxFlame: number;
+  /** Current swing of the combo: -1 when not swinging, else 0..2. */
+  swing: number;
+  swingT: number;
+  swingDuration: number;
+  swingLanded: boolean;
+  /** Which swing a strike would be now (0..2) and how long that stays true. */
+  comboNext: number;
+  comboWindow: number;
+  /** Sidestep: seconds of hop left, direction, and cooldown left / full. */
+  sidestepT: number;
+  sidestepX: number;
+  sidestepY: number;
+  sidestepCooldown: number;
+  sidestepCooldownMax: number;
+  /** Gale Step: seconds of dash left and direction. */
+  dashT: number;
+  dashX: number;
+  dashY: number;
+  dashTier: Tier;
+  dashHit: number[];
+  /** Seconds of invulnerability left (sidestep, dash). */
+  invulnerable: number;
+  /** Seconds of mercy left after being hurt (also the hurt flash). */
+  hurtT: number;
+  /** One entry per open slot, in kit order; null is an open empty slot. */
+  slots: (SlotState | null)[];
+  /** Stone Skin: hits it will still absorb, seconds left, and the tier it was cast at. */
+  shieldHits: number;
+  shieldT: number;
+  shieldTier: Tier;
+  /** The keeper echo standing behind the traveller after a cast. */
+  echo: KeeperId | null;
+  echoT: number;
+  berries: number;
+  tonics: number;
+  /** What `eat` would use right now. */
+  nextEat: 'berry' | 'tonic' | null;
+  /** Eating: what, and seconds left (cannot strike). */
+  eating: 'berry' | 'tonic' | null;
+  eatT: number;
+  /** Flame still to be restored by what was eaten, and at what rate. */
+  regen: number;
+  regenRate: number;
+  /** Seconds of tonic strike bonus left. */
+  tonicT: number;
+  /** Statuses: seconds left. */
+  rooted: number;
+  soaked: number;
+  burning: number;
+  slowed: number;
+  /** True while standing in brambles. */
+  inBramble: boolean;
+  /** Being shoved: displacement still to travel. */
+  pushX: number;
+  pushY: number;
+  /** Seconds until the next burn tick, and the flame each tick takes. */
+  burnTick: number;
+  burnPerTick: number;
+  /** Hold-to-gather / hold-to-return progress, 0..1, and what it is aimed at. */
+  holdProgress: number;
+  holdNode: number;
+  /** Light and loot collected in this stage. */
+  light: number;
+  loot: Partial<Record<ResourceId, number>>;
+  /** Total flame lost to hits in this stage (for balance reports). */
+  damageTaken: number;
+}
+
+export type HollowState =
+  | 'rising'
+  | 'approach'
+  | 'circle'
+  | 'windup'
+  | 'attack'
+  | 'recover'
+  | 'stagger'
+  | 'hesitate'
+  | 'channel'
+  /** A companion Hollow, or any Hollow once the Warden's ring breaks: stands quiet. */
+  | 'still'
+  /** A Warden whose ring has broken. */
+  | 'kneel'
+  /** The Cinder Steps companion once its ring is returned. */
+  | 'warmed';
+
+export interface BossState {
+  warden: WardenId;
+  /** Phase index and how many there are. */
+  phase: number;
+  phases: number;
+  /** The ring this phase spends (the Ringwright), or the Warden's own element. */
+  ring: ElementId | null;
+  /** Rings already cracked and turned warm (the Ringwright). */
+  ringsBroken: ElementId[];
+  /** The move in progress, its step, and time until the next step. */
+  move: MoveId | null;
+  moveIndex: number;
+  step: number;
+  stepT: number;
+  /** Stone shell layers left (0 = none) and the most it can have; seconds until it may be raised. */
+  shell: number;
+  shellMax: number;
+  shellWait: number;
+  /** The direction (radians) a multi-part move was aimed along when it began. */
+  aim: number;
+}
+
+export interface Hollow {
+  id: number;
+  kind: HollowKind | 'warden';
+  /** Which encounter it belongs to. */
+  encounter: number;
+  x: number;
+  y: number;
+  fx: number;
+  fy: number;
+  radius: number;
+  /** hp; for a Warden this is the guard bar. */
+  hp: number;
+  maxHp: number;
+  damage: number;
+  speed: number;
+  state: HollowState;
+  /** Seconds in this state, and how long it lasts (0 = open-ended). */
+  stateT: number;
+  stateDuration: number;
+  /** Seconds until it may attack again; which way it circles. */
+  pause: number;
+  spin: number;
+  /** Lunge / hop in progress: where it ends. */
+  toX: number;
+  toY: number;
+  fromX: number;
+  fromY: number;
+  /** Statuses: seconds left. */
+  rooted: number;
+  soaked: number;
+  burning: number;
+  burnTick: number;
+  slowed: number;
+  /** Frost-shielded by a Wick: cannot be hurt. */
+  shielded: boolean;
+  /** Shalefall plating not yet cracked. */
+  plated: boolean;
+  /** Being pushed: displacement still to travel. */
+  pushX: number;
+  pushY: number;
+  /** Swings of the current combo that have landed on it (a Brute reels at 3). */
+  comboHits: number;
+  /** Size factor for drawing (companions are larger). */
+  scale: number;
+  /** A Warden's companion Hollow: cannot be broken, only stilled for a while. */
+  companion: boolean;
+  /** Which keeper's kin a companion is (drawn as that species, hollowed). */
+  kin: KeeperId | null;
+  /** The last Warden phase in which a hesitating companion flinched. */
+  hesitated: number;
+  boss: BossState | null;
+  /** Set the moment it is broken; broken Hollows are removed before the step returns. */
+  broken: boolean;
+}
+
+export type AttackId =
+  | 'lunge'
+  | 'peck'
+  | 'shard'
+  | 'slam'
+  | 'gust'
+  | 'discharge'
+  | 'wardenDash'
+  | 'rootPatch'
+  | 'lash'
+  | 'wave'
+  | 'wardenSlam'
+  | 'boulder'
+  | 'flameCone'
+  | 'ember'
+  | 'chain'
+  | 'bolt';
+
+export type TelegraphEffect = 'none' | 'root' | 'wave' | 'burn' | 'gust';
+
+export interface Telegraph {
+  id: number;
+  attack: AttackId;
+  /** The Hollows it belongs to; it is cancelled if any of them is broken or reels. */
+  owners: number[];
+  /** Exactly the area that will be hit. */
+  shape: Shape;
+  /** Seconds elapsed (negative = not yet showing) and the fill time. progress = t / duration. */
+  t: number;
+  duration: number;
+  damage: number;
+  heavy: boolean;
+  effect: TelegraphEffect;
+  /** When it lands, the first owner travels to (carryX, carryY): lunges, hops and dashes. */
+  carries: boolean;
+  carryX: number;
+  carryY: number;
+}
+
+/** A lobbed thing in the air: purely for drawing; the telegraph it belongs to does the hitting. */
+export interface Projectile {
+  id: number;
+  telegraph: number;
+  kind: 'shard' | 'boulder' | 'ember';
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  t: number;
+  duration: number;
+}
+
+export type HazardKind = 'bramble' | 'puddle' | 'thorns' | 'burning' | 'gale';
+
+export interface Hazard {
+  id: number;
+  kind: HazardKind;
+  shape: Shape;
+  /** Seconds until it takes effect (it shows, but is not yet armed). */
+  armIn: number;
+  /** Seconds left; -1 = part of the stage. */
+  ttl: number;
+  /** Per-tick damage (burning), and seconds until the next tick. */
+  damage: number;
+  tick: number;
+  /** Thorns: seconds they hold whoever steps in (the patch is spent when it does). */
+  hold: number;
+  /** Gale Step's gale is yours: it slows Hollows, not you. */
+  friendly: boolean;
+}
+
+/** A blessing's visible effect on the ground: its shape is what it touches. */
+export interface Effect {
+  id: number;
+  blessing: BlessingId;
+  tier: Tier;
+  shape: Shape;
+  t: number;
+  duration: number;
+  /** Chain Spark: the bolt's path as x, y pairs. */
+  points: number[];
+  /** Hollows already touched (a wave touches each once). */
+  hit: number[];
+}
+
+export interface EncounterState {
+  state: 'waiting' | 'active' | 'cleared';
+  wave: number;
+  /** True when the Hollows came hunting rather than being walked into. */
+  hunted: boolean;
+}
+
+export interface NodeState {
+  x: number;
+  y: number;
+  resource: ResourceId;
+  amount: number;
+  taken: boolean;
+}
+
+export type ObjectiveId =
+  | 'followPath'
+  | 'breakHollows'
+  | 'snuffWick'
+  | 'breakWarden'
+  | 'breakRingwright'
+  | 'returnRing'
+  | 'wayOpen'
+  | 'choice'
+  | 'fell';
+
+export interface Objective {
+  id: ObjectiveId;
+  /** Hollows left to break in the encounter. */
+  left: number;
+  warden: WardenId | null;
+}
+
+export type DamageSource = 'strike' | BlessingId | 'burning';
+
+export type CombatEvent =
+  | { type: 'strike'; step: number }
+  | { type: 'sidestep' }
+  | {
+      type: 'hit';
+      id: number;
+      x: number;
+      y: number;
+      amount: number;
+      source: DamageSource;
+      heavy: boolean;
+    }
+  | { type: 'shielded'; id: number; x: number; y: number }
+  | { type: 'broken'; id: number; kind: HollowKind; x: number; y: number }
+  | { type: 'lightReturned'; x: number; y: number; flame: number; light: number }
+  | { type: 'spawn'; id: number; kind: Hollow['kind']; x: number; y: number }
+  | { type: 'telegraphStart'; id: number; attack: AttackId; heavy: boolean }
+  | { type: 'telegraphLand'; id: number; attack: AttackId; hit: boolean }
+  | { type: 'telegraphCancel'; id: number }
+  | { type: 'blessingCast'; slot: number; blessing: BlessingId; tier: Tier; keeper: KeeperId }
+  | { type: 'hurt'; amount: number; source: AttackId | 'burning'; x: number; y: number }
+  | { type: 'evaded'; attack: AttackId }
+  | { type: 'shieldAbsorb'; left: number }
+  | { type: 'shieldCracked' }
+  | { type: 'shieldFaded' }
+  | { type: 'status'; target: number | 'traveller'; status: StatusId; seconds: number }
+  | { type: 'ate'; food: 'berry' | 'tonic' }
+  | { type: 'stagger'; id: number }
+  | { type: 'plateCracked'; id: number }
+  | { type: 'hesitate'; id: number }
+  | { type: 'encounterStart'; index: number; hunted: boolean }
+  | { type: 'waveStart'; index: number; wave: number }
+  | { type: 'encounterCleared'; index: number }
+  | { type: 'hazard'; id: number; kind: HazardKind }
+  | { type: 'gathered'; node: number; resource: ResourceId; amount: number }
+  | { type: 'wardenPhase'; warden: WardenId; phase: number; phases: number }
+  | { type: 'ringBroken'; warden: WardenId; element: ElementId }
+  | { type: 'shellUp'; id: number; layers: number }
+  | { type: 'shellCrack'; id: number; left: number }
+  | { type: 'shellBroken'; id: number }
+  | { type: 'companionStilled'; id: number }
+  | { type: 'companionRises'; id: number }
+  | { type: 'wardenBroken'; warden: WardenId; x: number; y: number }
+  | { type: 'ringReturned'; id: number }
+  | { type: 'choice' }
+  | { type: 'say'; id: string; warden: WardenId }
+  | { type: 'hint'; id: string }
+  | { type: 'stageCleared' }
+  | { type: 'exitReached' }
+  | { type: 'fell' };
+
+export type StatusId = 'rooted' | 'soaked' | 'burning' | 'slowed';
+
+export interface CombatState {
+  stage: StageDef;
+  twist: TwistId | null;
+  /** From the kit: 0 untempered … 4 forge-lit III. */
+  staffLevel: number;
+  status: CombatStatus;
+  /** Seconds simulated. */
+  time: number;
+  rng: Rng;
+  traveller: Traveller;
+  hollows: Hollow[];
+  telegraphs: Telegraph[];
+  projectiles: Projectile[];
+  hazards: Hazard[];
+  effects: Effect[];
+  encounters: EncounterState[];
+  nodes: NodeState[];
+  hintsShown: boolean[];
+  objective: Objective;
+  /**
+   * True once walking into the exit will leave. False while the stage is uncleared, and when it
+   * cleared with the traveller already standing on the exit and nodes still ungathered: then it
+   * arms when they step off, or after a few seconds of staying put (`exitWait` counts them).
+   */
+  exitArmed: boolean;
+  exitWait: number;
+  /** The gold marker: the next encounter while walking, the exit once cleared, else null. */
+  pathMarker: { x: number; y: number } | null;
+  /** Seconds of quiet left before the next pack comes hunting. */
+  restless: number;
+  /** Seconds until the next gust (High Draught). */
+  gustIn: number;
+  /** The Warden on this stage once risen (id into `hollows`), else -1. */
+  wardenId: number;
+  nextId: number;
+  /** Events of the last step. The array is reused: read it before stepping again. */
+  events: CombatEvent[];
+}
