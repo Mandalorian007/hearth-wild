@@ -1,0 +1,96 @@
+/**
+ * Copy only the hearth scene needs (hearth-scene). Everything else it says comes from
+ * `ui.ts`, `tutorial.ts` and `hearth.ts`. A `{key}` is replaced by the glyph of the action
+ * named in `HEARTH_SCENE_KEYS`. Chips and prompts do not end in a full stop; notes do.
+ */
+export const HEARTH_SCENE = {
+  // ── Things in the meadow ───────────────────────────────────────────────────────────
+  'hearthScene.thing.reeds': 'Reeds',
+
+  // ── Prompts beside the thing they are about ────────────────────────────────────────
+  'hearthScene.prompt.gather': 'Press {key} to gather {what}',
+  'hearthScene.prompt.haul': 'Press {key} to carry {goods} to the store',
+  'hearthScene.prompt.keeper': 'Press {key} to greet {keeper}',
+  'hearthScene.prompt.bench': 'Press {key} to ask for gear',
+  'hearthScene.prompt.putAway': 'Press {key} to put the plan away',
+  'hearthScene.prompt.grows': 'Nothing left to pick. It grows back',
+  'hearthScene.prompt.signNotYet': 'The road waits. First: {objective}',
+  'hearthScene.prompt.signDone': 'Every road is walked. The hearth is yours',
+
+  // ── Objectives the tutorial copy does not cover ────────────────────────────────────
+  'hearthScene.objective.nestFor': '{keeper} needs a nest. Open your plans',
+  'hearthScene.objective.gatherFor': 'Gather {goods} for the {building}',
+  'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
+
+  // ── Setting a plan down ────────────────────────────────────────────────────────────
+  'hearthScene.place.walk': 'Walk to carry the plan. It sits a step in front of you',
+  'hearthScene.place.cold': 'It fits, but outside the warm light. A Hollow could reach it',
+  'hearthScene.place.set': 'The {building} plan is set down.',
+  'hearthScene.place.setFree': 'The {building} plan is set down. The first nest is free.',
+
+  // ── Small notices ──────────────────────────────────────────────────────────────────
+  'hearthScene.toast.stored': '{goods} to the store',
+  'hearthScene.toast.packed': '{goods} into your pack',
+  'hearthScene.toast.light': 'The hearth took back {light} light.',
+  'hearthScene.toast.dusk': 'Dusk. The keepers come in for supper.',
+  'hearthScene.toast.night': 'Night. The keepers sleep.',
+  'hearthScene.toast.hollowNear': 'Something cold is at the edge of the light.',
+  'hearthScene.toast.takenUp': 'The {building} plan is back in your plans.',
+  'hearthScene.toast.asked': '{keeper} will make it at the {building}.',
+
+  // ── Buttons and labels ─────────────────────────────────────────────────────────────
+  'hearthScene.button.ledger': 'Ledger',
+  'hearthScene.button.plans': 'Plans',
+  'hearthScene.hud.warmth': 'Warmth {have} of {need}',
+  'hearthScene.hud.warmthTop': 'As warm as a hearth gets',
+  'hearthScene.hud.packCount': 'Pack {count} of {max}',
+  'hearthScene.hud.keepers': 'Keepers',
+  'hearthScene.hud.stock': '{name}: {n} of {cap} in the store',
+  'hearthScene.hud.waiting': '+{n} waiting',
+
+  // ── Panels ─────────────────────────────────────────────────────────────────────────
+  'hearthScene.plans.takeUp': 'Take it back up',
+  'hearthScene.plans.none': 'Nothing is going up.',
+  'hearthScene.plans.level': 'Level {level}',
+  'hearthScene.plans.size': '{w} by {h}',
+  'hearthScene.plans.free': 'Free',
+  'hearthScene.plans.workers': 'Worked by {keepers}',
+  'hearthScene.plans.progress': '{percent} percent raised',
+  'hearthScene.keeper.nest': 'Has a nest of its own',
+  'hearthScene.keeper.pinned': 'Work set to {job}.',
+  'hearthScene.keeper.auto': 'It chooses its own work again.',
+  'hearthScene.keeper.lends': 'Lends you {blessing}',
+  'hearthScene.keeper.mended': 'Kept whole by the mending bench',
+  'hearthScene.keeper.mastery': 'Mastery',
+  'hearthScene.keeper.work': 'Choose its work',
+  'hearthScene.keeper.workHint': 'Auto lets it pick whatever the hearth needs most.',
+  'hearthScene.keeper.noNest': 'No nest yet',
+  'hearthScene.hearthstone.warmth':
+    'Light you bring home, keepers, buildings and gear all warm the hearth.',
+  'hearthScene.hearthstone.slotFull': 'Set one down first',
+  'hearthScene.hearthstone.none': 'No keeper lends you a blessing yet.',
+  'hearthScene.hearthstone.restNow': 'It is day {day}. Resting skips to the next dawn.',
+  'hearthScene.store.berries': 'A berry mends a little flame on the road.',
+  'hearthScene.store.tonics': 'A tonic mends more, and your strikes land harder.',
+  'hearthScene.store.room': 'Room for {cap} of each',
+  'hearthScene.store.empty': 'The store is empty. Pick berries in the meadow.',
+  'hearthScene.gear.title': 'Gear from the hearth',
+  'hearthScene.gear.maker': '{keeper} makes it at the {building}',
+  'hearthScene.gear.wait': '{keeper} is not home yet',
+  'hearthScene.morning.title': 'Morning',
+  'hearthScene.morning.day': 'Day {day} begins.',
+} as const;
+
+export type HearthSceneLineId = keyof typeof HEARTH_SCENE;
+
+/** The action whose glyph stands for `{key}` in each prompt. */
+export const HEARTH_SCENE_KEYS = {
+  'hearthScene.prompt.gather': 'interact',
+  'hearthScene.prompt.haul': 'interact',
+  'hearthScene.prompt.keeper': 'interact',
+  'hearthScene.prompt.bench': 'interact',
+  'hearthScene.prompt.putAway': 'build',
+} as const satisfies Partial<Record<HearthSceneLineId, 'interact' | 'build' | 'confirm'>>;
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = HEARTH_SCENE;

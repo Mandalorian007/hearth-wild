@@ -1,0 +1,285 @@
+/**
+ * The hearth, played with real keys: the first visit from the title to the road, then a later
+ * day at home: set a plan down and raise it, give a keeper a job, choose what to carry, rest
+ * until morning, and open the map.
+ *
+ * The scene publishes where things are on its HUD root (`data-hero`, `data-goal`, `data-step`,
+ * `data-prompt`, …), so the walking here is a closed loop on what a player would see.
+ */
+import type { Locator, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { action, boot, DEV_URL, panel, readStory, screen, shot, tap } from './helpers';
+
+const hud = (page: Page): Locator => screen(page, 'hearth');
+const mapScene = (page: Page): Locator =>
+  page.locator('.hw-screen[data-screen="map"], .hw-screen[data-stub="map"]');
+
+async function data(page: Page, key: string): Promise<string> {
+  return (await hud(page).getAttribute(`data-${key}`)) ?? '';
+}
+
+async function point(page: Page, key: string): Promise<[number, number] | null> {
+  const raw = await data(page, key);
+  if (!raw) return null;
+  const [x, y] = raw.split(',').map(Number);
+  return [x ?? 0, y ?? 0];
+}
+
+const KEYS = ['w', 'a', 's', 'd'] as const;
+
+/**
+ * Walk toward a point (or the objective's gold marker) until `done` says so. Steers by the
+ * hero's published position, eight ways, the way a hand on WASD does.
+ */
+async function walk(
+  page: Page,
+  target: [number, number] | 'goal',
+  done: () => Promise<boolean>,
+  seconds = 14,
+): Promise<void> {
+  const held = new Set<string>();
+  const set = async (key: string, on: boolean): Promise<void> => {
+    if (on === held.has(key)) return;
+    if (on) {
+      held.add(key);
+      await page.keyboard.down(key);
+    } else {
+      held.delete(key);
+      await page.keyboard.up(key);
+    }
+  };
+  const until = Date.now() + seconds * 1000;
+  let last = '';
+  let stuckSince = 0;
+  let aroundUntil = 0;
+  try {
+    while (Date.now() < until) {
+      if (await done()) return;
+      const hero = await point(page, 'hero');
+      const to = target === 'goal' ? await point(page, 'goal') : target;
+      if (hero && to) {
+        const dx = to[0] - hero[0];
+        const dy = to[1] - hero[1];
+        // Something solid in the way (a nest, a bush): step round it, as a player would.
+        const now = Date.now();
+        const at = `${hero[0]},${hero[1]}`;
+        if (at !== last) {
+          last = at;
+          stuckSince = now;
+        } else if (held.size > 0 && now - stuckSince > 500 && now > aroundUntil) {
+          aroundUntil = now + 700;
+        }
+        if (now < aroundUntil) {
+          const sideways = Math.abs(dy) >= Math.abs(dx);
+          await set('d', sideways);
+          await set('a', false);
+          await set('s', !sideways);
+          await set('w', false);
+        } else {
+          await set('d', dx > 45);
+          await set('a', dx < -45);
+          await set('s', dy > 45);
+          await set('w', dy < -45);
+        }
+      }
+      await page.waitForTimeout(60);
+    }
+  } finally {
+    for (const key of KEYS) await set(key, false);
+  }
+  const where = `hero ${await data(page, 'hero')}, prompt "${await data(page, 'prompt')}"`;
+  expect(await done(), `walked to ${String(target)} in ${seconds}s (${where})`).toBe(true);
+}
+
+const promptIs =
+  (page: Page, kind: string): (() => Promise<boolean>) =>
+  async () =>
+    (await data(page, 'prompt')) === kind;
+
+const near =
+  (page: Page, x: number, y: number, r: number): (() => Promise<boolean>) =>
+  async () => {
+    const hero = await point(page, 'hero');
+    return hero !== null && Math.hypot(hero[0] - x, hero[1] - y) < r;
+  };
+
+/** A later day: the first visit done, Twigjack home. Dev build (`?scene=hearth`). */
+async function laterDay(page: Page): Promise<void> {
+  await boot(page, DEV_URL);
+  await page.evaluate(() => {
+    const ctx = (
+      window as unknown as {
+        __hw: {
+          save: {
+            update(
+              fn: (d: {
+                progress: { tutorialDone: boolean; freed: string[]; befriended: string[] };
+              }) => void,
+            ): void;
+            flush(): void;
+          };
+        };
+      }
+    ).__hw;
+    ctx.save.update((d) => {
+      d.progress.tutorialDone = true;
+      d.progress.freed = ['highDraught'];
+      d.progress.befriended = ['twigjack'];
+    });
+    ctx.save.flush();
+  });
+  await boot(page, `${DEV_URL}?scene=hearth`);
+  await expect(hud(page)).toBeVisible();
+  await expect(hud(page)).toHaveAttribute('data-lit', '1');
+}
+
+interface HearthPeek {
+  day: number;
+  time: number;
+  buildings: { kind: string; built: boolean }[];
+  keepers: { id: string; pin: string | null }[];
+  loadout: (string | null)[];
+}
+
+/** Read the live hearth state (dev build only). */
+async function peek(page: Page): Promise<HearthPeek> {
+  return page.evaluate(() => {
+    const hook = (window as unknown as { __hwHearth: { state(): HearthPeek } }).__hwHearth;
+    const s = hook.state();
+    return {
+      day: s.day,
+      time: s.time,
+      buildings: s.buildings.map((b) => ({ kind: b.kind, built: b.built })),
+      keepers: s.keepers.map((k) => ({ id: k.id, pin: k.pin })),
+      loadout: [...s.loadout],
+    };
+  });
+}
+
+test.describe('the hearth', () => {
+  test('the first visit: light the hearthstone, pick, strike, take the road', async ({ page }) => {
+    test.setTimeout(90_000);
+    await boot(page);
+    await action(page, 'new-story').click();
+    await expect(screen(page, 'story')).toBeVisible();
+    await readStory(page);
+    await expect(hud(page)).toBeVisible();
+
+    // Carry the flame: the chip says where, gold leads there.
+    await expect(hud(page)).toHaveAttribute('data-step', 'carryFlame');
+    await expect(hud(page).locator('.hw-objective')).toContainText('hearthstone');
+    await walk(page, 'goal', promptIs(page, 'hearthstone'));
+    await expect(hud(page)).toHaveAttribute('data-step', 'lightHearthstone');
+
+    // Hold to light it.
+    await page.keyboard.down('e');
+    await expect(hud(page)).toHaveAttribute('data-lit', '1');
+    await page.keyboard.up('e');
+    await expect(hud(page)).toHaveAttribute('data-step', 'pickBerries');
+    await shot(page, 'hearth-tutorial-lit');
+
+    // Pick berries until the pack has enough.
+    for (let i = 0; i < 6 && (await data(page, 'step')) === 'pickBerries'; i++) {
+      await walk(
+        page,
+        'goal',
+        async () =>
+          (await data(page, 'prompt')) === 'node' || (await data(page, 'step')) !== 'pickBerries',
+      );
+      if ((await data(page, 'step')) !== 'pickBerries') break;
+      await tap(page, 'e');
+      await page.waitForTimeout(800);
+    }
+    await expect(hud(page)).toHaveAttribute('data-step', 'strikeHollow');
+
+    // The first Hollow stands at the edge of the light. Walk up and strike it.
+    await page.waitForTimeout(600);
+    const foe = await point(page, 'goal');
+    expect(foe).not.toBeNull();
+    if (!foe) return;
+    await walk(page, foe, near(page, foe[0], foe[1], 190));
+    await shot(page, 'hearth-tutorial-hollow');
+    for (let i = 0; i < 20 && (await data(page, 'step')) === 'strikeHollow'; i++) {
+      await tap(page, 'j');
+      await page.waitForTimeout(330);
+    }
+    await expect(hud(page)).toHaveAttribute('data-step', 'takeRoad');
+
+    // The road sign opens the map.
+    await walk(page, 'goal', promptIs(page, 'sign'));
+    await shot(page, 'hearth-tutorial-road');
+    await tap(page, 'e');
+    await expect(mapScene(page)).toBeVisible();
+  });
+
+  test('a day at home: build, give a job, choose, rest, and open the map', async ({ page }) => {
+    test.setTimeout(120_000);
+    await laterDay(page);
+
+    // The chip asks for a nest; the plans open with B.
+    await expect(hud(page)).toHaveAttribute('data-step', 'openPlans');
+    await tap(page, 'b');
+    await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+    await shot(page, 'hearth-plans');
+    await action(page, 'plan-nest').click();
+    await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+    await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
+
+    // Too close to the hearthstone it will not fit, and says why; further out it does.
+    await walk(page, [-450, 420], async () => (await data(page, 'fits')) === '1');
+    await shot(page, 'hearth-build');
+    await tap(page, 'Enter');
+    await expect(hud(page)).toHaveAttribute('data-placing', '');
+    await expect(hud(page)).toHaveAttribute('data-step', 'raisePlan');
+    expect((await peek(page)).buildings.some((b) => b.kind === 'nest' && !b.built)).toBe(true);
+
+    // Help raise it by hand.
+    await walk(page, 'goal', promptIs(page, 'site'));
+    await page.keyboard.down('e');
+    await expect
+      .poll(async () => (await peek(page)).buildings.some((b) => b.kind === 'nest' && b.built), {
+        timeout: 40_000,
+      })
+      .toBe(true);
+    await page.keyboard.up('e');
+    await shot(page, 'hearth-day');
+
+    // The ledger: give Twigjack a job.
+    await tap(page, 'Tab');
+    await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
+    await shot(page, 'hearth-ledger');
+    await action(page, 'pin-twigjack-lumber').click();
+    expect((await peek(page)).keepers[0]?.pin).toBe('lumber');
+    await action(page, 'pin-twigjack-auto').click();
+    expect((await peek(page)).keepers[0]?.pin ?? null).toBeNull();
+    await action(page, 'close').click();
+    await expect(panel(page, 'hw-ledger-panel')).toHaveCount(0);
+
+    // The hearthstone: what to carry, and rest.
+    await walk(page, [0, 100], promptIs(page, 'hearthstone'));
+    await tap(page, 'e');
+    await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
+    await shot(page, 'hearth-loadout');
+    const day = (await peek(page)).day;
+    await action(page, 'rest').click();
+    await expect(panel(page, 'hw-morning-panel')).toBeVisible();
+    await shot(page, 'hearth-morning');
+    await action(page, 'done').click();
+    await expect(panel(page, 'hw-morning-panel')).toHaveCount(0);
+    expect((await peek(page)).day).toBe(day + 1);
+
+    // Night falls: lamps and nests glow warm, and only the Hollow is cold.
+    await page.evaluate(() => {
+      const hook = (window as unknown as { __hwHearth: { state(): { time: number } } }).__hwHearth;
+      hook.state().time = 300 * 0.84;
+    });
+    await expect(hud(page)).toHaveAttribute('data-phase', 'night');
+    await page.waitForTimeout(2600);
+    await shot(page, 'hearth-night');
+
+    // The road sign opens the map.
+    await walk(page, [0, 1320], promptIs(page, 'sign'), 20);
+    await tap(page, 'e');
+    await expect(mapScene(page)).toBeVisible();
+  });
+});

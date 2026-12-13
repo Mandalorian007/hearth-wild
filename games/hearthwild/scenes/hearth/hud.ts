@@ -1,0 +1,364 @@
+/**
+ * The hearth's heads-up display (hearth-scene): one objective, the day, the store, the hearth's
+ * rank, who lives here, the prompt for the nearest thing, and the two buttons. DOM on the HUD
+ * layer; every setter is a no-op when nothing changed, so the scene can call them freely.
+ */
+import { h, NO_RESTORE_FOCUS_ATTR } from '@thunderclap-engine/engine/ui';
+import { line } from '../../content/lines';
+import { RESOURCE_LABELS } from '../../content/lines/hearth';
+import type { Action } from '../../game/actions';
+import type { GameCtx } from '../../game/ctx';
+import type { StockChip } from '../../rules/hearth';
+import type { KeeperId, ResourceId } from '../../rules/types';
+import {
+  chip,
+  keyGlyph,
+  lanternMeter,
+  mountScreen,
+  note,
+  objectiveChip,
+  type Screen,
+} from '../../ui/kit';
+import { dpx } from '../../ui/styles';
+import { ensureHearthStyles } from './styles';
+import type { ClockPhase } from './world';
+
+/** An art icon as an `<img>`, or null without the art module. */
+export function iconImg(ctx: GameCtx, id: string, size: number): HTMLElement | null {
+  const art = ctx.art;
+  if (!art) return null;
+  const img = h('img', { alt: '', 'aria-hidden': 'true', draggable: 'false' }) as HTMLImageElement;
+  img.src = art.iconUrl(id, size * 2);
+  img.style.width = dpx(size);
+  img.style.height = dpx(size);
+  return img;
+}
+
+export type KeyOf = Action | 'move';
+
+/** Text with `{key}` replaced by the glyph for an action. */
+export function withKey(ctx: GameCtx, text: string, action: KeyOf | null): Node[] {
+  const at = text.indexOf('{key}');
+  if (at < 0 || !action) return [document.createTextNode(text.replace('{key}', '').trim())];
+  const out: Node[] = [];
+  const before = text.slice(0, at).trimEnd();
+  const after = text.slice(at + 5).trimStart();
+  if (before) out.push(h('span', null, before));
+  out.push(move(ctx, action));
+  if (after) out.push(h('span', null, after));
+  return out;
+}
+
+/** The walk keys are four: show them as one glyph. */
+function move(ctx: GameCtx, action: KeyOf): HTMLElement {
+  if (action !== 'move') return keyGlyph(ctx, action);
+  const el = h('span', { class: 'hw-keys' });
+  el.append(
+    h('kbd', { class: 'hw-key', 'data-for': 'keys' }, 'W A S D'),
+    h('kbd', { class: 'hw-key', 'data-for': 'pad' }, 'L'),
+  );
+  return el;
+}
+
+export type PromptTone = 'gold' | 'plain' | 'quiet' | 'why';
+
+export interface KeeperChip {
+  id: KeeperId;
+  name: string;
+  doing: string;
+  care: boolean;
+}
+
+export interface HudActions {
+  plans(): void;
+  ledger(): void;
+  keeper(id: KeeperId): void;
+  /** A HUD control took a pointer press (so the click is not also a strike). */
+  pressed(): void;
+}
+
+export class HearthHud {
+  readonly screen: Screen;
+  private readonly objective = objectiveChip('');
+  private readonly count = h('span', { class: 'hw-hearth-count' });
+  private readonly noteEl = note(null, '');
+  private readonly stock = h('div', { class: 'hw-hearth-stock' });
+  private readonly clock = chip('', 'parchment');
+  private readonly clockText = h('span', null, '');
+  private readonly dayMark = h('i');
+  private readonly rankBox = h('div', { class: 'hw-hearth-rank' });
+  private readonly rankTitle = h('div', { class: 'hw-hearth-rank-title' });
+  private readonly rankSub = h('div', { class: 'hw-hearth-rank-sub' });
+  private readonly rankMeter = lanternMeter(line('ui.hud.light'), 0);
+  private readonly keepers = h('div', { class: 'hw-hearth-keepers' });
+  private readonly prompt = chip('', 'parchment');
+  private readonly hint = chip('', 'parchment');
+  private readonly bar = h('div', { class: 'hw-hearth-bar', [NO_RESTORE_FOCUS_ATTR]: '' });
+  private readonly plansBtn: HTMLButtonElement;
+  private readonly ledgerBtn: HTMLButtonElement;
+  private readonly pack = chip('', 'parchment');
+  private readonly packText = h('span', null, '');
+
+  private objectiveKey = '';
+  private countKey = '';
+  private noteKey = '';
+  private stockKey = '';
+  private readonly stockN = new Map<ResourceId, number>();
+  private clockKey = '';
+  private dayF = -1;
+  private rankKey = '';
+  private keeperKey = '';
+  private promptKey = '';
+  private hintKey = '';
+  private hold = -1;
+  private packKey = '';
+  private want = '';
+
+  constructor(
+    private readonly ctx: GameCtx,
+    private readonly actions: HudActions,
+  ) {
+    ensureHearthStyles();
+    this.screen = mountScreen(ctx, 'hearth');
+    const root = this.screen.element;
+
+    this.objective.element.append(this.count);
+    this.noteEl.classList.add('hw-hearth-note');
+    this.noteEl.hidden = true;
+    this.noteEl.setAttribute('role', 'status');
+    root.append(
+      h('div', { class: 'hw-hearth-goal' }, this.objective.element, this.stock, this.noteEl),
+    );
+
+    this.clock.classList.add('hw-hearth-clock');
+    this.clock.append(
+      h('span', { class: 'hw-hearth-sun', 'aria-hidden': 'true' }),
+      this.clockText,
+      h('span', { class: 'hw-hearth-day', 'aria-hidden': 'true' }, this.dayMark),
+    );
+    this.rankBox.append(this.rankTitle, this.rankMeter.element, this.rankSub);
+    root.append(h('div', { class: 'hw-hearth-home' }, this.clock, this.rankBox));
+
+    root.append(this.keepers);
+
+    this.prompt.classList.add('hw-prompt');
+    this.prompt.hidden = true;
+    this.prompt.setAttribute('role', 'status');
+    this.hint.hidden = true;
+    root.append(h('div', { class: 'hw-hearth-prompt' }, this.hint, this.prompt));
+
+    this.plansBtn = this.barButton('plans', line('hearthScene.button.plans'), 'build', () =>
+      actions.plans(),
+    );
+    this.ledgerBtn = this.barButton('ledger', line('hearthScene.button.ledger'), 'ledger', () =>
+      actions.ledger(),
+    );
+    this.bar.append(this.plansBtn, this.ledgerBtn);
+    root.append(this.bar);
+
+    const bag = iconImg(ctx, 'resource:berries', 34);
+    if (bag) this.pack.append(bag);
+    this.pack.append(this.packText);
+    root.append(h('div', { class: 'hw-hearth-pack' }, this.pack));
+  }
+
+  private barButton(id: string, label: string, action: Action, run: () => void): HTMLButtonElement {
+    const b = h(
+      'button',
+      { class: 'tc-button', type: 'button', tabindex: '-1', 'data-action': id },
+      keyGlyph(this.ctx, action),
+      h('span', null, label),
+    ) as HTMLButtonElement;
+    b.addEventListener('pointerdown', () => this.actions.pressed());
+    b.addEventListener('click', () => {
+      b.blur();
+      this.ctx.sfx('confirm');
+      run();
+    });
+    return b;
+  }
+
+  get root(): HTMLElement {
+    return this.screen.element;
+  }
+
+  /** Show or hide the home controls (hidden until the hearthstone is lit). */
+  setHome(lit: boolean): void {
+    this.bar.hidden = !lit;
+    this.rankBox.hidden = !lit;
+    this.stock.hidden = !lit;
+    this.pack.hidden = !lit;
+  }
+
+  setObjective(text: string, done = false): void {
+    const key = `${done ? '1' : '0'}${text}`;
+    if (key === this.objectiveKey) return;
+    this.objectiveKey = key;
+    this.objective.set(text);
+    this.objective.complete(done);
+  }
+
+  setCount(text: string): void {
+    if (text === this.countKey) return;
+    this.countKey = text;
+    this.count.textContent = text;
+  }
+
+  /** A one-sentence note under the objective; '' hides it. */
+  setNote(text: string): void {
+    if (text === this.noteKey) return;
+    this.noteKey = text;
+    this.noteEl.hidden = text === '';
+    const p = this.noteEl.querySelector('p');
+    if (p) p.textContent = text;
+    if (text) {
+      // Restart the entrance.
+      this.noteEl.style.animation = 'none';
+      void this.noteEl.offsetWidth;
+      this.noteEl.style.animation = '';
+    }
+  }
+
+  setStock(chips: readonly StockChip[]): void {
+    let key = '';
+    for (const c of chips) key += `${c.res}${c.n}/${c.cap}+${c.waiting};`;
+    if (key === this.stockKey) return;
+    const first = this.stockKey === '';
+    this.stockKey = key;
+    this.stock.textContent = '';
+    for (const c of chips) {
+      const name = RESOURCE_LABELS[c.res];
+      const el = chip('', 'parchment');
+      const img = iconImg(this.ctx, `resource:${c.res}`, 34);
+      if (img) el.append(img);
+      el.append(h('span', null, name), h('b', null, String(c.n)));
+      if (c.waiting > 0) {
+        el.append(h('small', null, line('hearthScene.hud.waiting', { n: c.waiting })));
+      }
+      el.setAttribute('aria-label', line('hearthScene.hud.stock', { name, n: c.n, cap: c.cap }));
+      el.dataset.res = c.res;
+      const before = this.stockN.get(c.res);
+      if (!first && before !== undefined && c.n > before) el.dataset.bump = '';
+      if (!first && before === undefined && c.n > 0) el.dataset.bump = '';
+      this.stockN.set(c.res, c.n);
+      this.stock.append(el);
+    }
+  }
+
+  setClock(day: number, phase: ClockPhase, fraction: number): void {
+    const key = `${day}${phase}`;
+    if (key !== this.clockKey) {
+      this.clockKey = key;
+      this.clock.dataset.phase = phase;
+      this.clockText.textContent = `${line('ui.hud.dayCount', { day })} · ${line(`ui.hud.${phase}`)}`;
+    }
+    const f = Math.round(fraction * 100) / 100;
+    if (f !== this.dayF) {
+      this.dayF = f;
+      this.dayMark.style.setProperty('--f', String(f));
+    }
+  }
+
+  /** The hearth's rank, how far to the next, and the light brought home. */
+  setRank(rank: number, warmth: number, from: number, next: number | null, light: number): void {
+    const key = `${rank}/${warmth}/${next}/${light}`;
+    if (key === this.rankKey) return;
+    const rose = this.rankKey !== '' && !this.rankKey.startsWith(`${rank}/`);
+    this.rankKey = key;
+    this.rankTitle.textContent = line('ui.hud.hearthRank', { rank });
+    this.rankMeter.set(next === null ? 1 : (warmth - from) / Math.max(1, next - from));
+    this.rankSub.textContent =
+      next === null
+        ? line('hearthScene.hud.warmthTop')
+        : `${line('hearthScene.hud.warmth', { have: warmth, need: next })} · ${line('ui.hud.light')} ${light}`;
+    if (rose) {
+      delete this.rankBox.dataset.bump;
+      void this.rankBox.offsetWidth;
+      this.rankBox.dataset.bump = '';
+    }
+  }
+
+  setKeepers(rows: readonly KeeperChip[]): void {
+    let key = '';
+    for (const r of rows) key += `${r.id}|${r.doing}|${r.care ? 1 : 0};`;
+    if (key === this.keeperKey) return;
+    this.keeperKey = key;
+    this.keepers.textContent = '';
+    for (const r of rows) {
+      const b = h(
+        'button',
+        { class: 'hw-hearth-keeper', type: 'button', tabindex: '-1', 'data-keeper': r.id },
+        ...(iconImg(this.ctx, `keeper:${r.id}`, 46)
+          ? [iconImg(this.ctx, `keeper:${r.id}`, 46)!]
+          : []),
+        h('div', null, h('b', null, r.name), h('span', null, r.doing)),
+      ) as HTMLButtonElement;
+      if (r.care) b.dataset.care = '';
+      b.addEventListener('pointerdown', () => this.actions.pressed());
+      b.addEventListener('click', () => {
+        b.blur();
+        this.ctx.sfx('confirm');
+        this.actions.keeper(r.id);
+      });
+      this.keepers.append(b);
+    }
+  }
+
+  /** The prompt for the nearest thing. `text` may hold `{key}`; '' hides it. */
+  setPrompt(text: string, action: KeyOf | null, tone: PromptTone): void {
+    const key = `${tone}|${action}|${text}`;
+    if (key === this.promptKey) return;
+    this.promptKey = key;
+    this.prompt.hidden = text === '';
+    this.prompt.textContent = '';
+    if (!text) return;
+    this.prompt.append(...withKey(this.ctx, text, action));
+    if (tone === 'gold') this.prompt.dataset.tone = 'lantern';
+    else if (tone === 'plain') delete this.prompt.dataset.tone;
+    else this.prompt.dataset.tone = tone;
+    this.prompt.dataset.prompt = text;
+  }
+
+  /** A second line above the prompt (placement: does it fit, and why not). */
+  setHint(text: string, action: KeyOf | null, tone: PromptTone): void {
+    const key = `${tone}|${action}|${text}`;
+    if (key === this.hintKey) return;
+    this.hintKey = key;
+    this.hint.hidden = text === '';
+    this.hint.textContent = '';
+    if (!text) return;
+    this.hint.append(...withKey(this.ctx, text, action));
+    if (tone === 'gold') this.hint.dataset.tone = 'lantern';
+    else if (tone === 'plain') delete this.hint.dataset.tone;
+    else this.hint.dataset.tone = tone;
+  }
+
+  /** 0..1 through a hold, shown as a bar along the prompt's foot. */
+  setHold(u: number): void {
+    const v = Math.round(Math.max(0, Math.min(1, u)) * 50) / 50;
+    if (v === this.hold) return;
+    this.hold = v;
+    this.prompt.style.setProperty('--hold', String(v));
+  }
+
+  setPack(count: number, max: number): void {
+    const key = `${count}/${max}`;
+    if (key === this.packKey) return;
+    this.packKey = key;
+    this.packText.textContent =
+      count === 0 ? line('ui.hud.packEmpty') : line('hearthScene.hud.packCount', { count, max });
+    this.pack.toggleAttribute('data-empty', count === 0);
+  }
+
+  /** Glow the button the objective is asking for ('plans', 'ledger' or ''). */
+  setWant(which: string): void {
+    if (which === this.want) return;
+    this.want = which;
+    this.plansBtn.toggleAttribute('data-want', which === 'plans');
+    this.ledgerBtn.toggleAttribute('data-want', which === 'ledger');
+  }
+
+  dispose(): void {
+    this.screen.dispose();
+  }
+}
