@@ -31,6 +31,17 @@ export {
   upgradeLock,
 } from './actions';
 export {
+  type GearAdvice,
+  gearAdvice,
+  planShortfall,
+  planWaiting,
+  type Suggestion,
+  shortfall,
+  suggest,
+  type WorkAdvice,
+  workAdvice,
+} from './advice';
+export {
   buildingCentre,
   buildingOf,
   canPlace,
@@ -50,6 +61,7 @@ export {
   warmRadius,
   warmth,
 } from './core';
+export { fetchingLoose } from './keepers';
 export { restUntilMorning, simulateAway } from './report';
 export {
   availablePlans,

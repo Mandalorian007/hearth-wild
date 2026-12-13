@@ -166,7 +166,8 @@ describe('raising buildings', () => {
     runTo(state, 0);
     runTo(state, 0.5);
     expect(waitingAll(state).wood).toBe(0);
-    expect(ledgerRows(state)[0]?.fix).toEqual({ id: 'fix.plan', params: { building: 'sawmill' } });
+    // The plan is set down already: the advice is to raise it, not to set it down again.
+    expect(ledgerRows(state)[0]?.fix).toEqual({ id: 'fix.raise', params: { building: 'sawmill' } });
   });
 
   it('adds warmth for every building raised', () => {
@@ -293,7 +294,8 @@ describe('worksites, hauling and the store', () => {
   });
 
   it('stops keepers hauling when the store is full, and says the store is full', () => {
-    const state = home(['twigjack'], { berries: 40, wood: STORE_CAP });
+    // The store is full of stone too, so there is no loose stone worth fetching either.
+    const state = home(['twigjack'], { berries: 40, wood: STORE_CAP, stone: STORE_CAP });
     nestAll(state);
     const mill = build(state, 'sawmill');
     days(state, 4);

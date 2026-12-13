@@ -14,6 +14,7 @@ import {
   RESOURCES,
 } from '../types';
 import { gearLock, planCost, planLock, upgradeLock } from './actions';
+import { planShortfall, planWaiting } from './advice';
 import {
   buildingCentre,
   buildingOf,
@@ -27,6 +28,7 @@ import {
   tierOfSkill,
   warmth,
 } from './core';
+import { fetchingLoose } from './keepers';
 import type {
   BlessingStatus,
   BuildingState,
@@ -110,6 +112,7 @@ function doingOf(state: HearthState, k: KeeperState): LineRef {
   switch (k.activity) {
     case 'work':
       if (k.job === 'building') return ref('doing.building', { building: site?.kind ?? 'nest' });
+      if (fetchingLoose(k)) return ref('doing.foraging');
       return ref(`doing.${k.job!}`);
     case 'raise':
       return ref('doing.raising', { building: site?.kind ?? 'nest' });
@@ -126,24 +129,33 @@ function doingOf(state: HearthState, k: KeeperState): LineRef {
   }
 }
 
-function stateOf(k: KeeperState): { state: LineRef; fix: LineRef | null } {
+/** The advice for a keeper whose job has no building: set it down, gather for it, or raise it. */
+function planFix(state: HearthState, building: BuildingId): LineRef {
+  if (planWaiting(state, building)) return ref('fix.raise', { building });
+  const short = planShortfall(state, building);
+  return short ? ref('fix.planShort', { building, ...short }) : ref('fix.plan', { building });
+}
+
+function stateOf(state: HearthState, k: KeeperState): { state: LineRef; fix: LineRef | null } {
   if (!k.fed) return { state: ref('state.hungry'), fix: ref('fix.food') };
   if (!k.rested) return { state: ref('state.tired'), fix: ref('fix.nest') };
   if (k.blocked === 'needsOre') return { state: ref('state.needsOre'), fix: ref('fix.ore') };
   if (k.blocked === 'needsBerries') {
     return { state: ref('state.needsBerries'), fix: ref('fix.berries') };
   }
-  if (k.activity === 'idle') {
+  // Fetching loose goods is only a stopgap: still say what would give the keeper real work.
+  const stopgap = fetchingLoose(k);
+  if (k.activity === 'idle' || stopgap) {
+    const label = ref(stopgap ? 'state.working' : 'state.idle');
     if (k.blocked === 'siteFull') return { state: ref('state.siteFull'), fix: ref('fix.haul') };
     if (k.blocked === 'storeFull') {
       return { state: ref('state.siteFull'), fix: ref('fix.storeFull') };
     }
     const site = k.blockedJob ? JOB_DEFS[k.blockedJob].site : null;
-    if (k.blocked === 'noBuilding' && site) {
-      return { state: ref('state.idle'), fix: ref('fix.plan', { building: site }) };
-    }
-    if (k.pin) return { state: ref('state.idle'), fix: ref('fix.unpin', { job: k.pin }) };
-    return { state: ref('state.idle'), fix: null };
+    if (k.blocked === 'noBuilding' && site) return { state: label, fix: planFix(state, site) };
+    if (stopgap) return { state: label, fix: null };
+    if (k.pin) return { state: label, fix: ref('fix.unpin', { job: k.pin }) };
+    return { state: label, fix: null };
   }
   if (k.activity === 'sleep' || k.activity === 'supper') {
     return { state: ref('state.content'), fix: null };
@@ -156,7 +168,7 @@ export function ledgerRows(state: HearthState): LedgerRow[] {
   return state.keepers.map((k) => ({
     keeper: k.id,
     doing: doingOf(state, k),
-    ...stateOf(k),
+    ...stateOf(state, k),
     jobs: JOBS_OF_KEEPER[k.id],
     pin: k.pin,
     blessing: blessingStatus(state, k.id)!,

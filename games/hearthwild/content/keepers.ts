@@ -91,6 +91,19 @@ export const JOB_DEFS: Record<JobId, JobDef> = {
 export const RAISE_NEED = 0.75;
 export const CRAFT_NEED = 0.95;
 
+/**
+ * Fetching loose goods: a hauler with nothing to carry from worksites walks out to the
+ * deadwood and loose stone in the meadow and brings a little back. It is the last thing a
+ * keeper chooses (below every other need), and slow next to the traveller's hands: `load`
+ * goods per round trip of two `legSeconds`, against two goods per pick by hand.
+ */
+export const FORAGE = {
+  need: 0.3,
+  legSeconds: 10,
+  load: 2,
+  res: ['wood', 'stone'] as readonly ResourceId[],
+} as const;
+
 /** Dynamo charge gained per work day of charging at level 1 (one night of lamps costs 1). */
 export const CHARGE_PER_DAY = 1.5;
 

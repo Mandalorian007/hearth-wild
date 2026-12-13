@@ -195,7 +195,9 @@ export function helpCraft(
 
 /** The gear step in the making at this building, if any (its maker is at home). */
 export function craftAt(state: HearthState, uid: number): GearJob | null {
-  for (const job of state.gearQueue) {
+  const queue = state.gearQueue;
+  for (let i = 0; i < queue.length; i++) {
+    const job = queue[i]!;
     const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
     if (!keeperOf(state, def.maker)) continue;
     if (firstBuilt(state, def.at)?.uid === uid) return job;

@@ -16,7 +16,9 @@ import {
   RESOURCES,
   type Stock,
 } from '../types';
+import { planShortfall, planWaiting } from './advice';
 import { DAY, phaseOf, underWork, waitingTotal, zeroStock } from './core';
+import { fetchingLoose } from './keepers';
 import { drainEvents, tick } from './sim';
 import type {
   BlockReason,
@@ -33,6 +35,8 @@ interface KeeperStats {
   /** Ticks the keeper was up and about (not at supper or asleep), day or night. */
   awake: number;
   idle: number;
+  /** Daylight ticks spent fetching loose goods from the meadow, for want of other work. */
+  forage: number;
   /** Ticks a job was blocked for each reason, and the job it was. */
   blocked: Partial<Record<BlockReason, number>>;
   blockedJob: Partial<Record<BlockReason, JobId>>;
@@ -46,7 +50,7 @@ function sample(state: HearthState, stats: Stats): void {
   for (const k of state.keepers) {
     let s = stats[k.id];
     if (!s) {
-      s = { day: 0, awake: 0, idle: 0, blocked: {}, blockedJob: {}, ticks: 0 };
+      s = { day: 0, awake: 0, idle: 0, forage: 0, blocked: {}, blockedJob: {}, ticks: 0 };
       stats[k.id] = s;
     }
     s.ticks++;
@@ -54,6 +58,7 @@ function sample(state: HearthState, stats: Stats): void {
     if (day && k.activity !== 'sleep') {
       s.day++;
       if (k.activity === 'idle') s.idle++;
+      else if (fetchingLoose(k)) s.forage++;
     }
     if (k.blocked && k.blockedJob) {
       s.blocked[k.blocked] = (s.blocked[k.blocked] ?? 0) + 1;
@@ -144,7 +149,7 @@ function buildReport(
         count(dark, e.reason);
         break;
       case 'hauled':
-        if (e.by !== 'traveller') keeperHauled = true;
+        if (e.by !== 'traveller' && !e.wild) keeperHauled = true;
         break;
       case 'hollow':
         if (e.outcome === 'snuffed' && e.kind) {
@@ -193,18 +198,27 @@ function buildReport(
     if ((s.blocked.needsOre ?? 0) > half) say('home.lacks.ore', 'care', { keeper: k.id });
     else if ((s.blocked.needsBerries ?? 0) > half) {
       say('home.lacks.berries', 'care', { keeper: k.id });
-    } else if (s.day > 0 && s.idle > s.day / 2) {
+    } else if (s.day > 0 && s.idle + s.forage > s.day / 2) {
+      // Fetching loose goods is a stopgap, so it counts as having little to do.
+      const slack = s.idle + s.forage;
       const full = s.blocked.siteFull ?? 0;
       const none = s.blocked.noBuilding ?? 0;
       const fullSite = s.blockedJob.siteFull ? JOB_DEFS[s.blockedJob.siteFull].site : null;
       const noSite = s.blockedJob.noBuilding ? JOB_DEFS[s.blockedJob.noBuilding].site : null;
-      if ((s.blocked.storeFull ?? 0) > s.idle / 2) {
+      if ((s.blocked.storeFull ?? 0) > slack / 2) {
         say('home.idle.storeFull', 'care', { keeper: k.id });
-      } else if (full >= none && full > s.idle / 2 && fullSite) {
+      } else if (full >= none && full > slack / 2 && fullSite) {
         say('home.idle.siteFull', 'care', { keeper: k.id, building: fullSite });
-      } else if (none > s.idle / 2 && noSite) {
-        say('home.idle.noBuilding', 'care', { keeper: k.id, building: noSite });
-      } else say('home.idle.nothing', 'care', { keeper: k.id });
+      } else if (none > slack / 2 && noSite) {
+        // Only advise what can be done: set the plan down if the store can pay for it, else
+        // say what to gather. A plan already set down is the "not finished" line's business.
+        const short = planShortfall(state, noSite);
+        if (planWaiting(state, noSite)) {
+          // Said above by `home.unbuilt`.
+        } else if (short) {
+          say('home.idle.noBuilding.short', 'care', { keeper: k.id, building: noSite, ...short });
+        } else say('home.idle.noBuilding', 'care', { keeper: k.id, building: noSite });
+      } else if (s.idle > s.day / 2) say('home.idle.nothing', 'care', { keeper: k.id });
     }
   }
 
