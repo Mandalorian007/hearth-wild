@@ -16,7 +16,7 @@ import type { CombatState, PulseState } from '../../rules/combat';
 import { STONE_HOLD, stoneInReach, TRAVERSAL } from '../../rules/combat/traversal';
 import { inWall } from '../../rules/combat/walls';
 import { GATHER_RING, holdRing } from '../hold-ring';
-import { STONE_FIRE_DRAW } from './draw-stone-fire';
+import { drawStoneFire, STONE_FIRE_DRAW, stoneFireProp } from './draw-stone-fire';
 import { drawStorm, STORM_DRAW } from './draw-storm';
 
 const GOLD = PALETTE.glow;
@@ -40,6 +40,8 @@ const FILL: Record<string, readonly [string, string]> = {
   drop: ['#2a3656', '#5f7ea6'],
   hedge: ['#1c2620', '#3c5a36'],
   water: ['#222d3a', '#3f6f86'],
+  scree: ['#26222b', '#5a5560'],
+  terrace: ['#2a1f22', '#5a4038'],
   other: ['#231c29', '#4a4450'],
 };
 /** The lip between the ground and what is beyond it. */
@@ -47,6 +49,8 @@ const LIP: Record<string, readonly [string, string]> = {
   drop: ['#6b6672', '#a59c90'],
   hedge: ['#2c3d2e', '#5f7a4e'],
   water: ['#5d7080', '#a9c4cf'],
+  scree: ['#57525e', '#8d857c'],
+  terrace: ['#5e4a48', '#a07c66'],
   other: ['#4a4658', '#6b6672'],
 };
 const LEAF: readonly [string, string] = ['#35493a', '#7f9a60'];
@@ -276,6 +280,7 @@ export class TraversalDraw {
     for (let i = 0; i < s.gates.length; i++) this.gate(stage, i, k, time, calm);
     for (let i = 0; i < s.stones.length; i++) this.stone(stage, i, time);
     drawStorm(stage, s, time, calm);
+    drawStoneFire(stage, s, time, calm);
   }
 
   /** Slow marks in the air below a ledge, or on deep water: it is not ground. */
@@ -534,6 +539,13 @@ export class TraversalDraw {
         g.rect(x, y, 170, 38, WOOD_DARK, 1, 1, 19);
         g.rect(x - 6, y - 7, 130, 6, WOOD, 0.7, 2, 3);
         g.dab(x + 72, y, 12, 17, WOOD, 1);
+        return;
+      case 'cairn':
+      case 'cart':
+      case 'lintel':
+      case 'peel':
+      case 'ashHeap':
+        stoneFireProp(stage, kind, x, y);
         return;
       default:
         reset(so);

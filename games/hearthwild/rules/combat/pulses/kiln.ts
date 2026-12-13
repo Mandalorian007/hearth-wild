@@ -5,10 +5,12 @@
  * it and close in. A tick of fire undoes a hold, so the plate at its foot can only be held
  * while the breath is somewhere else; holding it banks the kiln for good (`StoneDef.pulse`).
  *
- * Authored with `warn: 0` and `on` = `period` = one full turn: it is always on. `a` is where
+ * Authored with `warn: 0` and `on` = `period` = one full turn: it is always on. (With a `warn`
+ * and a shorter `on` it rests between breaths, and a frost cone shows where the next begins.)
+ * `a` is where
  * the breath points now (the scene reads it), `b` the flame it has taken.
  */
-import { emit } from '../core';
+import { addTelegraph, emit } from '../core';
 import type { ConeShape } from '../geom';
 import type { PulseHooks } from './kinds';
 import { STONE_FIRE } from './stone';
@@ -24,6 +26,21 @@ const BREATH_CONE: ConeShape = { kind: 'cone', x: 0, y: 0, dir: 0, half: 0, r: 0
 
 export const kilnPulse: PulseHooks = {
   harm: true,
+  // A kiln that rests between breaths (a hall's, not a yard's) shows where the next one starts.
+  onWarn(s, _index, def, st) {
+    const sh = def.shape;
+    if (sh.kind !== 'cone' || def.warn <= 0 || s.status !== 'active') return;
+    const turn = def.turn ?? Math.PI / 4;
+    st.a = (sh.dir + turn * Math.max(0, s.time + def.warn - def.offset)) % TURN;
+    addTelegraph(s, {
+      attack: 'boulder',
+      owners: [],
+      shape: { kind: 'cone', x: sh.x, y: sh.y, dir: st.a, half: sh.half, r: sh.r },
+      duration: def.warn,
+      damage: 0,
+      heavy: true,
+    });
+  },
   whileOn(s, index, def, st, dt) {
     const sh = def.shape;
     // A freed glade is quiet: the kilns bank themselves once the last pack is finished.
