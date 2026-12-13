@@ -20,11 +20,12 @@ export async function boot(page: Page, url: string = PREVIEW_URL): Promise<void>
  * once a frame, so a zero-length press can fall between frames on a loaded machine.
  */
 export async function tap(page: Page, key: string): Promise<void> {
+  const frames = () =>
+    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await page.keyboard.down(key);
-  await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
-  );
+  await frames();
   await page.keyboard.up(key);
+  await frames();
 }
 
 /** A full-frame scene root by name: title, story, stub, kit. */

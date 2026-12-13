@@ -15,10 +15,11 @@ _Updated by the PM._
 | story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
 | hearth-scene | 2 | ws/hearth-scene | 🏃 |
 | expedition-scene | 2 | ws/expedition-scene | 🏃 |
-| journey | 2 | ws/journey | 🏃 |
+| journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
 | plates | 2 | ws/plates | 🏃 |
 
 ## Notes
+- After plates lands: switch the map to the numeral-free plate, put `storyPlate` behind story/ending pages, recheck the title cover behind the menu. Hearth scene should offer `flow.turnBackPage()` after an ending. `Backspace` as cancel on the map is DOM-handled (engine buttonKeys lacks it).
 - Balance to revisit in wave 3 with a person at the keys: Warden Gale's dash is ~27 of High Draught's 59% lantern loss; Shalefall glade 2 is soft; late berry glut (~160); pack level 2 is never worth making; a careless hearth makes the finale tight.
 - This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.
 - Open from shell: gamepad paths untested on a real pad; Linux e2e flags unverified; volume sliders lack a readout (wave 3 polish).

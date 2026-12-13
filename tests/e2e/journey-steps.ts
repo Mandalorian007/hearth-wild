@@ -2,6 +2,8 @@
 import { expect, type Page } from '@playwright/test';
 import { action, panel, screen } from './helpers';
 
+export { tap } from './helpers';
+
 export const REGIONS = [
   'highDraught',
   'greenwake',
@@ -14,16 +16,6 @@ export type Region = (typeof REGIONS)[number];
 
 /** Regions whose homecoming is followed by a "the story turns" page. */
 const TURNS: readonly string[] = ['greenwake', 'lowFens', 'shalefall', 'cinderSteps', 'stormfield'];
-
-/** Hold a polled game key across two frames, so the game's input sees it. */
-export async function tap(page: Page, key: string): Promise<void> {
-  const frames = () =>
-    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await page.keyboard.down(key);
-  await frames();
-  await page.keyboard.up(key);
-  await frames();
-}
 
 /** Read the open chapter (which must be `chapter`) to its last page and close it. */
 export async function readChapter(page: Page, chapter: string): Promise<void> {

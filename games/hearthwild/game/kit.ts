@@ -1,43 +1,11 @@
 /**
  * The saved hearth as the flow reads it, and the kit an expedition starts with (contract C9).
- *
- * The kit comes from `rules/kit.ts` (`kitFromHearth(hearth, progress)`, economy workstream)
- * whenever that module is in the tree; it is found by file glob, so this file builds with or
- * without it. Without it the same rule is applied here over the hearth rules' own
- * `expeditionKit`: a blessing is carried only if its keeper is befriended in the story.
+ * The kit rule itself is `rules/kit.ts` (`kitFromHearth`).
  */
-import { createHearth, expeditionKit, type HearthState } from '../rules/hearth';
+import { createHearth, type HearthState } from '../rules/hearth';
+import { kitFromHearth } from '../rules/kit';
 import type { ProgressState } from '../rules/progress';
-import { type ExpeditionKit, KEEPER_OF_BLESSING, MAX_SLOTS } from '../rules/types';
-
-type KitFromHearth = (hearth: HearthState, progress: ProgressState) => ExpeditionKit;
-
-const RULES_KIT = Object.values(
-  import.meta.glob('../rules/kit.ts', { eager: true }) as Record<
-    string,
-    { kitFromHearth?: unknown }
-  >,
-)[0]?.kitFromHearth;
-
-const localKit: KitFromHearth = (hearth, progress) => {
-  const kit = expeditionKit(hearth);
-  return {
-    maxFlame: kit.maxFlame,
-    staffLevel: kit.staffLevel,
-    loadout: kit.loadout
-      .slice(0, MAX_SLOTS)
-      .map((slot) =>
-        slot && progress.befriended.includes(KEEPER_OF_BLESSING[slot.blessing])
-          ? { ...slot }
-          : null,
-      ),
-    berries: Math.max(0, Math.floor(kit.berries)),
-    tonics: Math.max(0, Math.floor(kit.tonics)),
-  };
-};
-
-const kitRule: KitFromHearth =
-  typeof RULES_KIT === 'function' ? (RULES_KIT as KitFromHearth) : localKit;
+import type { ExpeditionKit } from '../rules/types';
 
 /** Seed for a hearth nobody has visited yet (the hearth scene makes its own on first visit). */
 export const NEW_HEARTH_SEED = 1;
@@ -68,5 +36,5 @@ export function hearthFrom(saved: unknown, seed: number = NEW_HEARTH_SEED): Hear
 
 /** What the traveller sets out with, from the saved hearth (null = a new hearth). */
 export function kitFromSave(saved: unknown, progress: ProgressState): ExpeditionKit {
-  return kitRule(hearthFrom(saved), progress);
+  return kitFromHearth(hearthFrom(saved), progress);
 }
