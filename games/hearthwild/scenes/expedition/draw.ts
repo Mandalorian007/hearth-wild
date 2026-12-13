@@ -16,6 +16,7 @@ const U = UNIT;
 const FROST = PALETTE.frost;
 const GOLD = PALETTE.glow;
 const INK = PALETTE.ink;
+const STRIKE_POSE = ['strike1', 'strike2', 'strike3'] as const;
 /** The trees a glade's dead ones become when its light is back. */
 const LIVING = ['tree.sage', 'tree.olive', 'tree.amber', 'tree.deep'] as const;
 /** Sizes a living tree to stand where a dead one stood. */
@@ -151,8 +152,14 @@ export class StageDraw {
   }
 
   update(dt: number): void {
-    for (const m of this.marks.values()) if (m.flash > 0) m.flash = Math.max(0, m.flash - dt * 7);
+    this.fadeDt = dt;
+    this.marks.forEach(this.fade);
   }
+
+  private fadeDt = 0;
+  private readonly fade = (m: Mark): void => {
+    if (m.flash > 0) m.flash = Math.max(0, m.flash - this.fadeDt * 7);
+  };
 
   draw(stage: Stage, alpha: number, v: View): void {
     const s = this.s;
@@ -231,7 +238,7 @@ export class StageDraw {
       so.pose = 'sidestep';
       so.progress = t.dashT > 0 ? 0.5 : 1 - Math.min(1, t.sidestepT / TRAVELLER.sidestep.duration);
     } else if (t.swing >= 0) {
-      so.pose = `strike${t.swing + 1}`;
+      so.pose = STRIKE_POSE[t.swing] ?? 'strike1';
       so.progress = Math.min(0.999, t.swingT / t.swingDuration);
     } else if (t.hurtT > 0) so.pose = 'hurt';
     else if (t.moving) so.pose = 'walk';
@@ -400,6 +407,7 @@ export class StageDraw {
     if (shape.kind === 'circle') {
       stage.ground.telegraphCircle(shape.x, shape.y, shape.r, u, 1);
       stage.fx.ring(shape.x, shape.y, shape.r, shape.r, FROST, w, a);
+      stage.fx.dab(shape.x, shape.y, shape.r, shape.r, FROST, 0.1 + 0.08 * u);
       lr = shape.r;
     } else if (shape.kind === 'cone') {
       stage.ground.telegraphCone(shape.x, shape.y, shape.r, shape.dir, shape.half, u, 1);

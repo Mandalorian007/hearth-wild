@@ -31,6 +31,111 @@ test.describe('expedition', () => {
     await expect(root.locator('.hwx-where')).toContainText('1');
   });
 
+  test('a first trip shows all four blessing slots, none of them open yet', async ({ page }) => {
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    const slots = root.locator('.hwx-slot[data-kind="blessing"]');
+    await expect(slots).toHaveCount(4);
+    await expect(root.locator('.hwx-slot[data-kind="blessing"][data-state="shut"]')).toHaveCount(4);
+    await expect(root.locator('.hwx-blessings')).toHaveAttribute('data-open', '0');
+    // A shut slot says so in words and offers no key.
+    await expect(slots.first()).toContainText('Not open');
+    await expect(slots.first().locator('.hw-key')).toHaveCount(0);
+    await expect(root.locator('.hwx-blessings-label')).toContainText('keepers');
+    await shot(page, 'expedition-first-slots');
+  });
+
+  test('the first Hollow teaches the strike, and its frost the sidestep', async ({ page }) => {
+    test.setTimeout(60_000);
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    await page.keyboard.down('KeyD');
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
+    // One prompt, and it is the strike, with its key.
+    await expect(root).toHaveAttribute('data-prompt', 'lesson.strike');
+    await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
+    await expect(root.locator('.hwx-prompt')).toContainText('Strike');
+    // Frost on the ground takes the prompt while it lies there.
+    await expect(root).toHaveAttribute('data-prompt', 'hint.sidestep', { timeout: 20_000 });
+    await page.keyboard.up('KeyD');
+    await expect(root.locator('.hwx-prompt')).toContainText('Sidestep');
+  });
+
+  test('a gamepad plays the glade and the page shows its buttons', async ({ page }) => {
+    test.setTimeout(60_000);
+    // A stand-in pad with the standard mapping: the game reads it as it would a real one.
+    await page.addInitScript(() => {
+      const button = (on: boolean) => ({ pressed: on, touched: on, value: on ? 1 : 0 });
+      const pad = {
+        id: 'Stand-in pad (STANDARD GAMEPAD)',
+        index: 0,
+        connected: true,
+        mapping: 'standard',
+        timestamp: 0,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => button(false)),
+      };
+      const w = window as unknown as Record<string, unknown>;
+      w.padAxis = (x: number) => {
+        pad.axes[0] = x;
+        pad.timestamp = performance.now();
+      };
+      w.padButton = (i: number, on: boolean) => {
+        pad.buttons[i] = button(on);
+        pad.timestamp = performance.now();
+      };
+      navigator.getGamepads = () => [pad as unknown as Gamepad, null, null, null];
+    });
+    const padAxis = (x: number) =>
+      page.evaluate((v) => (window as unknown as { padAxis(v: number): void }).padAxis(v), x);
+    const padButton = (i: number, on: boolean) =>
+      page.evaluate(
+        ([b, v]) =>
+          (window as unknown as { padButton(b: number, v: boolean): void }).padButton(
+            b as number,
+            v as boolean,
+          ),
+        [i, on] as const,
+      );
+    await boot(page, url('dest=highDraught&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toBeVisible();
+    // The stick walks.
+    const x0 = await fact(page, 'tx');
+    await padAxis(1);
+    await expect.poll(() => fact(page, 'tx')).toBeGreaterThan(x0 + 150);
+    // The page now names the pad's buttons, not the keys.
+    await expect(page.locator('.tc-overlay[data-device="gamepad"]')).toHaveCount(1);
+    const strike = root.locator('.hwx-slot[data-act="strike"] .hw-key:visible');
+    await expect(strike).toHaveCount(1);
+    await expect(strike).toHaveText('X');
+    await expect(root.locator('.hwx-slot[data-act="sidestep"] .hw-key:visible')).toHaveText('B');
+    // The first Hollow comes to you: X strikes it.
+    await expect.poll(() => fact(page, 'hollows'), { timeout: 20_000 }).toBeGreaterThan(0);
+    await padAxis(0);
+    await expect(root.locator('.hwx-prompt .hw-key:visible').first()).toHaveText('X');
+    await expect(async () => {
+      await padButton(2, true);
+      await page.waitForTimeout(120);
+      await padButton(2, false);
+      await page.waitForTimeout(120);
+      expect(await fact(page, 'hits')).toBeGreaterThan(0);
+    }).toPass({ timeout: 30_000 });
+    // B sidesteps the way the stick points.
+    const x1 = await fact(page, 'tx');
+    await padAxis(-1);
+    await padButton(1, true);
+    await expect.poll(() => fact(page, 'tx')).toBeLessThan(x1 - 60);
+    await padButton(1, false);
+    await padAxis(0);
+    // Start pauses.
+    await padButton(9, true);
+    await expect(panel(page, 'hw-pause-panel')).toBeVisible();
+    await padButton(9, false);
+  });
+
   test('the keyboard moves, strikes and sidesteps the traveller', async ({ page }) => {
     await boot(page, url('dest=highDraught&stage=1&seed=3'));
     await expect(expedition(page)).toBeVisible();

@@ -230,10 +230,9 @@ export function guardRetreat(ctx: GameCtx, question: RetreatQuestion): () => voi
         no: line('expedition.retreat.no'),
         onYes: () => {
           if (!live) return;
-          const result = question.result?.();
-          release();
-          // Straight to the flow's own retreat: no question is asked twice.
-          if (typeof w.before === 'function') w.before.call(flow, result);
+          // Straight to the flow's own retreat: no question is asked twice. The guard stays
+          // until the scene exits, so a walk home that does not happen leaves it in place.
+          if (typeof w.before === 'function') w.before.call(flow, question.result?.());
         },
       });
       panel.element.setAttribute('data-confirm', 'retreat');

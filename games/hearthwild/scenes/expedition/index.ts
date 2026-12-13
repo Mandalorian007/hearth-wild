@@ -46,6 +46,13 @@ const FALL_SECONDS = 2.8;
 const LEAVE_SECONDS = 0.7;
 const CHOICE_HOLD = 0.9;
 const HINT_SECONDS = 8;
+/** Wardens whose glade has no hint of its own: what to watch for, in the scene's words. */
+const WARDEN_LESSON: Partial<Record<keyof typeof WARDEN_DEFS, string>> = {
+  briar: 'expedition.lesson.briar',
+  sluice: 'expedition.lesson.sluice',
+  ashmother: 'expedition.lesson.ashmother',
+  ringwright: 'expedition.lesson.ringwright',
+};
 /** The flame is low at or under this share of the lantern. */
 const LOW_FLAME = 0.25;
 const LOW_SECONDS = 8;
@@ -116,7 +123,12 @@ class ExpeditionScene implements GameScene {
   // The first glade teaches the two hands in its one prompt, each until it has been used once.
   private teach = false;
   private struck = false;
+  /** Blows landed in this glade (published on the root for tests: `data-hits`). */
+  private hits = 0;
   private stepped = false;
+  /** Lessons already given in this glade, and the one waiting for the prompt to be free. */
+  private taught = '';
+  private pendId = '';
   // Low flame: said once when it happens (and again on a blow), heard as a slow beat.
   private low = false;
   private lowT = 0;
@@ -278,6 +290,11 @@ class ExpeditionScene implements GameScene {
       if (this.bannerT <= 0) this.hud.banner(null);
     }
     if (this.hintT > 0) this.hintT -= dt;
+    else if (this.pendId) {
+      const id = this.pendId;
+      this.pendId = '';
+      this.hint(id, this.hintLine(id), HINT_SECONDS);
+    }
     if (this.focusT > 0) this.focusT -= dt;
 
     switch (this.phase) {
@@ -477,6 +494,8 @@ class ExpeditionScene implements GameScene {
           break;
         }
         this.struck = true;
+        this.hits += 1;
+        this.hud.fact('hits', this.hits);
         fx.add(FX.spark, e.x, e.y - 40, e.heavy ? 0.34 : 0.26);
         ctx.sfx('hit', { pan: this.pan(e.x), rate: e.heavy ? 0.8 : 1, gain: e.heavy ? 1 : 0.8 });
         this.stop(e.heavy ? 0.08 : 0.045);
@@ -491,6 +510,7 @@ class ExpeditionScene implements GameScene {
         const m = fx.add(FX.shatter, e.x, e.y, 0.55);
         m.sprite = this.draw.forget(e.id) || e.kind;
         ctx.sfx('broken', { pan: this.pan(e.x) });
+        if (s.twist === 'discharge' && s.stage.index === 0) this.teachOnce('twist.discharge');
         this.stop(0.07);
         this.shake(0.25);
         break;
@@ -501,6 +521,13 @@ class ExpeditionScene implements GameScene {
         this.hud.pulse();
         break;
       case 'spawn':
+        if (s.stage.index === 0) {
+          if (e.kind === 'spitter' && s.stage.destination === 'greenwake') {
+            this.teachOnce('hint.spitter');
+          } else if (s.twist === 'plated' && this.hollow(e.id)?.plated) {
+            this.teachOnce('twist.plated');
+          }
+        }
         fx.add(FX.rise, e.x, e.y, 0.6, 70);
         ctx.sfx('telegraph', { pan: this.pan(e.x), gain: 0.25, rate: 0.6 });
         break;
@@ -509,6 +536,8 @@ class ExpeditionScene implements GameScene {
         // The first frost the player ever sees: say what it is while it is on the ground.
         if (this.teach && !this.stepped && this.hintId !== 'hint.sidestep') {
           this.hint('hint.sidestep', this.hintLine('hint.sidestep'), 12);
+        } else if (s.twist === 'gusts' && s.stage.index === 0 && e.attack === 'gust') {
+          this.teachOnce('twist.gusts');
         }
         break;
       case 'telegraphLand': {
@@ -607,6 +636,11 @@ class ExpeditionScene implements GameScene {
         ctx.sfx('chip');
         break;
       case 'hazard':
+        if (s.stage.index === 0) {
+          if (e.kind === 'thorns') this.teachOnce('twist.thorns');
+          else if (e.kind === 'puddle') this.teachOnce('twist.puddles');
+          else if (e.kind === 'burning') this.teachOnce('twist.cinders');
+        }
         ctx.sfx('telegraph', { gain: 0.3, rate: 1.3 });
         break;
       case 'gathered': {
@@ -752,6 +786,9 @@ class ExpeditionScene implements GameScene {
     else if (region && id.endsWith('.after')) text = line(wardenLines(region).after);
     this.hud.caption(line(`warden.${warden}.name`), text, 6);
     if (id.endsWith('.before')) {
+      // Its way of fighting, said once as the fight opens (where the glade has no words for it).
+      const lesson = WARDEN_LESSON[warden];
+      if (lesson) this.teachOnce(lesson);
       const h = this.hollow(this.s.wardenId);
       this.ctx.music(this.s.stage.ground === 'finale' ? 'finale' : 'warden');
       if (h) {
@@ -762,6 +799,18 @@ class ExpeditionScene implements GameScene {
       this.phase = 'intro';
       this.phaseT = INTRO_SECONDS;
     }
+  }
+
+  /**
+   * A thing met for the first time says what it is, once, as it appears: a region's twist, a
+   * new kind of Hollow, a Warden's way of fighting. Only where the journey first shows it (a
+   * region's first glade, a Warden's own), and after whatever the prompt is saying now.
+   */
+  private teachOnce(id: string): void {
+    if (this.taught.includes(id)) return;
+    this.taught += `${id} `;
+    if (this.hintT > 0) this.pendId = id;
+    else this.hint(id, this.hintLine(id), HINT_SECONDS);
   }
 
   private hint(id: string, text: string, seconds: number): void {

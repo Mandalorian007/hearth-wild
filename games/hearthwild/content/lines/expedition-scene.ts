@@ -42,6 +42,10 @@ export const LINES = {
   // The first glade, and a low flame.
   'expedition.lesson.strike': 'Strike the Hollow',
   'expedition.lesson.strike.mouse': 'Strike the Hollow. A click strikes too.',
+  'expedition.lesson.briar': 'Frost patches hold you where you stand. Step off before the lash.',
+  'expedition.lesson.sluice': 'Waves roll out and push you back. Sidestep through them.',
+  'expedition.lesson.ashmother': 'Her flame leaves the ground burning. Keep off it.',
+  'expedition.lesson.ringwright': 'All six rings. Empty the frost bar to crack them one by one.',
   'expedition.low.eat': 'Your flame is low. Eat ({key}).',
   'expedition.low.home': 'Your flame is low and the pack is empty. Pause ({key}) to walk home.',
 
