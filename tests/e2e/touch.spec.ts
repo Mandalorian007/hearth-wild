@@ -37,11 +37,19 @@ class Fingers {
     return new Fingers(await page.context().newCDPSession(page));
   }
 
+  /**
+   * A start or a move lists every finger that is down. An end lists only the fingers that
+   * lift (Chromium ends the points it is given, and all of them when given none): the others
+   * stay on the glass.
+   */
   private send(
     type: 'touchStart' | 'touchMove' | 'touchEnd',
     timestamp?: number,
+    lifted?: { id: number; x: number; y: number },
   ): Promise<unknown> {
-    const touchPoints = [...this.down].map(([id, p]) => ({ id, x: p.x, y: p.y }));
+    const touchPoints = lifted
+      ? [lifted]
+      : [...this.down].map(([id, p]) => ({ id, x: p.x, y: p.y }));
     return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp });
   }
 
@@ -54,7 +62,7 @@ class Fingers {
     this.down.set(id, { x, y });
     await this.send('touchStart', t);
     this.down.delete(id);
-    await this.send('touchEnd', t + 0.08);
+    await this.send('touchEnd', t + 0.08, { id, x, y });
   }
 
   async press(id: number, x: number, y: number): Promise<void> {
@@ -69,8 +77,10 @@ class Fingers {
   }
 
   async lift(id: number): Promise<void> {
-    if (!this.down.delete(id)) return;
-    await this.send('touchEnd');
+    const at = this.down.get(id);
+    if (!at) return;
+    this.down.delete(id);
+    await this.send('touchEnd', undefined, { id, x: at.x, y: at.y });
   }
 
   /** Put a finger on the middle of an element. */
@@ -313,6 +323,13 @@ async function tapGlass(page: Page, fingers: Fingers, x: number, y: number): Pro
 }
 
 const ROAD = `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`;
+/** On `ROAD`: the wind lane over the first straight begins here (world px). */
+const WIND_FROM = 420;
+/**
+ * On `ROAD`: a glow on the first straight, past the wind and before anything wakes. (The glow
+ * nearest the start as the crow flies is across the drop, on the road's second bend.)
+ */
+const GLOW = { x: 1060, y: 1300 };
 
 test.describe('touch', () => {
   test.beforeAll(() => {
@@ -799,25 +816,28 @@ test.describe('touch', () => {
     await shot(page, 'touch-arpg/844-road-fixed-stick');
 
     const fingers = await Fingers.on(page);
+    // A thumb far from the stick does not take it. (Asked at the start of the road, where
+    // nothing but a stick moves the traveller: the wind lane begins 200 px further on.)
     const x0 = await fact('tx');
+    await fingers.press(0, 300, 90);
+    await fingers.move(0, 360, 90);
+    await page.waitForTimeout(400);
+    expect(await fact('tx')).toBe(x0);
+    await fingers.lift(0);
+
     await fingers.press(0, cx, cy);
     await fingers.move(0, cx + 200, cy);
     await expect.poll(() => fact('tx')).toBeGreaterThan(x0 + 120);
     // It did not follow the thumb.
     const after = await stick.boundingBox();
     expect(after?.x).toBeCloseTo(box.x, 0);
-    // The other hand strikes while the thumb walks.
+    // The other hand strikes while the thumb walks: the swing answers and the walk goes on.
     await tapHand(page, fingers, 'strike');
     await expect(root).toHaveAttribute('data-face', 'right');
+    await frames(page);
+    await expect(stick).not.toHaveAttribute('data-rest');
     await fingers.lift(0);
-
-    // A thumb far from the stick does not take it.
-    const x1 = await fact('tx');
-    await fingers.press(0, 300, 90);
-    await fingers.move(0, 360, 90);
-    await page.waitForTimeout(400);
-    expect(await fact('tx')).toBe(x1);
-    await fingers.lift(0);
+    await expect(stick).toHaveAttribute('data-rest', '');
   });
 
   test('tap to walk: a tap goes there, a hold steers, a tap on a thing uses it', async ({
@@ -849,10 +869,13 @@ test.describe('touch', () => {
         if (!(el as HTMLElement).hidden) w.__markShown += 1;
       }).observe(el, { attributes: true, attributeFilter: ['hidden'] });
     });
+    // The place is on the quiet ground before the wind lane (which begins 200 px from the
+    // start and carries whoever stands in it): where a walk ends is then the walk's doing.
     const x0 = await fact('tx');
-    const tapAt = { x: 330, y: (await onGlass(page, x0, await fact('ty'))).y };
+    const tapAt = await onGlass(page, x0 + 160, await fact('ty'));
     const there = await toWorld(page, tapAt.x, tapAt.y);
     expect(there.x).toBeGreaterThan(x0 + 150);
+    expect(there.x).toBeLessThan(WIND_FROM - 30);
     await tapGlass(page, fingers, tapAt.x, tapAt.y);
     await expect.poll(() => fact('tx')).toBeGreaterThan(x0 + 60);
     await expect(page.locator('.hw-touch-hint')).toBeHidden();
@@ -894,7 +917,7 @@ test.describe('touch', () => {
     const use = hand(page, 'interact');
     for (let i = 0; i < 12 && (await fact('nodes')) === nodes; i++) {
       if ((await use.getAttribute('data-live')) === null) {
-        const p = await onGlass(page, await fact('nodex'), await fact('nodey'));
+        const p = await onGlass(page, GLOW.x, GLOW.y);
         const x = Math.max(90, Math.min(PHONE.width - 240, p.x));
         const y = Math.max(60, Math.min(PHONE.height - 40, p.y));
         await tapGlass(page, fingers, x, y);
@@ -1334,7 +1357,7 @@ test.describe('touch, round 5', () => {
     const use = hand(page, 'interact');
     // Tap the nearest thing to gather until the traveller stands at it and Use offers.
     for (let i = 0; i < 12 && (await use.getAttribute('data-live')) === null; i++) {
-      const p = await onGlass(page, await fact('nodex'), await fact('nodey'));
+      const p = await onGlass(page, GLOW.x, GLOW.y);
       await tapGlass(
         page,
         fingers,

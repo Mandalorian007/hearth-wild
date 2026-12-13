@@ -22,6 +22,7 @@ import {
   TAP_NEAR,
   TAP_SLOW,
   TAP_STALL,
+  TAP_STUCK,
   TapWalk,
   TOUCH_BUTTONS,
   TouchState,
@@ -403,6 +404,68 @@ describe('tap to move', () => {
     expect(w.active).toBe(false);
     // One try along the wall and back, not a second of leaning on it per side.
     expect(end.t).toBeLessThan(3);
+  });
+
+  it('takes the way round a scene gives it, though it leads away from the place at first', () => {
+    // A long wall with its only gap 740 px down: the place is 600 px off, straight through it.
+    const wall = (x: number, y: number) => x > 200 && x < 260 && y < 700;
+    const via = { x: 0, y: 0 };
+    // The scene's answer: 0 in plain sight, else how long the way round is and its next point.
+    const way = (x: number, y: number): number => {
+      if (x >= 260) return 0;
+      via.x = y < 720 ? 170 : 300;
+      via.y = 740;
+      return Math.abs(via.x - x) + Math.abs(740 - y) + (y < 720 ? 130 : 0) + 740 + 300;
+    };
+    const w = new TapWalk();
+    w.to(600, 0);
+    let x = 0;
+    let y = 0;
+    const dt = 1 / 60;
+    let t = 0;
+    let farthest = 0;
+    let res: string = w.step(x, y, dt, TAP_ARRIVE, true, way(x, y), via.x, via.y);
+    while (res === 'walking' && t < 20) {
+      const routed = way(x, y) > 0;
+      // Full pace on the way round: the slow-down is for arriving.
+      if (routed) expect(Math.hypot(w.v[0], w.v[1])).toBeCloseTo(1);
+      const nx = x + w.v[0] * 330 * dt;
+      const ny = y + w.v[1] * 330 * dt;
+      if (!wall(nx, y)) x = nx;
+      if (!wall(x, ny)) y = ny;
+      t += dt;
+      farthest = Math.max(farthest, Math.hypot(600 - x, y));
+      res = w.step(x, y, dt, TAP_ARRIVE, true, way(x, y), via.x, via.y);
+    }
+    expect(res).toBe('arrived');
+    expect(Math.hypot(600 - x, y)).toBeLessThanOrEqual(TAP_ARRIVE);
+    // It went farther from the place than it began, for longer than a plain walk may go
+    // without getting nearer, and was not given up on.
+    expect(farthest).toBeGreaterThan(800);
+    expect(t).toBeGreaterThan(TAP_STUCK * 2);
+  });
+
+  it('with no way round given, the same wall is still no way', () => {
+    const wall = (x: number, y: number) => x > 200 && x < 260 && y < 700;
+    const w = new TapWalk();
+    w.to(600, 0);
+    const end = walkField(w, [0, 0], wall);
+    expect(end.res).toBe('blocked');
+    expect(w.near).toBe(false);
+  });
+
+  it('gives up on a way round that something else has shut', () => {
+    const w = new TapWalk();
+    w.to(600, 0);
+    // Told to head down, and held where it stands.
+    let res: string = w.step(0, 0, 0.05, TAP_ARRIVE, true, 1500, 0, 400);
+    let t = 0.05;
+    while (res === 'walking' && t < 6) {
+      res = w.step(0, 0, 0.05, TAP_ARRIVE, true, 1500, 0, 400);
+      t += 0.05;
+    }
+    expect(res).toBe('blocked');
+    expect(t).toBeLessThanOrEqual(TAP_STUCK + 0.1);
   });
 
   it('stops at once against the tapped thing itself, and says it is there', () => {

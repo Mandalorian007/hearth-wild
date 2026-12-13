@@ -712,7 +712,26 @@ test.describe('gamepad', () => {
     await press(page, LB);
     await expect(slot).not.toHaveAttribute('data-state', 'ready');
 
-    // X strikes the first Hollow that comes.
+    // The lane is shut in by a hedge, and its lamp stands beside the start: the stick walks
+    // to it, the prompt names A, a press lights nothing and a hold lights it.
+    await expect(root).toHaveAttribute('data-stones', '0/2');
+    await expect(async () => {
+      const dx = 470 - (await fact('tx'));
+      const dy = 350 - (await fact('ty'));
+      const d = Math.hypot(dx, dy);
+      await stick(page, d > 40 ? dx / d : 0, d > 40 ? dy / d : 0);
+      expect(d).toBeLessThanOrEqual(40);
+    }).toPass({ timeout: 20_000, intervals: [50] });
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await expect(root.locator('.hwx-prompt')).toContainText('to light the lamp');
+    await expect(glyphs(root.locator('.hwx-prompt'))).toHaveText(['A']);
+    await press(page, A);
+    await expect(root).toHaveAttribute('data-stones', '0/2');
+    await hold(page, A);
+    await expect(root).toHaveAttribute('data-stones', '1/2', { timeout: 8000 });
+    await release(page, A);
+
+    // Through where the hedge stood. X strikes the first Hollow that comes.
     await stick(page, 1, 0);
     await expect.poll(() => fact('hollows'), { timeout: 30_000 }).toBeGreaterThan(0);
     await stick(page, 0, 0);
