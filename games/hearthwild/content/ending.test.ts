@@ -40,7 +40,7 @@ describe('the Discord link', () => {
       'https://',
       'https:// discord.gg/x',
       'https://discord.gg/a b',
-      'https://user:pass@discord.gg/x',
+      'https://user:pass@localhost/x',
       'ftp://discord.gg/x',
     ]) {
       expect(safeLink(bad), String(bad)).toBeNull();

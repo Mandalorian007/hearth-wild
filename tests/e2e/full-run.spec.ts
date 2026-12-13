@@ -14,6 +14,7 @@
  * hearth, reads why, and sets out again.
  */
 import type { Page } from '@playwright/test';
+import { turnToTheEnd } from './ending-steps';
 import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, panel, readStory, screen, shot } from './helpers';
 import {
@@ -285,9 +286,9 @@ test.describe('the whole story', () => {
     await expect(screen(page, 'ending')).toBeVisible({ timeout: 60_000 });
     await beat(page, 'ending-choice');
     await action(page, 'ending-mend').click();
-    expect(await readOpenChapter(page)).toBe('mend');
-    await beat(page, 'credits');
-    expect(await readOpenChapter(page)).toBe('credits');
+    await turnToTheEnd(page, 'mend');
+    await beat(page, 'the-end');
+    await action(page, 'ending-tend').click();
     const last = await readHomecoming(page);
     expect(last.kind).toBe('home');
     await closeHomecomingPage(page);

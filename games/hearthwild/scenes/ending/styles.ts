@@ -150,6 +150,8 @@ export const ENDING_CSS = /* css */ `
   display: flex; flex-direction: column; gap: 16px; box-sizing: border-box; padding: 26px 34px 30px;
   color: var(--hw-ink); background: var(--hw-paper); border: 3px solid var(--hw-ink);
   border-radius: var(--hw-wobble-soft); box-shadow: 5px 6px 0 rgba(20, 14, 26, 0.6);
+  /* A filled Stormwatch slot may make the card taller than the cover: it scrolls inside itself. */
+  max-height: 920px; overflow-y: auto;
 }
 .tc-overlay .hw-next-title { margin: 0; font-family: var(--tc-font-display); font-style: italic; font-size: 40px; line-height: 1.1; }
 .tc-overlay .hw-next-row { display: flex; flex-direction: column; gap: 6px; }

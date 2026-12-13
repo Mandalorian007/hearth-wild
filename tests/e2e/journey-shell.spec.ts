@@ -5,6 +5,7 @@
  * fails the walk on a console error or a widget that spills out of the page.
  */
 import type { Locator, Page } from '@playwright/test';
+import { readFinale, turnToTheEnd } from './ending-steps';
 import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, openMap, panel, screen, shot, skipTutorial } from './helpers';
 import {
@@ -232,12 +233,12 @@ for (const size of [
       expect(inPage).toBe(true);
       await s('10-ending');
 
-      // The ending's last button turns to the credits; the credits' goes home. Neither "Begin".
+      // The finale's pages turn to the closed book, and its first button goes home (ending-r8).
       await action(page, 'ending-mend').click();
-      expect(await lastButtonOf(page, 'mend')).toBe('Turn the page');
-      await expect(story).toHaveAttribute('data-chapter', 'credits');
-      await s('11-credits');
-      expect(await lastButtonOf(page, 'credits')).toBe('Back to the hearth');
+      await turnToTheEnd(page, 'mend');
+      await s('11-the-end');
+      await expect(action(page, 'ending-tend')).toHaveText('Keep tending the hearth');
+      await action(page, 'ending-tend').click();
 
       // Home: the book is finished, the hearth is not, and the page says both.
       await expect(home).toBeVisible();
@@ -275,7 +276,7 @@ for (const size of [
       await action(page, 'turn-back').click();
       await expect(ending).toBeVisible();
       await action(page, 'ending-keep').click();
-      expect(await lastButtonOf(page, 'keep')).toBe('Back to the hearth');
+      await readFinale(page, 'keep');
       await expect(screen(page, 'hearth')).toBeVisible();
       // No days pass for a page turned back: there is no report to read, only the hearth.
       await expect(page.locator('.tc-panel')).toHaveCount(0);
