@@ -1620,7 +1620,7 @@ class ExpeditionScene implements GameScene {
     }
     // A lamp to light, at hand: the same hold.
     const lamps = s.stage.stones;
-    if (lamps && s.status === 'active') {
+    if (lamps && (s.status === 'active' || s.status === 'cleared')) {
       for (let i = 0; i < lamps.length; i++) {
         const st = lamps[i]!;
         if (s.stones[i]?.lit || Math.hypot(st.x - t.x, st.y - t.y) > GATHER.reach) continue;
