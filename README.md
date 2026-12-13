@@ -20,12 +20,12 @@ whatever you used last.
 
 | To do this | Keys and mouse | Gamepad | Touch |
 |---|---|---|---|
-| Move | W A S D or arrows | Left stick or d-pad | Drag anywhere on the left |
-| Use (hold to work) | E | A | **Use** |
+| Move | W A S D or arrows | Left stick or d-pad | Drag a thumb on the left, or tap the ground (Settings) |
+| Use (hold to work) | E | A | The gold button that names the job (hold it to work) |
 | Lantern strike | J or left mouse | X | **Strike** |
 | Sidestep | Space | B | **Step** |
 | Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
-| Eat on the road | Q | Y | **Eat** |
+| Eat a berry, on the road | Q | Y | **Eat** |
 | Plans, at the hearth | B | Y | **Plans** |
 | Keeper ledger | Tab | Select | **Ledger** |
 | Pause | Esc | Start | The pause button |
@@ -37,8 +37,9 @@ The same table is in the game under **How to play** (title screen and pause menu
 is in [docs/how-to-play.md](docs/how-to-play.md).
 
 The game has been tested by machine only on touch and gamepad: nobody has yet played it on a real
-phone or with a real controller. What has and has not been checked is in
-[docs/testing.md](docs/testing.md).
+phone or with a real controller, measured it on an integrated GPU, or listened to it on
+speakers. What has and has not been checked is in [docs/testing.md](docs/testing.md), and what
+is live, merged and in progress is in [docs/STATUS.md](docs/STATUS.md).
 
 Your story is saved in the browser's `localStorage`, on that device only. **Settings → Reset
 story** erases it and keeps your settings.
@@ -57,7 +58,7 @@ pnpm preview    # serve dist/ locally
 In a dev server (never in a production build) these routes open one screen directly, which is
 how screens are checked and photographed: `?scene=title`, `?scene=story&chapter=prologue`,
 `?scene=map`, `?scene=hearth`, `?scene=expedition`, `?scene=befriend`, `?scene=homecoming`,
-`?scene=ending`, and the workbenches `?scene=ui`, `?scene=gallery`, `?scene=audio`. If your shell
+`?scene=ending` (`docs/architecture.md` lists their options), and the workbenches `?scene=ui`, `?scene=gallery`, `?scene=audio`. If your shell
 exports `NODE_ENV=production`, start the server with `NODE_ENV=development pnpm dev`, or these
 routes do nothing.
 
@@ -65,7 +66,7 @@ routes do nothing.
 
 ```sh
 pnpm check      # typecheck + lint + import boundaries + unit tests
-pnpm test:e2e   # Playwright, headless Chromium with WebGPU, against a production build
+pnpm test:e2e   # Playwright, headless Chromium with WebGPU: a production build and a dev server
 pnpm fix        # Biome autofix
 ```
 
@@ -74,7 +75,8 @@ are plain TypeScript with a seeded random number generator, so they run in Node 
 The sounds are rendered and measured in tests, because nobody can listen in a test run.
 `tests/e2e/screens.spec.ts` photographs every screen outside play at 1280×720 and 1920×1080, at
 normal and at the largest text size, into `docs/design/screens/local/` (git-ignored), and fails if
-any of them spills off the frame or scrolls.
+any of them spills off the frame or scrolls where it should not. `tests/e2e/panels.spec.ts` checks that every panel fits a phone
+(667×375 and up) with its buttons in reach.
 
 Each gate, each browser spec, the known timing traps and the list of what no person has checked
 yet are in [docs/testing.md](docs/testing.md).
@@ -96,6 +98,7 @@ label into a build, run the workflow by hand and give it a label.
 | `games/hearthwild/art/` | The painters: every picture, drawn by code |
 | `games/hearthwild/audio/` | The synth, the sounds and the music, made by code |
 | `games/hearthwild/game/` | The flow (every scene change and save), input bindings, save, settings |
+| `scripts/` | The gates' own checks: import layering, public-repo hygiene, the production build |
 | `games/hearthwild/ui/` | The paper-and-ink menus, settings, how to play, pause, and the touch controls |
 | `tests/e2e/` | Playwright specs |
 | `docs/` | Design, architecture, decisions and the build log. Start at [docs/README.md](docs/README.md) |
