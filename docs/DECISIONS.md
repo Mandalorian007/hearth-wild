@@ -251,3 +251,18 @@ code as it is.
 - **Decision:** Walking home from the road keeps what is carried, passes two days at the hearth and restarts the stage on return; finished stages stay cleared. The walk-home question states all of that before the answer.
 - **Why:** A cold review found the confirm hid the cost. The cost stays because the way home must be a choice, not a free heal.
 - **Source:** `docs/workstreams/cold-keys.md`, `docs/workstreams/expedition-truth.md`.
+
+## D-038 The prompt follows the traveller, never a passing keeper
+- **Date:** 2026-12-13
+- **Status:** Stands
+- **Decision:** At the hearth, while the traveller stands still, the fixed thing that has the prompt (store, sign, hearthstone, site, node, bench) keeps it while in reach and of use. A keeper is offered only when the traveller walked up to it. A press that began on anything but a keeper never greets one or opens its card. Greeting a keeper (hold Use) has no rules effect. The night Hollow at the hearth never harms the traveller: cold stays out of the warm light; what it threatens is goods left outside it.
+- **Why:** A keeper fetching to the store took the store's prompt, so a press meant for the store opened the keeper's card (found as an intermittent test failure, reproduced on demand).
+- **Source:** `docs/workstreams/hearth-truth.md`.
+
+## D-039 Small truths from rounds 3 and 4
+- **Date:** 2026-12-13
+- **Status:** Stands
+- **Decision:** (a) Placing a building outside the warm light warns in frost and needs a second confirm; the first costs nothing. (b) Pause has no cooldown: only the press that closed a panel is swallowed until released; on touch Pause opens on the button's click. (c) Escape closes one panel layer at a time. (d) The first mistimed offer in a player's first meadow is free and says why, once. (e) On touch a tap on a Hollow strikes it (tap to walk walks into reach first). (f) Settings has Effects: Full or Light; Light drops drifting blight air and pollen and keeps two frost lights, for slow GPUs. (g) The hearth autosaves 10 s after a change, otherwise every 60 s. (h) Homecoming advice has one source, `game/run.ts` `suggest()`. (i) The GitHub e2e workflow runs by hand only; the gate is the local suite.
+- **Why:** Each came from a cold review, a failing test or a measured cost. None has been tried by a person on a phone or a pad.
+- **Source:** `docs/workstreams/{expedition-truth,shell-polish,hearth-truth,round4-polish}.md`.
+

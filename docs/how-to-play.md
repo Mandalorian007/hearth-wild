@@ -47,7 +47,8 @@ Hold the device sideways. There are three ways to walk; pick one in Settings, un
   round. When there is no way, the ring turns dashed and says "No way there": tap somewhere
   else. Tap to walk works at the hearth and on the road; in a meadow the free stick takes over.
 
-The buttons are under your other thumb. **Strike** is the big one: hold it to keep swinging.
+The buttons are under your other thumb. **Strike** is the big one: hold it to keep swinging. You can also tap a Hollow
+to strike it.
 A gold button appears beside it when you stand by something you can use, and names the job
 ("Gather", "Light", "Open"). When it says "hold", keep your thumb on it until the gold ring
 fills; a thumb that slides a little off the button still counts. **Eat** shows how many
@@ -117,6 +118,7 @@ can turn back and answer later.
 - **Text size:** 100%, 115%, 130% or 150%. Every screen fits at every size.
 - **Reduce motion** stills the page turns, the glows and the drifting marks.
 - **Screen shake** can be turned off.
+- **Effects:** Full, or Light for a slower device (less drifting air on the road).
 - **Touch** (only on a device with a touch screen): how you walk, how solid the buttons look,
   left-handed buttons, and the buzz.
 - **Reset story** erases the story on this device and keeps your settings. It asks first.
