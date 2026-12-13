@@ -11,7 +11,15 @@ export {
   runStage,
   type StageResult,
 } from './bot';
-export { hollowsLeft, type WardenGuard, wardenGuard, wardenPhase, wardenPhases } from './facts';
+export {
+  hollowsLeft,
+  isHarm,
+  type WardenGuard,
+  wardenGuard,
+  wardenPhase,
+  wardenPhases,
+  wardenRoundLeft,
+} from './facts';
 export type { BandShape, CircleShape, ConeShape, Shape } from './geom';
 export { pointInShape } from './geom';
 export { type CombatOptions, createCombat, MAX_STEP, NO_INPUT, stepCombat } from './sim';

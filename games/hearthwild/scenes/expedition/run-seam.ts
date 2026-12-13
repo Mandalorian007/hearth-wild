@@ -70,6 +70,26 @@ export function openRun(ctx: GameCtx, destination: DestinationId): ExpeditionRun
   return { kit: defaultKit(destination), carry: null };
 }
 
+/** What earlier stages of this run already banked (loot and Light), so the HUD keeps showing it. */
+export interface Banked {
+  loot: Partial<Stock>;
+  light: number;
+}
+
+/**
+ * The loot and Light banked by the stages before this one in the run now under way (empty at a
+ * run's first stage, or on a dev route with no run behind it).
+ */
+export function bankedSoFar(ctx: GameCtx, destination: DestinationId): Banked {
+  if (import.meta.env.DEV) {
+    const q = new URLSearchParams(location.search);
+    if (q.get('scene') === 'expedition' && q.get('kit') !== 'save') return { loot: {}, light: 0 };
+  }
+  const run = ctx.save.get().run;
+  if (!run || run.destination !== destination) return { loot: {}, light: 0 };
+  return { loot: { ...run.loot }, light: run.light };
+}
+
 /** What this stage hands back, read from the sim as it stands. */
 export function resultOf(s: CombatState): StageResult {
   const t = s.traveller;

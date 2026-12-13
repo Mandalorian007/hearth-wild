@@ -72,9 +72,22 @@ function pickTarget(s: CombatState, input: CombatInput, range: number): Hollow |
   const a = TRAVELLER.autoAim;
   readWish(s, input);
   const dir = Math.atan2(wish.y, wish.x);
+  // A Warden that can be hurt and is within a swing and its step-in is always the target: the
+  // flits and the companion at its side never pull the staff away from it.
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  if (w && isLive(w) && !w.shielded) {
+    const d = Math.hypot(w.x - t.x, w.y - t.y) - w.radius;
+    const off = Math.abs(angleDiff(Math.atan2(w.y - t.y, w.x - t.x), dir));
+    if (
+      d <= Math.min(range, TRAVELLER.strikeReach + TRAVELLER.stepIn.distance) &&
+      off < Math.PI / 2
+    )
+      return w;
+  }
   let best: Hollow | null = null;
   let bestScore = Number.POSITIVE_INFINITY;
   for (const h of s.hollows) {
+    // Only what is in the fight: never a broken Hollow, a kneeling Warden or a stilled companion.
     if (!isLive(h)) continue;
     const dx = h.x - t.x;
     const dy = h.y - t.y;
@@ -105,8 +118,16 @@ function faceToward(s: CombatState, x: number, y: number): void {
 function takeAim(s: CombatState, input: CombatInput, range: number): Hollow | null {
   const t = s.traveller;
   const best = range > 0 ? pickTarget(s, input, range) : null;
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const pointing =
+    (input.aim !== null && Math.hypot(input.aim.x, input.aim.y) > 0.001) ||
+    Math.hypot(input.moveX, input.moveY) > 0.1;
   if (best) faceToward(s, best.x, best.y);
-  else {
+  else if (range > 0 && !pointing && w && isLive(w)) {
+    // A strike with no one in reach and no direction given turns toward the Warden, never
+    // toward a stilled companion that happens to stand where the traveller last faced.
+    faceToward(s, w.x, w.y);
+  } else {
     readWish(s, input);
     t.fx = wish.x;
     t.fy = wish.y;

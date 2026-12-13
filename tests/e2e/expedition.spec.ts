@@ -223,6 +223,8 @@ test.describe('expedition', () => {
     // The prompt says the key and the thing, and that it is a hold.
     await expect(root).toHaveAttribute('data-prompt', 'gather');
     await expect(root.locator('.hwx-prompt')).toContainText(/Hold .+ to gather \w+/);
+    // The key is drawn as a key, where the words name it.
+    await expect(root.locator('.hwx-prompt .hw-key[data-for="keys"]')).toBeVisible();
     await shot(page, 'expedition-gather');
 
     // A tap alone picks nothing: the ring starts, then drains away.
@@ -311,8 +313,48 @@ test.describe('expedition', () => {
     const root = expedition(page);
     await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 60_000 });
     await expect(root.locator('.hwx-pip').first()).toBeVisible();
+    // One strip says it all: the name, the round and the bar in one card, and the objective
+    // chip steps aside while it shows.
+    await expect(root.locator('.hwx-warden')).toHaveCount(1);
+    await expect(root.locator('.hwx-warden .hwx-guard')).toBeVisible();
+    await expect(root.locator('.hwx-warden .hwx-round')).toHaveText(/^Round \d of \d$/);
+    await expect(root.locator('.hw-objective')).toBeHidden();
     await expect.poll(() => fact(page, 'telegraphs'), { timeout: 60_000 }).toBeGreaterThan(0);
+    // Gale's dash is drawn as its own frost lane before it comes.
+    await expect(root).toHaveAttribute('data-attack', 'wardenDash', { timeout: 60_000 });
     await shot(page, 'expedition-warden');
+  });
+
+  test('a second round starts on a full bar', async ({ page }) => {
+    test.setTimeout(240_000);
+    await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
+    const root = expedition(page);
+    await expect(root.locator('.hwx-round')).toHaveText('Round 2 of 2', { timeout: 200_000 });
+    const bar = root.locator('.hwx-guard > span');
+    const width = async () => {
+      const [inner, outer] = await Promise.all([
+        bar.evaluate((el) => el.getBoundingClientRect().width),
+        root.locator('.hwx-guard').evaluate((el) => el.clientWidth),
+      ]);
+      return inner / outer;
+    };
+    // A new round says so, and its bar begins whole (or near it: the bot may already land one).
+    await expect(root.locator('.hwx-round')).toHaveAttribute('data-new', '');
+    await expect.poll(width).toBeGreaterThan(0.75);
+  });
+
+  test('a blessing pressed while it cools says it is not ready yet', async ({ page }) => {
+    await boot(page, url('dest=shalefall&stage=1&seed=7'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const slot = root.locator('.hwx-slot[data-slot="0"]');
+    await expect(slot).toHaveAttribute('data-state', 'ready');
+    await tap(page, 'Digit1');
+    await expect(slot).toHaveAttribute('data-state', 'cooling');
+    await page.waitForTimeout(600);
+    await tap(page, 'Digit1');
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.slot.cooling');
+    await expect(root.locator('.hwx-prompt')).toContainText('is not ready yet');
   });
 
   test('the Warden wears the gold name, and when the ring breaks it is yours', async ({ page }) => {

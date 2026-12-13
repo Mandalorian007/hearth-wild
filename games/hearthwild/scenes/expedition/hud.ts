@@ -5,7 +5,6 @@
  */
 import { h } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
-import { RESOURCE_LABELS } from '../../content/lines/hearth';
 import { blessingName, regionName } from '../../content/lines/ui';
 import { STAGES } from '../../content/regions';
 import type { Action } from '../../game/actions';
@@ -18,6 +17,7 @@ import {
   wardenGuard,
   wardenPhase,
   wardenPhases,
+  wardenRoundLeft,
 } from '../../rules/combat';
 import { MAX_SLOTS, type ResourceId } from '../../rules/types';
 import {
@@ -30,6 +30,8 @@ import {
   padLabel,
   promptChip,
 } from '../../ui/kit';
+import { lootLine } from './carry';
+import type { Banked } from './run-seam';
 import { ensureSceneStyles } from './styles';
 
 const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
@@ -57,6 +59,8 @@ interface SlotEl {
   root: HTMLElement;
   tag: HTMLElement;
   state: string;
+  /** The blessing is dimmed (its keeper hungry or tired): it works, a tier lower. */
+  dimmed: boolean;
   cd: number;
 }
 
@@ -123,6 +127,7 @@ export class Hud {
   private phaseShown = -1;
   private brokenShown = -1;
   private wardenShown = false;
+  private roundT = 0;
   private lightShown = -1;
   private lootShown = '';
   private promptShown = '';
@@ -148,6 +153,8 @@ export class Hud {
   constructor(
     private readonly ctx: GameCtx,
     s: CombatState,
+    /** Loot and Light banked by the run's earlier stages: the carry line counts them too. */
+    private readonly banked: Banked = { loot: {}, light: 0 },
   ) {
     ensureSceneStyles();
     const screen = mountScreen(ctx, 'expedition');
@@ -190,16 +197,17 @@ export class Hud {
     );
     const tl = h('div', { class: 'hwx-tl' }, this.flameRow, pack, statusRow);
 
-    // Top centre: the one objective, and the Warden's ring when there is one.
+    // Top centre: the one objective; on a Warden's ground, one strip in its place that says
+    // everything about the fight: whose ring, which round, how much is left, whether hits count.
+    this.guardNote.setAttribute('role', 'status');
     this.warden = h(
       'div',
       { class: 'hwx-warden', 'data-hide': '' },
-      this.wardenName,
+      h('div', { class: 'hwx-warden-head' }, this.wardenName, this.pips, this.round),
       this.guard,
-      h('div', { class: 'hwx-phase' }, this.pips, this.round),
+      this.guardNote,
     );
-    this.guardNote.setAttribute('role', 'status');
-    const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden, this.guardNote);
+    const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden);
 
     // Top right: where you are and what you carry home.
     const dest = s.stage.destination;
@@ -268,7 +276,7 @@ export class Hud {
         carried++;
       }
       row.append(root);
-      if (open) this.slots.push({ root, tag, state: '', cd: -1 });
+      if (open) this.slots.push({ root, tag, state: '', dimmed: false, cd: -1 });
     }
     const blessings = h(
       'div',
@@ -310,7 +318,7 @@ export class Hud {
       h('span', { class: 'hwx-sweep' }),
       keyGlyph(this.ctx, action),
     );
-    return { root, tag: root, state: '', cd: -1 };
+    return { root, tag: root, state: '', dimmed: false, cd: -1 };
   }
 
   /** A `data-*` fact on the screen root (tests and tools read these). */
@@ -398,6 +406,8 @@ export class Hud {
     if (show !== this.wardenShown) {
       this.wardenShown = show;
       setAttr(this.warden, 'data-hide', !show);
+      // The strip names the Warden and the goal: the objective chip would only say it twice.
+      setAttr(this.objective.element, 'data-hide', show);
       if (boss?.boss) {
         const id = boss.boss.warden;
         this.wardenName.textContent = line(`warden.${id}.name`);
@@ -416,7 +426,8 @@ export class Hud {
     }
     if (boss?.boss) {
       const quiet = boss.state === 'kneel';
-      const g = quiet ? 0 : Math.round((Math.max(0, boss.hp) / boss.maxHp) * 200);
+      // This round's bar: full when the round starts, empty when it ends (rules: wardenRoundLeft).
+      const g = quiet ? 0 : Math.round(wardenRoundLeft(s) * 200);
       if (g !== this.guardShown) {
         this.guardShown = g;
         this.guard.style.setProperty('--v', String(g / 200));
@@ -436,6 +447,11 @@ export class Hud {
           setAttr(pips[i] as HTMLElement, 'data-broken', i < phase);
           setAttr(pips[i] as HTMLElement, 'data-now', i === phase);
         }
+        // A new round: the strip says so, so a full bar again is no surprise.
+        if (phase > 0 && !quiet) {
+          setAttr(this.round, 'data-new', true);
+          this.roundT = 3;
+        }
         this.fact('phase', phase);
       }
       if (boss.boss.ringsBroken.length !== this.brokenShown) {
@@ -448,7 +464,7 @@ export class Hud {
     const guard: WardenGuard = show ? wardenGuard(s) : 'absent';
     let note = '';
     if (guard === 'shell' || guard === 'wick') note = guard;
-    else if (guard === 'open' && companionStands(s)) note = 'open';
+    else if (guard === 'open') note = companionStands(s) ? 'open' : 'hits';
     if (note !== this.noteShown) {
       this.noteShown = note;
       setAttr(this.guardNote, 'data-hide', note === '');
@@ -461,34 +477,39 @@ export class Hud {
     }
     this.fact('guard', guard);
 
-    if (t.light !== this.lightShown) {
-      this.lightShown = t.light;
-      this.light.textContent = String(t.light);
+    const light = t.light + this.banked.light;
+    if (light !== this.lightShown) {
+      this.lightShown = light;
+      this.light.textContent = String(light);
     }
 
-    // Slots: ready, cooling (a sweep), dimmed, or active (Stone Skin while the shell holds).
+    // Slots: ready, cooling (a sweep) or active (Stone Skin while the shell holds). A dimmed
+    // blessing still casts (a tier lower, never below I), so it keeps its sweep and its glow;
+    // `data-dimmed` only greys its picture and the tag says so.
     for (let i = 0; i < this.slots.length; i++) {
       const el = this.slots[i]!;
       const slot = t.slots[i];
       let state = 'empty';
       let cd = 0;
+      const dimmed = !!slot?.dimmed;
       if (slot) {
         const up = slot.blessing === 'stoneSkin' && t.shieldHits > 0;
-        if (slot.dimmed) state = 'dimmed';
-        else if (up) state = 'active';
+        if (up) state = 'active';
         else if (slot.cooldown > 0) {
           state = 'cooling';
           cd = Math.ceil((slot.cooldown / Math.max(0.01, slot.cooldownMax)) * 48) / 48;
         } else state = 'ready';
       }
-      if (state !== el.state) {
+      if (state !== el.state || dimmed !== el.dimmed) {
         el.state = state;
+        el.dimmed = dimmed;
         el.root.dataset.state = state;
+        setAttr(el.root, 'data-dimmed', dimmed);
         const word =
-          state === 'dimmed'
-            ? line('ui.hud.blessingDimmed')
-            : state === 'active'
-              ? line('expedition.slot.active')
+          state === 'active'
+            ? line('expedition.slot.active')
+            : dimmed
+              ? line('ui.hud.blessingDimmed')
               : '';
         el.tag.textContent = word;
         setAttr(el.tag, 'data-hide', word === '');
@@ -510,6 +531,10 @@ export class Hud {
     if (this.captionT > 0) {
       this.captionT -= dt;
       if (this.captionT <= 0) setAttr(this.captionEl, 'data-hide', true);
+    }
+    if (this.roundT > 0) {
+      this.roundT -= dt;
+      if (this.roundT <= 0) setAttr(this.round, 'data-new', false);
     }
     if (this.chipT > 0) {
       this.chipT -= dt;
@@ -547,17 +572,13 @@ export class Hud {
   }
 
   /** What was gathered: the pack line grows. */
-  gathered(loot: Partial<Record<ResourceId, number>>): void {
-    let text = '';
-    for (const id of Object.keys(loot) as ResourceId[]) {
-      const n = loot[id] ?? 0;
-      if (n > 0) text += ` · ${n} ${RESOURCE_LABELS[id].toLowerCase()}`;
-    }
+  gathered(loot: Partial<Record<ResourceId, number>>, pulse = true): void {
+    const text = lootLine(this.banked.loot, loot);
     if (text !== this.lootShown) {
       this.lootShown = text;
       this.loot.textContent = text;
     }
-    this.pulse();
+    if (pulse) this.pulse();
   }
 
   /** The flame is low: the dark closes in round the page (never frost: nothing here harms). */
@@ -653,7 +674,15 @@ export class Hud {
       delete this.root.dataset.prompt;
       return;
     }
-    const el = action ? promptChip(this.ctx, action, text, tone) : chip(text, tone);
+    // "Hold {key} to gather wood": the key's own glyph sits where the line names it (touch reads
+    // the glyph and names its button there). Without a {key}, the glyph leads.
+    const at = action ? text.indexOf('{key}') : -1;
+    let el: HTMLElement;
+    if (action && at >= 0) {
+      el = chip(h('span', null, text.slice(0, at)), tone);
+      el.classList.add('hw-prompt');
+      el.append(keyGlyph(this.ctx, action), h('span', null, text.slice(at + 5)));
+    } else el = action ? promptChip(this.ctx, action, text, tone) : chip(text, tone);
     el.setAttribute('role', 'status');
     // The hold so far goes on the chip itself (touch reads it there, as at the hearth).
     if (this.holdShown > 0) el.style.setProperty('--hold', String(this.holdShown));
@@ -699,6 +728,29 @@ export class Hud {
     if (v === this.veilShown) return;
     this.veilShown = v;
     this.veil.style.opacity = String(v);
+  }
+
+  /**
+   * How far the touch controls reach into the frame from its bottom corners, in design px (zero
+   * when the hands are hidden). Read from the touch layer's CSS lengths twice a second: things
+   * the scene places itself (the arrow) keep out of these.
+   */
+  readonly keep = { lw: 0, lh: 0, rw: 0, rh: 0 };
+  private keepT = 0;
+
+  touchKeep(dt: number): void {
+    this.keepT -= dt;
+    if (this.keepT > 0) return;
+    this.keepT = 0.5;
+    const ov = this.root.closest<HTMLElement>('.tc-overlay');
+    const w = this.ctx.surface.canvas.getBoundingClientRect().width;
+    const k = w > 0 ? 1920 / w : 0;
+    const px = (name: string): number =>
+      ov ? (Number.parseFloat(ov.style.getPropertyValue(name)) || 0) * k : 0;
+    this.keep.lw = px('--hw-touch-left-w');
+    this.keep.lh = px('--hw-touch-left-h');
+    this.keep.rw = px('--hw-touch-right-w');
+    this.keep.rh = px('--hw-touch-right-h');
   }
 
   /** The gold arrow toward the way on when it is off the page; frame px, or hidden. */

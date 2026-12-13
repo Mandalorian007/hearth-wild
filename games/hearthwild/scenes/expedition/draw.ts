@@ -10,7 +10,15 @@ import { EL } from '../../art/ink';
 import { BLESSING_META, ECHO_SECONDS, TIDE_WALL, TRAVELLER } from '../../content/blessings';
 import { GATHER } from '../../content/gather';
 import { WARDEN_DEFS } from '../../content/wardens';
-import type { CombatState, Hazard, Hollow, Shape, Telegraph } from '../../rules/combat';
+import {
+  type BandShape,
+  type CombatState,
+  type Hazard,
+  type Hollow,
+  isHarm,
+  type Shape,
+  type Telegraph,
+} from '../../rules/combat';
 import type { ResourceId } from '../../rules/types';
 import { GATHER_RING, holdRing } from '../hold-ring';
 
@@ -57,6 +65,15 @@ type Opts = SpriteOpts & { alpha: number; hop: number; sortY: number };
  * called is drawn in a pale warm tint, so only harm is ever cold.
  */
 const WARM_WIND = '#f3dfa2';
+/** Bramble thicket: bark and dry cane, warm-dark, never frost. */
+const BRAMBLE_BARK = '#3b2f26';
+const BRAMBLE_CANE = '#7a5d44';
+const BRAMBLE_STEP = 110;
+/** Arrowheads down a Warden's dash lane. */
+const RUSH_HEADS = 4;
+const fract = (v: number): number => v - Math.floor(v);
+const BRAMBLE_CULL_X = 1100;
+const BRAMBLE_CULL_Y = 680;
 function yours(element: keyof typeof EL): string {
   return element === 'wind' ? WARM_WIND : EL[element];
 }
@@ -110,6 +127,21 @@ const SHAPES: Record<string, Body> = {
 /** A Warden holds its ring in one hand: out at rest, high on the windup, low on the blow. */
 const WARDEN_SHAPE = body(74, 140, 31, 135);
 const SHAPE_DEFAULT = body(0, 60, 0, 120);
+/**
+ * A Warden is drawn larger than the rules' body: it is the one figure the fight is about, and
+ * its painted sprite is smaller than its companion's. Draw only (reach and contact unchanged).
+ */
+export const WARDEN_DRAW = 1.7;
+/** How big a Hollow is drawn: its own scale, and a Warden's extra size. */
+export function drawScale(h: Hollow): number {
+  const scale = h.scale || 1;
+  return h.boss && WARDEN_DEFS[h.boss.warden].element ? scale * WARDEN_DRAW : scale;
+}
+/** How tall a Warden (or the Ringwright) stands as drawn, feet to head, world px. */
+export function drawnTall(h: Hollow): number {
+  const el = h.boss ? WARDEN_DEFS[h.boss.warden].element : null;
+  return (el ? WARDEN_SHAPE.tall : (SHAPES.ringwright?.tall ?? 150)) * drawScale(h);
+}
 function shapeOf(sprite: string): Body {
   return SHAPES[sprite] ?? (sprite.startsWith('warden.') ? WARDEN_SHAPE : SHAPE_DEFAULT);
 }
@@ -138,6 +170,9 @@ export interface View {
   ringX: number;
   ringY: number;
 }
+
+/** How grey a boulder in the way is drawn, so it never reads as stone to gather. */
+const OBSTACLE_GREY = 0.75;
 
 const NODE_SPRITE: Record<ResourceId, string> = {
   berries: 'berryBush',
@@ -315,7 +350,10 @@ export class StageDraw {
       if (tg.t < 0) continue;
       const u = Math.min(1, tg.t / tg.duration);
       if (tg.attack === 'gust') this.wind(stage, tg, u, calm ? 0 : time);
-      else this.telegraph(stage, tg.shape, u);
+      else {
+        this.telegraph(stage, tg.shape, u);
+        if (tg.attack === 'wardenDash' && tg.shape.kind === 'band') this.rush(stage, tg.shape, u);
+      }
     }
     this.effectsGround(stage);
 
@@ -329,6 +367,8 @@ export class StageDraw {
       so.scale = o.r / 62;
       so.flip = i % 2 === 1;
       let sprite = this.obstacleSprite[i]!;
+      // A rock in the way is grey and dull: only stone to gather sits on a gold mark with a glow.
+      if (sprite === 'looseStone') so.grey = OBSTACLE_GREY;
       if (v.freed && this.obstacleWarm[i] !== sprite) {
         sprite = this.obstacleWarm[i]!;
         so.scale *= LIVING_SCALE;
@@ -394,8 +434,14 @@ export class StageDraw {
     let front = ty;
     for (const h of s.hollows) {
       if (h.broken || h.y <= ty) continue;
-      const reach = h.radius + (h.boss ? 150 : 110) * (h.scale || 1);
-      if (Math.abs(h.x - tx) < reach && h.y - ty < reach && h.y + 1 > front) front = h.y + 1;
+      // As wide as the body is drawn, and as tall: a tall Hollow just below the traveller would
+      // otherwise paint its head over them.
+      const scale = drawScale(h);
+      const tall = this.mark(h).shape.tall * scale;
+      // A long body (a deer, a brute) is drawn about half as wide as it is tall.
+      const reach = Math.max(h.radius + (h.boss ? 150 : 110) * scale, tall * 0.55);
+      if (Math.abs(h.x - tx) < reach && h.y - ty < Math.max(reach, tall) && h.y + 1 > front)
+        front = h.y + 1;
     }
     so.sortY = front;
     stage.sprite('hero', tx, ty, so);
@@ -499,7 +545,7 @@ export class StageDraw {
     const y = m.py + (h.y - m.py) * alpha + m.ky;
     const so = this.so;
     reset(so);
-    const scale = h.scale || 1;
+    const scale = drawScale(h);
     so.scale = scale;
     so.flip = h.fx < 0;
     so.phase = m.phase;
@@ -533,7 +579,8 @@ export class StageDraw {
       // The traveller is drawn over a Warden it stands in front of: the Warden's edge still
       // shows through, in frost, so its shape (and its wind-up) is never lost behind you.
       const wide = (h.radius + 110) * scale;
-      if (Math.abs(this.tx - x) < wide && this.ty >= y - 10 && this.ty - y < RIM_NEAR) {
+      const near = Math.max(RIM_NEAR, m.shape.tall * scale);
+      if (Math.abs(this.tx - x) < wide && Math.abs(this.ty - y) < near) {
         const a = so.alpha;
         so.alpha = a * RIM_ALPHA;
         stage.fx.rim(sprite, x, y, so);
@@ -621,12 +668,13 @@ export class StageDraw {
     }
 
     // A small bar for anything that takes more than a swing or two; the Warden's is in the HUD.
+    // Thick enough to read on a phone: an ink case and the frost left in it.
     if (!h.boss && h.kind !== 'wick' && h.hp < h.maxHp) {
-      const w = 26 * scale + 16;
-      const by = y - tall - 14 - lift;
+      const w = 30 * scale + 26;
+      const by = y - tall - 18 - lift;
       const f = Math.max(0, h.hp / h.maxHp);
-      stage.fx.streak(x - w, by, x + w, by, 10, INK, 0.8);
-      if (f > 0) stage.fx.streak(x - w, by, x - w + 2 * w * f, by, 6, FROST, 1);
+      stage.fx.streak(x - w - 3, by, x + w + 3, by, 20, INK, 0.9);
+      if (f > 0) stage.fx.streak(x - w, by, x - w + 2 * w * f, by, 12, FROST, 1);
     }
   }
 
@@ -737,6 +785,28 @@ export class StageDraw {
     }
   }
 
+  /**
+   * A Warden's dash: frost arrowheads down its lane, filling from the Warden toward the end, so
+   * the lane reads as "it rushes this way" even where the Warden's own body covers its start.
+   */
+  private rush(stage: Stage, sh: BandShape, u: number): void {
+    const nx = -sh.dy;
+    const ny = sh.dx;
+    const arm = Math.min(sh.half, 56);
+    for (let i = 1; i <= RUSH_HEADS; i++) {
+      const k = i / (RUSH_HEADS + 1);
+      const lit = u >= k * 0.9;
+      const a = lit ? 1 : 0.6;
+      const w = (lit ? 10 : 6) * U;
+      const cx = sh.x + sh.dx * sh.len * k;
+      const cy = sh.y + sh.dy * sh.len * k;
+      const bx = cx - sh.dx * arm;
+      const by = cy - sh.dy * arm;
+      stage.fx.streak(bx + nx * arm, by + ny * arm, cx, cy, w, FROST, a);
+      stage.fx.streak(bx - nx * arm, by - ny * arm, cx, cy, w, FROST, a);
+    }
+  }
+
   private hazard(stage: Stage, hz: Hazard, time: number): void {
     const sh = hz.shape;
     const arming = hz.armIn > 0;
@@ -746,6 +816,8 @@ export class StageDraw {
       if (hz.kind === 'gale') {
         const hex = hz.friendly ? WARM_WIND : FROST;
         stage.fx.streak(sh.x, sh.y, x1, y1, sh.half * 2, hex, hz.friendly ? 0.22 : 0.3);
+      } else if (!isHarm(hz)) {
+        this.brambleBand(stage, sh.x, sh.y - sh.half, x1, sh.y + sh.half);
       } else {
         stage.ground.telegraphLine(sh.x, sh.y, x1, y1, sh.half * 2, arming ? 0 : 1);
       }
@@ -781,6 +853,36 @@ export class StageDraw {
         const hex = hz.friendly ? WARM_WIND : FROST;
         stage.ground.ring(x, y, r, r, hex, 2 * U, 6 * U, 6 * U, time * 60, hz.friendly ? 0.6 : 0.9);
         break;
+      }
+    }
+  }
+
+  /**
+   * A bramble strip: dead thorn, drawn as a thicket of dark tangles in ink and bark. It slows; it is
+   * not harm, so no frost. A row of denser tangles marks each edge so you can see where it begins
+   * and ends. Only the cells near the view are drawn (about 50 cells, 5 marks each, at most).
+   */
+  private brambleBand(stage: Stage, x0: number, y0: number, x1: number, y1: number): void {
+    const step = BRAMBLE_STEP;
+    const cx = this.tx;
+    const cy = this.ty;
+    for (let gx = x0 + step / 2, i = 0; gx < x1; gx += step, i++) {
+      const edge = gx - x0 < step || x1 - gx < step;
+      for (let gy = y0 + step / 2, j = 0; gy < y1; gy += step, j++) {
+        if (Math.abs(gx - cx) > BRAMBLE_CULL_X || Math.abs(gy - cy) > BRAMBLE_CULL_Y) continue;
+        // A fixed jitter per cell, so the thicket does not crawl.
+        const h = fract(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453);
+        const k = fract(h * 91.7);
+        const x = gx + (h - 0.5) * step * 0.6;
+        const y = gy + (k - 0.5) * step * 0.5;
+        stage.ground.dab(x, y, step * 0.85, step * 0.5, BRAMBLE_BARK, 0.6, 0.6);
+        // Canes: open arcs that cross, in ink with a bark core, and thorn knots along them.
+        const r = (edge ? 46 : 38) + k * 10;
+        const o = h * 0.6;
+        stage.ground.ring(x, y, r, r * 0.5, INK, 3.4 * U, 0, 0, 0, 0.9, 0.42 + o * 0.3);
+        stage.ground.ring(x, y, r, r * 0.5, BRAMBLE_CANE, 1.4 * U, 0, 0, 0, 0.9, 0.42 + o * 0.3);
+        stage.ground.ring(x + 18, y + 10, r * 0.7, r * 0.4, INK, 3 * U, 0, 0, 0, 0.85, 0.35);
+        stage.ground.dab(x - r * 0.6, y - r * 0.3, 4.5, 4.5, INK, 0.9);
       }
     }
   }
