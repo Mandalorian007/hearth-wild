@@ -377,3 +377,17 @@ code as it is.
 - **Decision:** A control, slot, counter, row or key hint appears only when it can be used, and arrives as a `showMoment` that says what it does. Words may promise (a cost may name tonics); controls may not. Applies to the tonics row in the store, the Plans and Ledger buttons before the first keeper, shut blessing slots on the bar, the pack chip, gear rows whose makers are not home, and How to play rows.
 - **Why:** The player: "Tonics are shown from beginning, but don't seem to work till pelican or something?" A tonic needs the third keeper and a still (day 6.6).
 - **Source:** `docs/design/no-carry.md`.
+
+## D-055 Goods are in the store as they are made; hauling is a picture
+- **Date:** 2026-12-13
+- **Status:** Accepted; builds after craft-r7 merges (amends D-053)
+- **Decision:** What a building makes counts in the store at once. No goods wait at buildings, no keeper has a hauling job, no dusk load, and no one's work stops to carry. Creatures are still drawn carrying bundles to the store as a building produces (a picture only, no rule). The first keeper's role becomes its building's work alone. Rates are retuned so the ideal story's milestones stay within 0.1 day of today's and goods do not pile up (the design measured 431 goods against 300 with rates unchanged). The Hollow's snuffing and anything else that read "goods waiting" is redesigned or removed with numbers.
+- **Why:** The player, a second time: "The hauling of materials is messy with each pet being busy working needs some consideration. players shouldn't have to move materials."
+- **Source:** `docs/workstreams/_round8.md`; table in `docs/design/no-carry.md`.
+
+## D-056 One card per place, one menu
+- **Date:** 2026-12-13
+- **Status:** Accepted; design in `docs/design/menus.md` (round 8)
+- **Decision:** The gold button at a building or its keeper always opens that place's one card (who works here, what it makes, what it needs, and the player's few actions as buttons). No contextual verb that changes between see, check and help. One menu, opened one way, holds every page (gear, keepers, plans, ledger, the hearthstone, how to play, settings) in one frame with the same controls. Gear worn and gear that can be made are separate sights.
+- **Why:** The player: "The situational items for see pet/check building/help with thing are tricky. seeing what player has gear wise vs what can be crafted is confusing. Have a clean, clear, intuitive menu system."
+- **Source:** `docs/workstreams/_round8.md`.

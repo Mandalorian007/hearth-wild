@@ -15,3 +15,19 @@ The player's words, whole:
 - `design-r8a` (docs only): no-carry and nothing-before-it-works: measure, design, exact plan. → `docs/design/no-carry.md`
 - `design-r8b` (docs only): road traversal variety. → `docs/design/traversal.md`
 - Build lanes follow once craft-r7 and wardens-r7 are merged (they own the same files).
+
+## The fifth playtest (same day)
+
+> The hauling of materials is messy with each pet being busy working needs some consideration. players shouldn't have to move materials. The situational items for see pet/check building/help with thing are tricky. seeing what player has gear wise vs what can be crafted is confusing. Have a clean, clear, intuitive menu system.
+
+### What the PM takes from it
+
+4. **Hauling is not a job anyone has to manage.** What a building makes is in the store as it is made. Creatures are still seen carrying (a picture of the hearth at work), but no keeper's work stops for it, no goods wait anywhere, and the player never moves or thinks about moving materials. The hauler role goes; rates are retuned so the story's pacing holds. (Amends D-053.)
+5. **One thing to do at each place.** Walking up to a building or its keeper and pressing the gold button always opens the same single card for that place: who works here, what it makes, what it needs, and the few things the player can do, as buttons on the card. No verb that changes with the situation.
+6. **What I have and what I can make are two different sights.** Gear worn is one clear picture; what can be made next, what it costs and what is missing is another, never mixed.
+7. **One menu.** A single menu, opened one way from anywhere at home, with a small fixed set of pages that look and work alike (the same place for the title, the tabs, the close button, the same keys, pad buttons and touch targets). Every panel in the game follows it.
+
+### Lanes
+- `design-r8c` (docs only): the menu system, place cards, and has/can-make, with wireframes. → `docs/design/menus.md`
+- `hearth-r8` (build, after craft-r7 merges): D-053 as amended, D-054, place cards.
+- `menus-r8` (build, after design-r8c and craft-r7).
