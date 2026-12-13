@@ -14,6 +14,7 @@ import {
 } from '@thunderclap-engine/engine/save';
 import type { HearthState } from '../rules/hearth';
 import { hasStarted, newProgress, type ProgressState, repairProgress } from '../rules/progress';
+import { defaultTouchSettings, repairTouchSettings, type TouchSettings } from './actions';
 import { isHearthState } from './kit';
 import { type RunBank, repairRun } from './run';
 
@@ -23,7 +24,7 @@ export const SAVE_VERSION = 1;
 
 export const TEXT_SCALES = [100, 115, 130, 150] as const;
 
-export interface Settings {
+export interface Settings extends TouchSettings {
   /** Text size, percent (one of TEXT_SCALES). */
   textScale: number;
   /** null follows the system setting; true/false is the player's own choice. */
@@ -44,6 +45,7 @@ export const defaultSettings = (): Settings => ({
   textScale: 100,
   reducedMotion: null,
   screenShake: true,
+  ...defaultTouchSettings(),
 });
 
 export const defaultSave = (): SaveData => ({
@@ -70,6 +72,7 @@ export function repairSettings(raw: unknown): Settings {
     textScale: nearest,
     reducedMotion: typeof r.reducedMotion === 'boolean' ? r.reducedMotion : null,
     screenShake: typeof r.screenShake === 'boolean' ? r.screenShake : d.screenShake,
+    ...repairTouchSettings(r),
   };
 }
 

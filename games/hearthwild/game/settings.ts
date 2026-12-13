@@ -1,6 +1,8 @@
 /**
- * Settings: text scale, reduced motion, screen shake. Stored in the save's `settings`; volumes
- * live in the engine mixer's own slot (`mixerKey`). `apply` pushes the values into the page.
+ * Settings: text scale, reduced motion, screen shake, and the touch choices (how to move,
+ * left-handed, button opacity, buzz: `TouchSettings` in `./actions`, read by `ui/touch.ts`
+ * through `get()` and `onChange`). Stored in the save's `settings`; volumes live in the engine
+ * mixer's own slot (`mixerKey`). `apply` pushes the values into the page.
  */
 
 import { defaultSettings, type SaveData, type Settings } from './save';

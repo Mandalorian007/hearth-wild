@@ -1,16 +1,20 @@
 /**
- * The game by touch only, on a landscape phone (844×390) and a tablet (1180×820): fingers on
- * the screen, no key and no mouse. Start a story, walk with the left thumb, hold Use, strike,
- * pause and resume, fight on the road, and turn the device.
+ * The game by touch only, on landscape phones (844×390, 932×430) and a tablet (1180×820):
+ * fingers on the screen, no key and no mouse. Start a story, walk with the left thumb, hold
+ * Use, strike, pause and resume, fight on the road, and turn the device; then each way of
+ * moving (free stick, fixed stick, tap to walk), left-handed, and the touch rows in Settings.
  *
  * Fingers are real touch events (CDP `Input.dispatchTouchEvent`), so two can be down at once:
  * the thumb on the stick while the other hand taps a button.
  */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
+import { action, boot, DEV_URL, panel, SCREENS_DIR, screen, shot } from './helpers';
 
 const PHONE = { width: 844, height: 390 };
+const BIG_PHONE = { width: 932, height: 430 };
 const TABLET = { width: 1180, height: 820 };
 
 test.use({ hasTouch: true, isMobile: true, viewport: PHONE });
@@ -33,9 +37,24 @@ class Fingers {
     return new Fingers(await page.context().newCDPSession(page));
   }
 
-  private send(type: 'touchStart' | 'touchMove' | 'touchEnd'): Promise<unknown> {
+  private send(
+    type: 'touchStart' | 'touchMove' | 'touchEnd',
+    timestamp?: number,
+  ): Promise<unknown> {
     const touchPoints = [...this.down].map(([id, p]) => ({ id, x: p.x, y: p.y }));
-    return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints, timestamp });
+  }
+
+  /**
+   * A quick tap: down and up 80 ms apart by the events' own clocks. (Headless Chromium can
+   * take a few hundred ms to acknowledge a touch start, which would read as a hold.)
+   */
+  async tap(id: number, x: number, y: number): Promise<void> {
+    const t = Date.now() / 1000;
+    this.down.set(id, { x, y });
+    await this.send('touchStart', t);
+    this.down.delete(id);
+    await this.send('touchEnd', t + 0.08);
   }
 
   async press(id: number, x: number, y: number): Promise<void> {
@@ -182,7 +201,7 @@ async function expectHudClear(page: Page, chips: string): Promise<void> {
   const hits = await page.evaluate((selector) => {
     const out: string[] = [];
     const buttons = [...document.querySelectorAll<HTMLElement>('.hw-tb')].filter(
-      (el) => el.offsetParent !== null,
+      (el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden',
     );
     for (const chip of document.querySelectorAll<HTMLElement>(selector)) {
       if (chip.offsetParent === null) continue;
@@ -200,7 +219,76 @@ async function expectHudClear(page: Page, chips: string): Promise<void> {
   expect(hits).toEqual([]);
 }
 
+type TouchPatch = Partial<{
+  touchMove: 'float' | 'fixed' | 'tap';
+  touchLeft: boolean;
+  touchOpacity: number;
+  touchHaptics: boolean;
+}>;
+
+/** Change a touch setting the way the Settings page does (dev build only). */
+async function setTouch(page: Page, patch: TouchPatch): Promise<void> {
+  await page.evaluate((p) => {
+    (window as unknown as { __hw: { settings: { set(p: unknown): void } } }).__hw.settings.set(p);
+  }, patch);
+}
+
+/** Where a world point is on the glass (dev build only). */
+async function onGlass(page: Page, wx: number, wy: number): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ([x, y]) => {
+      type P = { x: number; y: number };
+      const hw = (
+        window as unknown as {
+          __hw: {
+            camera: { worldToScreen(x: number, y: number, z: number): P };
+            surface: { logicalToClient(x: number, y: number): P };
+          };
+        }
+      ).__hw;
+      const s = hw.camera.worldToScreen(x, y, 0);
+      const c = hw.surface.logicalToClient(s.x, s.y);
+      return { x: c.x, y: c.y };
+    },
+    [wx, wy] as const,
+  );
+}
+
+/** The world point under a place on the glass (dev build only). */
+async function toWorld(page: Page, cx: number, cy: number): Promise<{ x: number; y: number }> {
+  return page.evaluate(
+    ([x, y]) => {
+      type P = { x: number; y: number };
+      const hw = (
+        window as unknown as {
+          __hw: {
+            camera: { screenToWorld(x: number, y: number): P };
+            surface: { clientToLogical(x: number, y: number): P };
+          };
+        }
+      ).__hw;
+      const l = hw.surface.clientToLogical(x, y);
+      const w = hw.camera.screenToWorld(l.x, l.y);
+      return { x: w.x, y: w.y };
+    },
+    [cx, cy] as const,
+  );
+}
+
+/** A quick tap on the glass. */
+async function tapGlass(page: Page, fingers: Fingers, x: number, y: number): Promise<void> {
+  // Down and straight up: a tap is short (under TAP_MS), however slow the frames are.
+  await fingers.tap(5, x, y);
+  await frames(page);
+}
+
+const ROAD = `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`;
+
 test.describe('touch', () => {
+  test.beforeAll(() => {
+    mkdirSync(join(SCREENS_DIR, 'touch-arpg'), { recursive: true });
+  });
+
   test('the first visit by touch: start, walk, hold, tap, strike, pause', async ({ page }) => {
     test.setTimeout(150_000);
     await boot(page);
@@ -227,15 +315,35 @@ test.describe('touch', () => {
     await expect(root).toHaveAttribute('data-step', 'lightHearthstone');
     const use = hand(page, 'interact');
     await expect(use).toHaveAttribute('data-live', '');
-    await expect(use).toContainText('light');
+    await expect(use).toBeVisible();
+    await expect(use).toContainText('Light');
     await expect(use).toContainText('hold');
-    await expect(root.locator('.hw-hearth-prompt')).toContainText('Use');
+    await expect(use).toHaveAttribute('data-hold', '');
+    // The prompt names the button as it reads.
+    await expect(root.locator('.hw-hearth-prompt')).toContainText('to light the hearthstone');
+    await expect(root.locator('.hw-hearth-prompt .hw-key[data-for="touch"]')).toHaveText('Light');
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
     await shot(page, 'touch-844-hearth-hold');
 
-    // Hold it to light the stone.
-    await fingers.pressOn(1, use);
+    // Hold it to light the stone, with the walking thumb still resting on the glass. The
+    // finger slides a little off the button on the way, and the hold goes on: the ring fills.
+    await fingers.press(0, 130, 290);
+    const box = await use.boundingBox();
+    if (!box) throw new Error('no Use button');
+    const ux = box.x + box.width / 2;
+    const uy = box.y + box.height / 2;
+    await fingers.press(1, ux, uy);
+    await expect(use).toHaveAttribute('data-down', '');
+    await fingers.move(1, ux - box.width / 2 - 24, uy - 10);
+    await expect(use).toHaveAttribute('data-down', '');
+    await expect
+      .poll(() => use.evaluate((el) => Number(el.style.getPropertyValue('--hold'))))
+      .toBeGreaterThan(0.2);
+    await shot(page, 'touch-844-hearth-holding');
     await expect(root).toHaveAttribute('data-lit', '1');
     await fingers.lift(1);
+    await fingers.lift(0);
     await expect(root).toHaveAttribute('data-step', 'pickBerries');
 
     // Pick berries: a tap each.
@@ -274,6 +382,17 @@ test.describe('touch', () => {
       return hero !== null && Math.hypot(hero[0] - foe[0], hero[1] - foe[1]) < 190;
     });
     await shot(page, 'touch-844-hearth-strike');
+    // A finger that slides far off Strike lets go; sliding back on presses again.
+    const sb = await hand(page, 'strike').boundingBox();
+    if (!sb) throw new Error('no Strike button');
+    await fingers.press(2, sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await expect(hand(page, 'strike')).toHaveAttribute('data-down', '');
+    await fingers.move(2, sb.x - 140, sb.y - 60);
+    await expect(hand(page, 'strike')).not.toHaveAttribute('data-down', '');
+    await fingers.move(2, sb.x + sb.width / 2, sb.y + sb.height / 2);
+    await expect(hand(page, 'strike')).toHaveAttribute('data-down', '');
+    await fingers.lift(2);
+    await expect(hand(page, 'strike')).not.toHaveAttribute('data-down', '');
     for (let i = 0; i < 20 && (await data(root, 'step')) === 'strikeHollow'; i++) {
       await tapHand(page, fingers, 'strike');
       await page.waitForTimeout(330);
@@ -484,6 +603,346 @@ test.describe('touch', () => {
     await page.setViewportSize(PHONE);
     await expect(turn).toBeHidden();
     await expect(action(page, 'new-story')).toBeVisible();
+  });
+
+  test('the free stick: starts under the thumb, follows it, walks and runs', async ({ page }) => {
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    const pad = page.locator('.hw-touch-pad');
+    const stick = page.locator('.hw-touch-stick');
+    const at = () =>
+      stick.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+    await expect(pad).toHaveAttribute('data-move', 'float');
+    // Before the first drag a faint ring shows where a thumb may rest.
+    await expect(stick).toHaveAttribute('data-rest', '');
+    // Nothing is in reach, so there is no Use button to wonder about.
+    if ((await data(root, 'prompt')) === '') {
+      await expect(hand(page, 'interact')).toBeHidden();
+    }
+    await shot(page, 'touch-arpg/844-road-free-stick-rest');
+
+    const fingers = await Fingers.on(page);
+    // The stick appears where the thumb lands, anywhere on the left.
+    await fingers.press(0, 250, 150);
+    await expect(stick).not.toHaveAttribute('data-rest', '');
+    await expect.poll(async () => Math.round((await at()).x)).toBe(250);
+    expect(Math.round((await at()).y)).toBe(150);
+    // A small lean walks; the rim runs.
+    const speed = async (): Promise<number> => {
+      const a = await fact('tx');
+      await page.waitForTimeout(500);
+      return (await fact('tx')) - a;
+    };
+    await fingers.move(0, 250 + 20, 150);
+    await page.waitForTimeout(150);
+    const slow = await speed();
+    await fingers.move(0, 250 + 56, 150);
+    await page.waitForTimeout(150);
+    const fast = await speed();
+    expect(slow).toBeGreaterThan(10);
+    expect(fast).toBeGreaterThan(slow * 1.6);
+    // Dragged far past the rim, the stick comes along: the thumb stays one radius from centre.
+    await fingers.move(0, 370, 150);
+    await expect.poll(async () => Math.round((await at()).x)).toBe(370 - 56);
+    await shot(page, 'touch-arpg/844-road-free-stick');
+    // So turning back is a short pull, not a long one.
+    await fingers.move(0, 370 - 56 - 50, 150);
+    await expect(root).toHaveAttribute('data-face', 'left');
+    await fingers.lift(0);
+    await expect(stick).toHaveAttribute('data-rest', '');
+    // The resting ring has done its job: it is gone after the first use.
+    await expect(stick).toHaveCSS('opacity', '0');
+
+    // The right side of the field does not start a stick.
+    const x0 = await fact('tx');
+    await fingers.press(0, 500, 150);
+    await fingers.move(0, 560, 150);
+    await page.waitForTimeout(400);
+    expect(await fact('tx')).toBe(x0);
+    await fingers.lift(0);
+  });
+
+  test('the fixed stick: pinned in the corner, and only there', async ({ page }) => {
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'fixed' });
+    const pad = page.locator('.hw-touch-pad');
+    const stick = page.locator('.hw-touch-stick');
+    await expect(pad).toHaveAttribute('data-move', 'fixed');
+    await expect(stick).toBeVisible();
+    const box = await stick.boundingBox();
+    if (!box) throw new Error('no stick');
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    expect(cx).toBeLessThan(140);
+    expect(cy).toBeGreaterThan(PHONE.height - 140);
+    expect(box.y + box.height).toBeLessThanOrEqual(PHONE.height);
+    await shot(page, 'touch-arpg/844-road-fixed-stick');
+
+    const fingers = await Fingers.on(page);
+    const x0 = await fact('tx');
+    await fingers.press(0, cx, cy);
+    await fingers.move(0, cx + 200, cy);
+    await expect.poll(() => fact('tx')).toBeGreaterThan(x0 + 120);
+    // It did not follow the thumb.
+    const after = await stick.boundingBox();
+    expect(after?.x).toBeCloseTo(box.x, 0);
+    // The other hand strikes while the thumb walks.
+    await tapHand(page, fingers, 'strike');
+    await expect(root).toHaveAttribute('data-face', 'right');
+    await fingers.lift(0);
+
+    // A thumb far from the stick does not take it.
+    const x1 = await fact('tx');
+    await fingers.press(0, 300, 90);
+    await fingers.move(0, 360, 90);
+    await page.waitForTimeout(400);
+    expect(await fact('tx')).toBe(x1);
+    await fingers.lift(0);
+  });
+
+  test('tap to walk: a tap goes there, a hold steers, a tap on a thing uses it', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    const pad = page.locator('.hw-touch-pad');
+    const mark = page.locator('.hw-touch-mark');
+    await expect(pad).toHaveAttribute('data-move', 'tap');
+    await expect(page.locator('.hw-touch-stick')).toBeHidden();
+    await expect(page.locator('.hw-touch-hint')).toContainText('Tap the ground to walk');
+    await expect(mark).toBeHidden();
+    await shot(page, 'touch-arpg/844-road-tap-hint');
+
+    const fingers = await Fingers.on(page);
+    // A tap: a gold mark on the ground, and the traveller walks to it and stops.
+    await page.waitForTimeout(600);
+    await page.evaluate(() => {
+      const el = document.querySelector('.hw-touch-mark');
+      if (!el) return;
+      const w = window as unknown as { __markShown: number };
+      w.__markShown = 0;
+      new MutationObserver(() => {
+        if (!(el as HTMLElement).hidden) w.__markShown += 1;
+      }).observe(el, { attributes: true, attributeFilter: ['hidden'] });
+    });
+    const x0 = await fact('tx');
+    const tapAt = { x: 330, y: (await onGlass(page, x0, await fact('ty'))).y };
+    const there = await toWorld(page, tapAt.x, tapAt.y);
+    expect(there.x).toBeGreaterThan(x0 + 150);
+    await tapGlass(page, fingers, tapAt.x, tapAt.y);
+    await expect.poll(() => fact('tx')).toBeGreaterThan(x0 + 60);
+    await expect(page.locator('.hw-touch-hint')).toBeHidden();
+    // It walks on with no finger down and stops on the place (or, with a Hollow in reach, a
+    // strike's step short of it), and the mark goes out.
+    await expect.poll(() => fact('tx'), { timeout: 15_000 }).toBeGreaterThan(there.x - 200);
+    await expect(mark).toBeHidden();
+    expect(
+      await page.evaluate(() => (window as unknown as { __markShown: number }).__markShown),
+    ).toBeGreaterThan(0);
+    await page.waitForTimeout(400);
+    const stopped = await fact('tx');
+    const short = (await fact('target')) >= 0 ? 200 : 60;
+    expect(there.x - stopped).toBeLessThanOrEqual(short);
+    expect(there.x - stopped).toBeGreaterThanOrEqual(-20);
+    await page.waitForTimeout(300);
+    expect(await fact('tx')).toBe(stopped);
+
+    // A hold steers for as long as the finger is down, and stops when it lifts.
+    const here = await onGlass(page, stopped, await fact('ty'));
+    await fingers.press(0, here.x - 150, here.y);
+    await expect(mark).toBeVisible();
+    await shot(page, 'touch-arpg/844-road-tap-walking');
+    await expect.poll(() => fact('tx')).toBeLessThan(stopped - 100);
+    await expect(root).toHaveAttribute('data-face', 'left');
+    // The other hand strikes while the finger steers.
+    await tapHand(page, fingers, 'strike');
+    await fingers.lift(0);
+    await page.waitForTimeout(250);
+    const rest = await fact('tx');
+    await page.waitForTimeout(300);
+    expect(await fact('tx')).toBe(rest);
+    await expect(mark).toBeHidden();
+
+    // A tap on something to gather walks to it and gathers it.
+    const nodes = await fact('nodes');
+    expect(nodes).toBeGreaterThan(0);
+    for (let i = 0; i < 12 && (await fact('nodes')) === nodes; i++) {
+      const p = await onGlass(page, await fact('nodex'), await fact('nodey'));
+      const x = Math.max(90, Math.min(PHONE.width - 240, p.x));
+      const y = Math.max(60, Math.min(PHONE.height - 40, p.y));
+      await tapGlass(page, fingers, x, y);
+      await page.waitForTimeout(1500);
+    }
+    expect(await fact('nodes')).toBeLessThan(nodes);
+  });
+
+  test('tap to walk: with Hollows about, a tap walks into reach and strikes', async ({ page }) => {
+    test.setTimeout(90_000);
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    const fingers = await Fingers.on(page);
+    // Walk on down the road by taps until the first Hollows stand up.
+    for (let i = 0; i < 30 && !((await fact('hollows')) > 0); i++) {
+      const p = await onGlass(page, (await fact('tx')) + 380, await fact('ty'));
+      await tapGlass(page, fingers, Math.min(p.x, PHONE.width - 260), p.y);
+      await page.waitForTimeout(900);
+    }
+    expect(await fact('hollows')).toBeGreaterThan(0);
+    // Tap ahead: the traveller closes in and swings without the Strike button being touched.
+    const hits = (await fact('hits')) || 0;
+    for (let i = 0; i < 40 && ((await fact('hits')) || 0) === hits; i++) {
+      const p = await onGlass(page, (await fact('tx')) + 140, await fact('ty'));
+      await tapGlass(page, fingers, Math.min(p.x, PHONE.width - 260), p.y);
+      await page.waitForTimeout(700);
+    }
+    expect((await fact('hits')) || 0).toBeGreaterThan(hits);
+    await shot(page, 'touch-arpg/844-road-tap-strike');
+  });
+
+  test('tap to walk at the hearth: tap the hearthstone, and the traveller lights it', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    const root = hearth(page);
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    await expect(root).toHaveAttribute('data-step', 'carryFlame');
+    await expect(root.locator('.hw-hearth-prompt')).toContainText('a tap on the ground');
+    await shot(page, 'touch-arpg/844-hearth-tap');
+    const fingers = await Fingers.on(page);
+    // Tap the gold marker (the hearthstone) until the traveller stands at it; the tap that
+    // arrives holds Use for the player, and the stone lights.
+    for (let i = 0; i < 6 && (await data(root, 'lit')) !== '1'; i++) {
+      const goal = await point(root, 'goal');
+      if (!goal) break;
+      const p = await onGlass(page, goal[0], goal[1]);
+      const x = Math.max(90, Math.min(PHONE.width - 240, p.x));
+      const y = Math.max(70, Math.min(PHONE.height - 50, p.y));
+      await tapGlass(page, fingers, x, y);
+      // Leave it be: a new touch would take the walk (and the hold) back.
+      await expect
+        .poll(() => data(root, 'lit'), { timeout: 6000 })
+        .toBe('1')
+        .catch(() => {});
+    }
+    await expect(root).toHaveAttribute('data-lit', '1', { timeout: 10_000 });
+  });
+
+  test('left-handed: the buttons on the left, the thumb on the right', async ({ page }) => {
+    await boot(page, ROAD);
+    const root = expedition(page);
+    const fact = async (name: string): Promise<number> => Number(await data(root, name));
+    await expect(hands(page)).toBeVisible();
+    const right = await hand(page, 'strike').boundingBox();
+    expect(right?.x).toBeGreaterThan(PHONE.width / 2);
+    await setTouch(page, { touchLeft: true, touchOpacity: 50 });
+    await expect(overlay(page)).toHaveAttribute('data-hand', 'left');
+    const left = await hand(page, 'strike').boundingBox();
+    expect(left?.x).toBeLessThan(120);
+    await expect(hand(page, 'strike')).toHaveCSS('opacity', '0.5');
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-meter, .hwx-pack, .hwx-tr > *, .hwx-prompt');
+    await shot(page, 'touch-arpg/844-road-left-handed');
+
+    const fingers = await Fingers.on(page);
+    const x0 = await fact('tx');
+    // The left side is the buttons' now: no stick starts there.
+    await fingers.press(0, 300, 120);
+    await fingers.move(0, 360, 120);
+    await page.waitForTimeout(400);
+    expect(await fact('tx')).toBe(x0);
+    await fingers.lift(0);
+    // The right side walks.
+    await fingers.press(0, 640, 200);
+    await fingers.move(0, 700, 200);
+    await expect.poll(() => fact('tx')).toBeGreaterThan(x0 + 100);
+    await fingers.lift(0);
+  });
+
+  test('Settings has the touch rows, and they are remembered', async ({ page }) => {
+    await boot(page, DEV_URL);
+    await action(page, 'settings').tap();
+    const settings = panel(page, 'hw-settings-panel');
+    await expect(settings).toBeVisible();
+    const rows = settings.locator('[data-touch-settings]');
+    await expect(rows).toHaveCount(1);
+    await rows.scrollIntoViewIfNeeded();
+    await expect(rows.locator('h3')).toHaveText('Touch');
+    await expect(rows.locator('[data-move="float"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.locator('[data-opacity="90"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.getByLabel('Left-handed buttons')).not.toBeChecked();
+    await expect(rows.getByLabel('Buzz on press')).toBeChecked();
+    await shot(page, 'touch-arpg/844-settings-touch');
+
+    await rows.locator('[data-move="fixed"]').tap();
+    await expect(rows.locator('[data-move="fixed"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.locator('[data-move="float"]')).toHaveAttribute('aria-pressed', 'false');
+    await rows.locator('[data-opacity="70"]').tap();
+    await rows.getByLabel('Left-handed buttons').check();
+    await rows.getByLabel('Buzz on press').uncheck();
+    const close = settings.getByRole('button', { name: 'Close' });
+    await close.scrollIntoViewIfNeeded();
+    await close.tap();
+    await expect(settings).toHaveCount(0);
+
+    // After a reload the page shows the same choices, and the road plays by them.
+    await page.reload();
+    await expect(page.locator('#app[data-ready="true"]')).toBeVisible();
+    await action(page, 'settings').tap();
+    await expect(rows.locator('[data-move="fixed"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.locator('[data-opacity="70"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(rows.getByLabel('Left-handed buttons')).toBeChecked();
+    await expect(rows.getByLabel('Buzz on press')).not.toBeChecked();
+
+    await boot(page, ROAD);
+    await expect(hands(page)).toBeVisible();
+    await expect(page.locator('.hw-touch-pad')).toHaveAttribute('data-move', 'fixed');
+    await expect(overlay(page)).toHaveAttribute('data-hand', 'left');
+    await expect(hand(page, 'strike')).toHaveCSS('opacity', '0.7');
+    const stick = await page.locator('.hw-touch-stick').boundingBox();
+    expect(stick?.x).toBeGreaterThan(PHONE.width - 200);
+  });
+
+  test('a bigger phone (932×430): the same buttons, thumb-sized and clear of the page', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(BIG_PHONE);
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(hearth(page)).toBeVisible();
+    await expect(hands(page)).toBeVisible();
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip');
+    await shot(page, 'touch-arpg/932-hearth-first');
+    await boot(page, `${DEV_URL}?scene=expedition&dest=greenwake&stage=1&seed=5`);
+    await expect(expedition(page)).toBeVisible();
+    await expect(page.locator('.hw-touch-blessings .hw-tb:visible')).toHaveCount(1);
+    await expectThumbSized(page);
+    await expectHudClear(page, '.hw-objective, .hw-meter, .hwx-pack, .hwx-tr > *, .hwx-prompt');
+    // Eat shows how many berries are in the pack.
+    await expect(hand(page, 'eat').locator('b')).toHaveText(/^\d+$/);
+    await shot(page, 'touch-arpg/932-road');
+    for (const move of ['fixed', 'tap'] as const) {
+      await setTouch(page, { touchMove: move });
+      await expect(page.locator('.hw-touch-pad')).toHaveAttribute('data-move', move);
+      await shot(page, `touch-arpg/932-road-${move}`);
+    }
   });
 
   test('a mouse and keyboard player never sees the hands', async ({ browser }) => {

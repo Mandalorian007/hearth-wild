@@ -1,15 +1,30 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIONS } from '../game/actions';
 import {
+  clusterLayout,
+  FIXED_REACH,
+  holdsButton,
+  inMoveZone,
   inputMode,
   pausePlace,
   promptHolds,
   promptVerb,
+  SLIDE_SLOP,
+  type Spot,
   STICK_RADIUS,
+  Stick,
   stickVector,
+  TAP_ARRIVE,
+  TAP_SLOW,
+  TAP_STUCK,
+  TapWalk,
   TOUCH_BUTTONS,
   TouchState,
+  tapIntent,
+  tapSteer,
   touchLabel,
+  touchUnit,
+  verbIcon,
 } from './touch';
 
 const slot = (name: (typeof TOUCH_BUTTONS)[number]): number => TOUCH_BUTTONS.indexOf(name);
@@ -167,5 +182,257 @@ describe('pausePlace', () => {
     );
     expect(at.right).toBe(12);
     expect(at.top).toBeGreaterThan(150);
+  });
+});
+
+describe('Stick', () => {
+  it('starts under the thumb and gives nothing until the thumb moves', () => {
+    const s = new Stick(56);
+    s.begin(120, 300);
+    expect([s.ox, s.oy]).toEqual([120, 300]);
+    expect(s.v).toEqual([0, 0]);
+    s.move(122, 301, true);
+    expect(s.v).toEqual([0, 0]); // inside the dead zone
+  });
+
+  it('is analog: a walk near the centre, full speed at the rim', () => {
+    const s = new Stick(56);
+    s.begin(100, 100);
+    s.move(100 + 22, 100, true);
+    expect(s.v[0]).toBeGreaterThan(0.2);
+    expect(s.v[0]).toBeLessThan(0.5);
+    s.move(100 + 56, 100, true);
+    expect(s.v[0]).toBe(1);
+    expect(s.v[1]).toBe(0);
+  });
+
+  it('follows a thumb that drags past its rim, so turning back is one radius away', () => {
+    const s = new Stick(56);
+    s.begin(100, 200);
+    s.move(300, 200, true);
+    expect(s.ox).toBeCloseTo(244);
+    expect(s.oy).toBeCloseTo(200);
+    expect(s.kx).toBeCloseTo(56);
+    expect(s.v[0]).toBe(1);
+    // Pull back one radius: standing. A little more: walking the other way.
+    s.move(244, 200, true);
+    expect(s.v).toEqual([0, 0]);
+    s.move(200, 200, true);
+    expect(s.v[0]).toBeLessThan(-0.5);
+    expect(s.ox).toBeCloseTo(244);
+  });
+
+  it('stays put when pinned: the knob stops at the rim, the centre does not move', () => {
+    const s = new Stick(56);
+    s.begin(120, 310, 92, 308);
+    expect([s.ox, s.oy]).toEqual([92, 308]);
+    expect(s.v[0]).toBeGreaterThan(0); // the thumb landed right of centre: already leaning
+    s.move(400, 308, false);
+    expect([s.ox, s.oy]).toEqual([92, 308]);
+    expect(s.kx).toBeCloseTo(56);
+    expect(s.v[0]).toBe(1);
+    expect(FIXED_REACH).toBeGreaterThan(1);
+  });
+
+  it('gives nothing once the thumb lifts', () => {
+    const s = new Stick(56);
+    s.begin(10, 10);
+    s.move(90, 10, true);
+    s.end();
+    expect(s.active).toBe(false);
+    expect(s.v).toEqual([0, 0]);
+    s.move(200, 10, true);
+    expect(s.v).toEqual([0, 0]);
+  });
+
+  it('takes the left 45% of the screen, or the right 45% left-handed', () => {
+    expect(inMoveZone(100, 844, false)).toBe(true);
+    expect(inMoveZone(379, 844, false)).toBe(true);
+    expect(inMoveZone(381, 844, false)).toBe(false);
+    expect(inMoveZone(700, 844, false)).toBe(false);
+    expect(inMoveZone(700, 844, true)).toBe(true);
+    expect(inMoveZone(100, 844, true)).toBe(false);
+  });
+});
+
+describe('tap to move', () => {
+  it('steers straight at the tapped place, at full speed when far', () => {
+    const v: [number, number] = [0, 0];
+    expect(tapSteer(0, 0, 600, 0, v)).toBe(false);
+    expect(v).toEqual([1, 0]);
+    tapSteer(0, 0, 0, -600, v);
+    expect(v[0]).toBeCloseTo(0);
+    expect(v[1]).toBe(-1);
+  });
+
+  it('slows near the place and stops on it', () => {
+    const v: [number, number] = [0, 0];
+    tapSteer(0, 0, TAP_SLOW - 60, 0, v);
+    expect(v[0]).toBeLessThan(1);
+    expect(v[0]).toBeGreaterThan(0.4); // never so slow the traveller reads as standing
+    expect(tapSteer(0, 0, TAP_ARRIVE - 1, 0, v)).toBe(true);
+    expect(v).toEqual([0, 0]);
+  });
+
+  it('walks until it arrives', () => {
+    const w = new TapWalk();
+    expect(w.step(0, 0, 0.016)).toBe('idle');
+    w.to(400, 0);
+    let x = 0;
+    let res = w.step(x, 0, 0.016);
+    for (let i = 0; i < 400 && res === 'walking'; i++) {
+      x += w.v[0] * 330 * 0.016;
+      res = w.step(x, 0, 0.016);
+    }
+    expect(res).toBe('arrived');
+    expect(Math.abs(400 - x)).toBeLessThanOrEqual(TAP_ARRIVE);
+    expect(w.active).toBe(false);
+    expect(w.v).toEqual([0, 0]);
+  });
+
+  it('gives up when the traveller makes no progress', () => {
+    const w = new TapWalk();
+    w.to(400, 0);
+    let res = w.step(0, 0, 0.1);
+    let t = 0.1;
+    while (res === 'walking' && t < 5) {
+      res = w.step(0, 0, 0.1);
+      t += 0.1;
+    }
+    expect(res).toBe('blocked');
+    expect(t).toBeGreaterThanOrEqual(TAP_STUCK);
+    expect(t).toBeLessThan(TAP_STUCK + 0.3);
+  });
+
+  it('keeps walking when the target moves under a held finger', () => {
+    const w = new TapWalk();
+    w.to(400, 0);
+    w.step(0, 0, 0.016);
+    w.to(0, 400);
+    expect(w.step(0, 0, 0.016)).toBe('walking');
+    expect(w.v[0]).toBeCloseTo(0);
+    expect(w.v[1]).toBe(1);
+  });
+
+  it('stops short and strikes when a Hollow is in reach', () => {
+    const w = new TapWalk();
+    w.to(400, 0);
+    expect(w.step(250, 0, 0.016, 190)).toBe('arrived');
+    expect(tapIntent('expedition', 2, false, false)).toBe('strike');
+    expect(tapIntent('expedition', 2, true, false)).toBe('strike');
+  });
+
+  it('uses what is in reach on arriving, but never sets a plan down', () => {
+    expect(tapIntent('expedition', 0, true, false)).toBe('use');
+    expect(tapIntent('hearth', 0, true, false)).toBe('use');
+    expect(tapIntent('hearth', 0, true, true)).toBe('none');
+    expect(tapIntent('hearth', 0, false, false)).toBe('none');
+    expect(tapIntent('hearth', 3, false, false)).toBe('none');
+  });
+});
+
+describe('holding a button', () => {
+  it('keeps the hold while the finger slides a little off the rim', () => {
+    const r = 31;
+    expect(holdsButton(0, 0, r)).toBe(true);
+    expect(holdsButton(r + 20, 0, r)).toBe(true);
+    expect(holdsButton(0, -(r + SLIDE_SLOP - 1), r)).toBe(true);
+  });
+
+  it('lets go when the finger slides far away', () => {
+    const r = 31;
+    expect(holdsButton(r + SLIDE_SLOP + 1, 0, r)).toBe(false);
+    expect(holdsButton(80, 80, r)).toBe(false);
+  });
+
+  it('presses again only once the finger is back on the button', () => {
+    const r = 31;
+    expect(holdsButton(r + 10, 0, r, 0)).toBe(false);
+    expect(holdsButton(r - 1, 0, r, 0)).toBe(true);
+  });
+
+  it('pictures the verb', () => {
+    expect(verbIcon('Gather')).toBe('gather');
+    expect(verbIcon('greet')).toBe('talk');
+    expect(verbIcon('Light')).toBe('light');
+    expect(verbIcon('')).toBe('use');
+    expect(verbIcon('frobnicate')).toBe('use');
+  });
+});
+
+describe('clusterLayout', () => {
+  const views = [
+    { width: 844, height: 390 },
+    { width: 932, height: 430 },
+    { width: 667, height: 375 },
+    { width: 1180, height: 820 },
+  ];
+  const each = (fn: (spots: Spot[], view: { width: number; height: number }) => void): void => {
+    for (const view of views) {
+      for (const left of [false, true]) {
+        for (const big of ['strike', 'interact'] as const) {
+          fn(clusterLayout(view, left, [], big), view);
+        }
+      }
+    }
+  };
+
+  it('sizes the buttons for a thumb: 52 to 76 px, and Strike half as big again', () => {
+    expect(touchUnit({ width: 844, height: 390 })).toBeCloseTo(54.6);
+    expect(touchUnit({ width: 932, height: 430 })).toBeCloseTo(60.2);
+    expect(touchUnit({ width: 1180, height: 820 })).toBe(76);
+    expect(touchUnit({ width: 568, height: 320 })).toBe(52);
+    const spots = clusterLayout({ width: 844, height: 390 }, false, []);
+    expect(spots[1]!.size).toBeCloseTo(81.9);
+    expect(spots[0]!.size).toBeCloseTo(62.79);
+  });
+
+  it('keeps every button at least 48 px and inside the view', () => {
+    each((spots, view) => {
+      expect(spots).toHaveLength(8);
+      for (const s of spots) {
+        expect(s.size).toBeGreaterThanOrEqual(48);
+        expect(s.x - s.size / 2).toBeGreaterThanOrEqual(8);
+        expect(s.x + s.size / 2).toBeLessThanOrEqual(view.width - 8);
+        expect(s.y - s.size / 2).toBeGreaterThanOrEqual(8);
+        expect(s.y + s.size / 2).toBeLessThanOrEqual(view.height - 8);
+      }
+    });
+  });
+
+  it('leaves a gap between every two buttons', () => {
+    each((spots) => {
+      for (let i = 0; i < spots.length; i++) {
+        for (let j = i + 1; j < spots.length; j++) {
+          const a = spots[i]!;
+          const b = spots[j]!;
+          const gap = Math.hypot(a.x - b.x, a.y - b.y) - a.size / 2 - b.size / 2;
+          expect(gap, `${i} and ${j}`).toBeGreaterThanOrEqual(4);
+        }
+      }
+    });
+  });
+
+  it('puts the big button in the bottom right corner, or the bottom left left-handed', () => {
+    const view = { width: 844, height: 390 };
+    const right = clusterLayout(view, false, []);
+    const left = clusterLayout(view, true, []);
+    expect(right[1]!.x).toBeGreaterThan(view.width - 80);
+    expect(right[1]!.y).toBeGreaterThan(view.height - 80);
+    expect(left[1]!.x).toBeLessThan(80);
+    for (let i = 0; i < 8; i++) {
+      expect(left[i]!.x).toBeCloseTo(view.width - right[i]!.x);
+      expect(left[i]!.y).toBeCloseTo(right[i]!.y);
+    }
+    // In the meadow there is no fighting: Use takes the corner.
+    expect(clusterLayout(view, false, [], 'interact')[0]!.x).toBeCloseTo(right[1]!.x);
+  });
+
+  it('reuses the spots it is given', () => {
+    const out: Spot[] = [];
+    clusterLayout({ width: 844, height: 390 }, false, out);
+    const first = out[0];
+    clusterLayout({ width: 932, height: 430 }, true, out);
+    expect(out[0]).toBe(first);
   });
 });

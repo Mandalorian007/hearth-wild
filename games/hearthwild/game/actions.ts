@@ -92,3 +92,48 @@ export const BINDINGS: Record<Action, Binding[]> = {
 
 /** Keys that still reach the game while a plain DOM button has focus (back and navigation). */
 export const BUTTON_KEYS = ['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
+// ── Touch options (stored in the save's settings; the touch layer in ui/touch.ts reads them) ──
+
+/** How the left thumb walks: a stick where it lands, a pinned stick, or taps on the ground. */
+export const TOUCH_MOVES = ['float', 'fixed', 'tap'] as const;
+export type TouchMove = (typeof TOUCH_MOVES)[number];
+
+/** How solid the on-screen buttons are, percent. */
+export const TOUCH_OPACITIES = [50, 70, 90, 100] as const;
+
+export interface TouchSettings {
+  /** Movement on touch (one of TOUCH_MOVES). */
+  touchMove: TouchMove;
+  /** Left-handed: the buttons on the left, the walking thumb on the right. */
+  touchLeft: boolean;
+  /** Button opacity, percent (one of TOUCH_OPACITIES). */
+  touchOpacity: number;
+  /** A short buzz under a pressed button, where the device can. */
+  touchHaptics: boolean;
+}
+
+export const defaultTouchSettings = (): TouchSettings => ({
+  touchMove: 'float',
+  touchLeft: false,
+  touchOpacity: 90,
+  touchHaptics: true,
+});
+
+/** Make any loaded value valid touch settings (bad fields fall back to the defaults). */
+export function repairTouchSettings(raw: unknown): TouchSettings {
+  const d = defaultTouchSettings();
+  if (typeof raw !== 'object' || raw === null) return d;
+  const r = raw as Record<string, unknown>;
+  const move = TOUCH_MOVES.find((m) => m === r.touchMove) ?? d.touchMove;
+  const want = typeof r.touchOpacity === 'number' ? r.touchOpacity : d.touchOpacity;
+  const opacity = TOUCH_OPACITIES.reduce((a, b) =>
+    Math.abs(b - want) < Math.abs(a - want) ? b : a,
+  );
+  return {
+    touchMove: move,
+    touchLeft: typeof r.touchLeft === 'boolean' ? r.touchLeft : d.touchLeft,
+    touchOpacity: opacity,
+    touchHaptics: typeof r.touchHaptics === 'boolean' ? r.touchHaptics : d.touchHaptics,
+  };
+}
