@@ -237,3 +237,17 @@ code as it is.
 - **Decision:** The title shows "Edition v<version> · <commit7>" from the build's `__APP_VERSION__` and `__APP_COMMIT__`, never a branch name. Walking home is asked once, by the pause panel (`Panels.walkHome`), with "Stay" as the focused answer.
 - **Why:** A tester must be able to say which build they played; a way home must never be one stray press away or asked twice.
 - **Source:** `docs/workstreams/shell-truth.md`, `docs/workstreams/build-hygiene.md`.
+
+## D-036 Befriending is reading the creature, not holding a button
+- **Date:** 2026-12-13
+- **Status:** Stands. Replaces the hold-and-release ring of the first build; keeps D-020 and D-021's promise that the meadow can never lock.
+- **Decision:** The creature turns between looking away and curious, with a tell before each turn. A tap of Use on the curious look, within reach, is a good offer; a mistimed offer wastes the berry and can startle it; walking at it while it looks away startles it. Berries come from the pack, and an open hand works when the pack is empty. A rising floor under trust means patience alone makes a friend in about 100 s; reading well takes about 30 s. Each keeper has its own temperament. The meadow gives no bonus at the hearth.
+- **Why:** Player: "Catpuring pets with berries is too... one dimensional needs signals or timing or something to the game". Times are from scripts over 60 seeds; no person has been timed.
+- **Source:** `docs/workstreams/befriend-depth.md`.
+
+## D-037 Walking home costs two days and the stage, and the question says so
+- **Date:** 2026-12-13
+- **Status:** Stands
+- **Decision:** Walking home from the road keeps what is carried, passes two days at the hearth and restarts the stage on return; finished stages stay cleared. The walk-home question states all of that before the answer.
+- **Why:** A cold review found the confirm hid the cost. The cost stays because the way home must be a choice, not a free heal.
+- **Source:** `docs/workstreams/cold-keys.md`, `docs/workstreams/expedition-truth.md`.

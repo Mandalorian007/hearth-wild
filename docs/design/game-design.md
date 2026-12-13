@@ -2,7 +2,7 @@
 
 Derived by the PM from [pitch.md](pitch.md). The pitch wins any conflict; record deliberate deviations in [../DECISIONS.md](../DECISIONS.md). The numbers here were checked against `games/hearthwild/content/` and `rules/` on 2026-12-12 and say what the code does; the data is the source of truth, and a number that changes there changes here. Where this page and the code disagree on intent, not on a number, it is listed under [Mismatches for the PM](#10-mismatches-for-the-pm) at the end.
 
-Two rules are being reworked and are described here as they are in the code today: gathering (becoming hold-to-gather everywhere) and befriending (becoming a read-the-creature timing game). The PM records both in DECISIONS when they land.
+Gathering is one hold everywhere (D-033) and befriending is a read-the-creature timing game (D-036); both are described here as built.
 
 ## 0. Pillars (judge every choice against these)
 
@@ -92,7 +92,7 @@ Each region is three **stages** on one painted backdrop family: two glades and t
 
 The **Warden** is a keeper who took a ring: a person, drawn like the traveller but frost-lit, using the *cold mirror* of the region's blessing, fighting beside their own Hollow companion (a large Hollow of the species you will befriend's kin). Break the Warden's ring (deplete their guard) and the fight ends: the ring cracks, the Warden kneels, the Hollow stills. Nobody is killed, ever.
 
-A Warden can always be hurt, except through Cairn's stone shell (two layers) or while a Wick lights it. A broken companion stays down for the rest of the fight and staggers its Warden for 3 s. Summons are finite: Wicks 2 a fight, Flits 3 calls of 2 with at most 4 standing (D-022). Guards: Gale 900, Briar 1050, Sluice 1400, Cairn 1450, Ashmother 1700, Glass 2200, the Ringwright 3000; the headless bot breaks Gale in about 42 s and the Ringwright in about 60 s.
+A Warden can always be hurt, except through Cairn's stone shell (two layers) or while a Wick lights it. A broken companion stays down for the rest of the fight and staggers its Warden for 3 s. Summons are finite: Wicks 2 a fight, Flits 3 calls of 2 with at most 4 standing (D-022). Guards: Gale 720, Briar 980, Sluice 1080, Cairn 1250, Ashmother 1500, Glass 2000, the Ringwright 2400; a careful headless bot breaks Gale in about 30 s and the Ringwright in about 46 s (D-032).
 
 | # | Region | Element | Warden | Cold mirror they use | New Hollow | Keeper freed |
 |---|---|---|---|---|---|---|
@@ -115,14 +115,16 @@ From the pause menu the traveller can walk home at any time and keeps what they 
 After a Warden breaks, the freed creature waits in a quiet meadow version of the region (warm palette). No fight, nothing thrown.
 
 - Walk near (within 420 px); prompt: **"Hold E to offer a berry"**. Holding sets the lantern down and crouches.
-- A **ring of trust** (gold dashed circle around the creature) closes while you hold *and the creature is calm*. The creature edges closer as it closes.
-- Every few seconds the creature **startles** (ears up, hops back, a small "!" flick, the ring turns from gold to pale). Keep holding through a startle (past 0.9 s of grace) and the ring springs open by a third; **let go** and wait a breath until it settles (ring turns gold again), then hold again. "Twigjack comes close, backs off, and comes close again."
-- Each keeper has a personality rhythm (Twigjack skittish and frequent; Kilnback slow and stubborn: long calm stretches but the ring closes slowly; Glimmoth is drawn in faster while your lantern is set down close…). Data-driven.
-- Costs one berry per offer, taken from the pack carried on the road; when the pack is empty the meadow's berry bush gives them for free, so it can never lock (D-021). It cannot be failed permanently; a full spring-open just starts over. Target: 30–50 s, succeeds for nearly everyone on the first or second try.
+- **Read it.** The creature turns between two looks on a seeded clock: *looking away* (wary) and *curious*. Each turn has a visible tell first. The look shows in a thought bubble (dots, or a berry), a mood chip beside the trust bar, an arc that times the look, and, for creatures drawn side-on, which way it faces.
+- **Offer on the curious look.** Tap Use within the reach ring while it is curious: it is glad, trust jumps and a streak builds. An offer at the wrong moment wastes the berry and can startle it. A line under the bar says why trust moved, every time.
+- **Mind your feet.** Walking toward it while it looks away startles it; standing still is safe and trust grows slowly on its own.
+- **Berries are the pack's.** Each offer spends one berry carried from the road. With none left you offer an open hand, which works, more slowly. Nothing at the hearth depends on how the meadow went.
+- **It cannot be failed.** A floor under trust rises from 20 s and reaches full at 100 s, so patience alone makes a friend. An attentive player takes about 30 s and 4 to 6 berries; a script that offers blindly takes 40 to 100 s (simulated over 60 seeds; no person has been timed).
+- **Each keeper has a temperament** (`content/befriend.ts`): how long it looks away, how easily it startles, how close you must stand. Grubble wants the berry set down, not held out.
 - Success: hearts, the creature's ember glows its element colour, a naming plate ("Twigjack — will haul for the hearth. Lends Gale Step."), and it follows you home.
 - Walking home before the creature trusts you leaves it waiting: the region stays unfreed, the Warden stays broken, and the next trip there opens on the meadow with no fight (D-020).
 
-The rhythms are `content/befriend.ts`. This section is the one being reworked (see the note at the top).
+The rules are `rules/befriend.ts`; the temperaments are `content/befriend.ts` (D-036).
 
 ## 5. The hearth
 
