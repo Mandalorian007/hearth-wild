@@ -1,26 +1,27 @@
 /**
- * The standard panels: pause, settings, how to play. All are modal parchment panels on
- * `ui.stack`, reachable from the title and from the pause panel in any scene.
+ * The book and its doors (docs/design/menus.md): Esc, the pad's Start and the Menu button open
+ * the one menu (`ui/menu.ts`) over the hearth and the road, and the game waits under it. The
+ * title opens the same frame with How to play and Settings. The map has no menu.
  */
 
 import type { Scene } from '@thunderclap-engine/engine/core';
 import type { Frame } from '@thunderclap-engine/engine/render';
-import {
-  focusableWithin,
-  h,
-  type PanelHandle,
-  slider,
-  toggle,
-} from '@thunderclap-engine/engine/ui';
+import { focusableWithin, h, type PanelHandle } from '@thunderclap-engine/engine/ui';
 import { AWAY_DAYS } from '../content/hearth';
 import { KEEPER_DEFS } from '../content/keepers';
 import { line } from '../content/lines';
-import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
-import { EFFECTS_LEVELS, TEXT_SCALES } from '../game/save';
-import { button, confirmPanel, keyboardLabel, keyGlyph, openPanel, padLabel, toast } from './kit';
-import { inputMode, promptVerb, touchLabel, touchSettingsSection } from './touch';
+import { button, glyphPair, openPanel } from './kit';
+import {
+  inkIcon,
+  type MenuHandle,
+  type MenuPage,
+  openMenu,
+  PAGE_HOWTO,
+  PAGE_SETTINGS,
+} from './menu';
+import { BOOK_PATH } from './touch';
 
 /** What a scene on the road adds to the pause panel's "walk home?" question. */
 export interface WalkHomeQuestion {
@@ -30,9 +31,22 @@ export interface WalkHomeQuestion {
   result?(): StageResult | undefined;
 }
 
+/** The pages a place adds to the book, read each time the book opens there. */
+export type MenuPages = () => readonly MenuPage[];
+
 export interface Panels {
-  /** Pause the game under a panel (resume, settings, how to play, walk home, title). */
-  pause(): void;
+  /**
+   * Open the book and hold the game still under it. `page`: the page to open on (a page the
+   * place does not have opens the usual one). Does nothing on the map, or with the book open.
+   */
+  pause(page?: string): void;
+  /**
+   * The place's own pages (the hearth's Gear, Hearth, Keepers, Plans), for as long as the scene
+   * lives. Returns the release. The newest provider is the one read.
+   */
+  pages(provider: MenuPages): () => void;
+  /** The open book, or null. A page that changed something calls `refresh()` and `retab()`. */
+  readonly book: MenuHandle | null;
   /**
    * The pause panel asks before it walks the traveller home. A scene on the road may give the
    * question its words and the result to bank, for as long as it lives:
@@ -44,6 +58,7 @@ export interface Panels {
    * in its own words and banks nothing extra.
    */
   walkHome(question: WalkHomeQuestion): () => void;
+  /** The book at Settings, or at How to play (the title's buttons; in play, the open book turns). */
   settings(): PanelHandle;
   howToPlay(): PanelHandle;
   /** Subscribe to the pause panel closing. Returns the unsubscriber. */
@@ -69,318 +84,6 @@ function walkHomeCost(ctx: GameCtx, meadow: boolean): HTMLElement {
     'p',
     { 'data-role': 'cost' },
     short ? `${cost} ${line('shell.pause.retreat.supper')}` : cost,
-  );
-}
-
-const pct = (v: number): string => `${Math.round(v * 100)}%`;
-
-const VOLUME_BUSES = ['master', 'music', 'sfx', 'ui'] as const;
-
-function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
-  const { audio, settings } = ctx;
-  const volumes = VOLUME_BUSES.map((bus) => {
-    // The engine's slider speaks its value to a screen reader; this shows it on the page too.
-    const readout = h('output', { 'aria-hidden': 'true' }, pct(audio.settings[bus].volume));
-    const row = slider(
-      line(`shell.settings.volume.${bus}`),
-      audio.settings[bus].volume,
-      (v) => {
-        audio.setVolume(bus, v);
-        readout.textContent = pct(v);
-      },
-      { min: 0, max: 1, step: 0.05, format: pct },
-    );
-    row.element.append(readout);
-    return row.element;
-  });
-
-  const scaleButtons = TEXT_SCALES.map((scale) => {
-    const b = button(ctx, `${scale}%`, () => {
-      settings.set({ textScale: scale });
-      syncScale();
-    });
-    b.dataset.scale = String(scale);
-    return b;
-  });
-  const syncScale = () => {
-    for (const b of scaleButtons) {
-      b.setAttribute('aria-pressed', String(Number(b.dataset.scale) === settings.get().textScale));
-    }
-  };
-  syncScale();
-  const scaleLabel = h('span', { id: 'hw-text-scale-label' }, line('shell.settings.textScale'));
-  const scaleRow = h(
-    'div',
-    { class: 'tc-field' },
-    scaleLabel,
-    h(
-      'div',
-      { class: 'hw-seg', role: 'group', 'aria-labelledby': 'hw-text-scale-label' },
-      ...scaleButtons,
-    ),
-  );
-
-  const motion = toggle(line('shell.settings.reducedMotion'), settings.reducedMotion, (on) =>
-    settings.set({ reducedMotion: on }),
-  );
-  const shake = toggle(line('shell.settings.screenShake'), settings.get().screenShake, (on) =>
-    settings.set({ screenShake: on }),
-  );
-
-  const effectButtons = EFFECTS_LEVELS.map((level) => {
-    const b = button(ctx, line(`shell.settings.effects.${level}`), () => {
-      settings.set({ effects: level });
-      syncEffects();
-    });
-    b.dataset.effects = level;
-    return b;
-  });
-  const syncEffects = () => {
-    for (const b of effectButtons) {
-      b.setAttribute('aria-pressed', String(b.dataset.effects === settings.get().effects));
-    }
-  };
-  syncEffects();
-  const effectsRow = h(
-    'div',
-    { class: 'tc-field' },
-    h('span', { id: 'hw-effects-label' }, line('shell.settings.effects')),
-    h(
-      'div',
-      { class: 'hw-seg', role: 'group', 'aria-labelledby': 'hw-effects-label' },
-      ...effectButtons,
-    ),
-  );
-
-  const reset = button(ctx, line('shell.settings.reset'), () =>
-    confirmPanel(ctx, {
-      title: line('shell.settings.resetTitle'),
-      body: line('shell.settings.resetBody'),
-      yes: line('shell.settings.resetYes'),
-      no: line('shell.settings.resetNo'),
-      onYes: () => {
-        ctx.ui.stack.clear();
-        ctx.flow.resetStory();
-        toast(ctx, line('shell.settings.resetDone'), 'info');
-      },
-    }),
-  );
-  reset.dataset.action = 'reset-story';
-
-  // The touch rows, only where there is a touch screen: a keyboard player has no use for them,
-  // and rows that are in the page but hidden would still be stops for the Tab key.
-  const root = ctx.ui.root;
-  // Played by touch, the touch rows come first: they are what a phone player came here for.
-  const touching = inputMode(ctx.input.lastDevice) === 'touch';
-  const touch = touching || 'touchable' in root.dataset;
-  const touchRows = touch ? [touchSettingsSection(ctx)] : [];
-
-  return h(
-    'div',
-    { class: 'hw-settings' },
-    ...(touching ? touchRows : []),
-    h('h3', null, line('shell.settings.sound')),
-    h('div', { class: 'hw-col' }, ...volumes),
-    h('h3', null, line('shell.settings.comfort')),
-    h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element, effectsRow),
-    ...(touching ? [] : touchRows),
-    // Stormwatch (D-058): its section, only while a hub is set. Off, the page has no such row.
-    ctx.stormwatch?.section() ?? null,
-    h(
-      'div',
-      { class: 'hw-row', 'data-split': '' },
-      reset,
-      button(ctx, line('shell.close'), close, { variant: 'primary' }),
-    ),
-  );
-}
-
-/** The words in braces a how-to-play line may use, and the action each one's glyph stands for. */
-const HOW_GLYPHS: Readonly<Record<string, Action>> = {
-  use: 'interact',
-  strike: 'strike',
-  sidestep: 'sidestep',
-  eat: 'eat',
-};
-
-/**
- * A line with `{use}`-style marks turned into the glyph of the device in hand (`keyGlyph`).
- * On touch the gold button never reads "Use": it names the job, the verb after "to" in the
- * prompt beside it ("Hold … to gather" lights it as "Gather"). The glyph here reads the same
- * word by the same rule (`promptVerb`), so the page shows the button the player will see.
- */
-function withGlyphs(ctx: GameCtx, text: string): (string | Node)[] {
-  const parts = text.split(/\{(\w+)\}/);
-  return parts.map((part, i) => {
-    if (i % 2 === 0) return part;
-    const action = HOW_GLYPHS[part];
-    if (!action) return `{${part}}`;
-    const glyph = keyGlyph(ctx, action);
-    if (action === 'interact') {
-      const verb = promptVerb(parts[i + 1] ?? '');
-      const tapped = glyph.querySelector<HTMLElement>('[data-for="touch"]');
-      if (verb && tapped) tapped.textContent = verb;
-    }
-    return glyph;
-  });
-}
-
-/** The pad's own name for an action in a key cap; the kit renames it when the pad changes. */
-function padCap(ctx: GameCtx, action: Action): HTMLElement | null {
-  const name = padLabel(ctx, action);
-  return name ? h('kbd', { class: 'hw-key', 'data-pad-act': action }, name) : null;
-}
-
-/** A gamepad line with `{confirm}`-style marks turned into the pad's names (A, Cross). */
-function withPadCaps(ctx: GameCtx, text: string): HTMLElement {
-  const out = h('span', { class: 'hw-keys-words' });
-  text.split(/\{(\w+)\}/).forEach((part, i) => {
-    if (i % 2 === 0) out.append(part);
-    else out.append(padCap(ctx, part as Action) ?? '');
-  });
-  return out;
-}
-
-const key = (label: string): HTMLElement => h('kbd', { class: 'hw-key' }, label);
-const keys = (...labels: string[]): HTMLElement =>
-  h('span', { class: 'hw-keys' }, ...labels.map(key));
-
-function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
-  type Cell = Node | string;
-  // A glyph is only drawn with a name in it. An action nothing does in this place (Eat at the
-  // hearth, Plans on the road) says so in words: an empty key cap says nothing.
-  const none = line('shell.notHere');
-  const kb = (...actions: Action[]): Cell => {
-    const names = actions.map((a) => keyboardLabel(ctx, a)).filter((n): n is string => !!n);
-    return names.length > 0 ? keys(...names) : none;
-  };
-  // Each pad glyph carries its action, so the kit names it again in the pad's own words
-  // (Cross, Circle) once a pad is in hand.
-  const padCaps = (...actions: Action[]): HTMLElement | null => {
-    const caps: HTMLElement[] = [];
-    for (const a of actions) {
-      const cap = padCap(ctx, a);
-      if (cap) caps.push(cap);
-    }
-    return caps.length > 0 ? h('span', { class: 'hw-keys' }, ...caps) : null;
-  };
-  const pad = (...actions: Action[]): Cell => padCaps(...actions) ?? none;
-  // On touch the button carries its name: the same round gold glyph the prompts use. The Use
-  // button is the one that does not: it shows what it will do here ("Gather"), so words say so.
-  const touch = (a: Action): Cell => {
-    if (a === 'interact') return line('shell.touchUse');
-    const name = touchLabel(a);
-    return name
-      ? h('span', { class: 'hw-keys' }, h('kbd', { class: 'hw-key', 'data-for': 'touch' }, name))
-      : none;
-  };
-  const both = (label: string, a: Action): [string, Cell, Cell, Cell] => [
-    label,
-    kb(a),
-    pad(a),
-    touch(a),
-  ];
-  const withWords = (glyphs: HTMLElement, words: string): HTMLElement =>
-    h('span', { class: 'hw-keys-words' }, glyphs, words);
-  const padBuild = (): Cell => {
-    const caps = padCaps('build');
-    return caps ? withWords(caps, line('shell.how.build.pad')) : none;
-  };
-  const blessings: Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
-
-  // What the hearth, the road and the meadow really read (game/actions.ts), in the order a
-  // new player meets them. Columns: keys, gamepad, touch. Touch shows in place of the other
-  // two when a finger is the hand in use (CSS on `data-input`), so the table never grows.
-  const rows: [string, Cell, Cell, Cell][] = [
-    [
-      line('shell.how.move'),
-      line('shell.how.move.keys'),
-      line('shell.how.move.pad'),
-      line('touch.how.move'),
-    ],
-    both(line('shell.how.interact'), 'interact'),
-    [
-      line('shell.how.strike'),
-      withWords(keys(keyboardLabel(ctx, 'strike') ?? ''), line('shell.how.strike.keys')),
-      pad('strike'),
-      touch('strike'),
-    ],
-    both(line('shell.how.sidestep'), 'sidestep'),
-    [line('shell.how.blessings'), kb(...blessings), pad(...blessings), line('touch.how.blessings')],
-    both(line('shell.how.eat'), 'eat'),
-    // Plans is the right stick pressed in: two letters on a cap do not say that, so words do.
-    [line('shell.how.build'), kb('build'), padBuild(), touch('build')],
-    both(line('shell.how.ledger'), 'ledger'),
-    both(line('shell.how.pause'), 'pause'),
-    [
-      line('shell.how.menus'),
-      line('shell.how.menus.keys'),
-      withPadCaps(ctx, line('shell.how.menus.pad')),
-      line('touch.how.menus'),
-    ],
-  ];
-
-  const place = (id: 'hearth' | 'road' | 'meadow'): HTMLElement[] => [
-    h('h3', { 'data-note': '' }, line(`shell.how.${id}`)),
-    h('p', { 'data-note': '', 'data-how': id }, ...withGlyphs(ctx, line(`shell.how.${id}Body`))),
-  ];
-
-  // At the two largest text sizes the page keeps the rule and the controls; the three notes
-  // (each scene says the same on screen as you play) make room for them.
-  const attrs: Record<string, string> = { class: 'hw-how' };
-  if (ctx.settings.textScale > 1.2) attrs['data-big'] = '';
-  return h(
-    'div',
-    attrs,
-    h(
-      'div',
-      { class: 'hw-how-words' },
-      h('h3', null, line('shell.how.rule')),
-      h('p', { class: 'hw-rule' }, line('shell.how.ruleBody')),
-      ...place('hearth'),
-      ...place('road'),
-      ...place('meadow'),
-    ),
-    h(
-      'div',
-      { class: 'hw-how-keys' },
-      h('h3', null, line('shell.how.controls')),
-      h(
-        'table',
-        { class: 'hw-controls' },
-        h(
-          'thead',
-          null,
-          h(
-            'tr',
-            null,
-            h('th', { scope: 'col' }, line('shell.how.colAction')),
-            h('th', { scope: 'col', 'data-col': 'keys' }, line('shell.how.colKeys')),
-            h('th', { scope: 'col', 'data-col': 'pad' }, line('shell.how.colPad')),
-            h('th', { scope: 'col', 'data-col': 'touch' }, line('touch.how.col')),
-          ),
-        ),
-        h(
-          'tbody',
-          null,
-          ...rows.map(([a, k, p, t]) =>
-            h(
-              'tr',
-              null,
-              h('th', { scope: 'row' }, a),
-              h('td', { 'data-col': 'keys' }, k),
-              h('td', { 'data-col': 'pad' }, p),
-              h('td', { 'data-col': 'touch' }, t),
-            ),
-          ),
-        ),
-      ),
-    ),
-    h(
-      'div',
-      { class: 'hw-row', 'data-end': '' },
-      button(ctx, line('shell.close'), close, { variant: 'primary' }),
-    ),
   );
 }
 
@@ -427,43 +130,50 @@ export function createPanels(ctx: GameCtx): Panels {
     items[next]?.focus({ preventScroll: false });
   });
 
-  const settings = (): PanelHandle => {
-    const handle: PanelHandle = openPanel(ctx, {
-      title: line('shell.settings.title'),
-      content: settingsContent(ctx, () => handle.close()),
-      className: 'hw-settings-panel',
+  /** The places' own pages, newest last (see `Panels.pages`). */
+  const providers: MenuPages[] = [];
+  /** The open book, in play or on the title. */
+  let book: MenuHandle | null = null;
+  /** The page last looked at in this sitting, at home. */
+  let lastPage: string | null = null;
+
+  /** The book outside play: the title's How to play and Settings. */
+  const openLoose = (page: string): PanelHandle => {
+    if (book?.open) {
+      book.select(page);
+      return book.panel;
+    }
+    const mine: MenuHandle = openMenu(ctx, {
+      place: 'title',
+      page,
+      onClose: () => {
+        if (book === mine) book = null;
+      },
     });
-    return handle;
+    book = mine;
+    return mine.panel;
   };
 
-  const howToPlay = (): PanelHandle => {
-    const handle: PanelHandle = openPanel(ctx, {
-      title: line('shell.how.title'),
-      content: howToPlayContent(ctx, () => handle.close()),
-      className: 'hw-how-panel',
-    });
-    return handle;
-  };
-
-  const pause = (): void => {
-    if (pauseScene) return;
-    let handle: PanelHandle | null = null;
+  const pause = (page?: string): void => {
+    if (pauseScene || ctx.flow.state === 'map') return;
+    let menu: MenuHandle | null = null;
     let closing = false;
-    /** Close the panel and leave the pause scene; safe to call from either side, once. */
+    /** Close the book and leave the pause scene; safe to call from either side, once. */
     const finish = () => {
       if (closing) return;
       closing = true;
       const scene = pauseScene;
       pauseScene = null;
       if (asking?.open) asking.close();
-      if (handle?.open) handle.close();
+      if (menu?.open) menu.close();
+      if (book === menu) book = null;
       if (scene && ctx.stack.top === scene) ctx.stack.pop();
       for (const fn of pauseListeners) fn();
     };
     const state = ctx.flow.state;
     const away = state === 'expedition' || state === 'befriend';
     let asking: PanelHandle | null = null;
-    /** "Walk home?": asked here, once, over the pause menu. Any answer but yes goes back to play. */
+    /** "Walk home?": asked here, once, over the book. Any answer but yes goes back to play. */
     const askWalkHome = () => {
       if (asking?.open) return;
       const question = questions[questions.length - 1];
@@ -497,26 +207,14 @@ export function createPanels(ctx: GameCtx): Panels {
         className: 'hw-confirm',
         // Two answers side by side: left and right move between them too.
         arrowNav: 'both',
-        // Staying (the button, Esc, a click outside) closes the question and the menu.
+        // Staying (the button, Esc, a click outside) closes the question and the book.
         onClose: finish,
       });
       asking.element.setAttribute('data-confirm', 'retreat');
     };
-    const menu = h(
-      'div',
-      { class: 'hw-menu' },
-      button(ctx, line('shell.pause.resume'), finish, { variant: 'primary' }),
-      button(ctx, line('shell.settings'), () => settings()),
-      button(ctx, line('shell.howToPlay'), () => howToPlay()),
-      ...(away ? [button(ctx, line('shell.pause.retreat'), askWalkHome)] : []),
-      button(ctx, line('shell.pause.toTitle'), () => {
-        finish();
-        ctx.flow.toTitle();
-      }),
-    );
-    // Start closes the menu it opened, as Esc does. The press that opened it is still down when
-    // the menu appears: it has to be let go before a press counts. (The same press cannot open
-    // the menu again either: `game/ctx.ts` reads nothing until Pause has been let go.)
+    // Start closes the book it opened, as Esc does. The press that opened it is still down when
+    // the book appears: it has to be let go before a press counts. (The same press cannot open
+    // the book again either: `game/ctx.ts` reads nothing until Pause has been let go.)
     let startArmed = false;
     const scene: Scene<GameCtx, Frame> = {
       name: 'pause',
@@ -526,25 +224,39 @@ export function createPanels(ctx: GameCtx): Panels {
         if (!startHeld()) startArmed = true;
         else if (startArmed) {
           startArmed = false;
-          // Only the menu itself: over Settings or a question, Start does nothing.
-          if (handle && ctx.ui.stack.top === handle) finish();
+          // Only the book itself: over a card or a question, Start does nothing.
+          if (menu && ctx.ui.stack.top === menu.panel) finish();
         }
       },
       enter() {
-        handle = openPanel(ctx, {
-          title: line('shell.pause.title'),
-          content: menu,
+        const provider = away ? undefined : providers[providers.length - 1];
+        menu = openMenu(ctx, {
+          place: away ? 'road' : 'home',
+          pages: provider?.(),
+          // On the road the book opens where it is safe; at home, where it was last read.
+          page: page ?? (away ? undefined : (lastPage ?? undefined)),
+          walkHome: away ? askWalkHome : undefined,
+          closeBook: () => {
+            finish();
+            ctx.flow.toTitle();
+          },
+          onPage: (id) => {
+            if (!away) lastPage = id;
+          },
           className: 'hw-pause-panel',
           onClose: finish,
         });
+        book = menu;
+        if (!away) lastPage = menu.selected;
       },
       exit() {
-        // The flow cleared the stack under us (reset, title): take the panel down with the scene.
+        // The flow cleared the stack under us (reset, title): take the book down with the scene.
         if (!closing) {
           closing = true;
           pauseScene = null;
           if (asking?.open) asking.close();
-          if (handle?.open) handle.close();
+          if (menu?.open) menu.close();
+          if (book === menu) book = null;
           for (const fn of pauseListeners) fn();
         }
       },
@@ -553,8 +265,58 @@ export function createPanels(ctx: GameCtx): Panels {
     ctx.stack.push(scene);
   };
 
+  // The Menu button for a hand on keys, a pad or a mouse: the same corner in every place that
+  // has a book. (By touch the button is one of the touch layer's own: `ui/touch.ts`.) It never
+  // takes the focus, so the keys go on playing the game.
+  const menuButton = h(
+    'button',
+    {
+      class: 'hw-menu-btn',
+      type: 'button',
+      tabindex: '-1',
+      hidden: '',
+      'data-hud': 'menu',
+      'data-menu-button': '',
+      'aria-label': line('menu.button'),
+    },
+    glyphPair('Esc', 'Start'),
+    inkIcon(BOOK_PATH),
+    h('span', { class: 'hw-menu-btn-word' }, line('menu.button')),
+    h('b', { class: 'hw-menu-dot', hidden: '', 'aria-hidden': 'true' }),
+  ) as HTMLButtonElement;
+  menuButton.addEventListener('click', (e) => {
+    e.preventDefault();
+    menuButton.blur();
+    if (!ctx.ui.stack.hasModal) pause();
+  });
+  ctx.ui.root.append(menuButton);
+  let buttonShown = false;
+  const watchButton = (): void => {
+    const state = ctx.flow.state;
+    const want =
+      (state === 'hearth' || state === 'expedition' || state === 'befriend') &&
+      pauseScene === null &&
+      !ctx.ui.stack.hasModal;
+    if (want !== buttonShown) {
+      buttonShown = want;
+      menuButton.hidden = !want;
+    }
+    requestAnimationFrame(watchButton);
+  };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(watchButton);
+
   return {
     pause,
+    get book() {
+      return book?.open ? book : null;
+    },
+    pages(provider) {
+      providers.push(provider);
+      return () => {
+        const i = providers.indexOf(provider);
+        if (i >= 0) providers.splice(i, 1);
+      };
+    },
     walkHome(question) {
       questions.push(question);
       return () => {
@@ -562,8 +324,8 @@ export function createPanels(ctx: GameCtx): Panels {
         if (i >= 0) questions.splice(i, 1);
       };
     },
-    settings,
-    howToPlay,
+    settings: () => openLoose(PAGE_SETTINGS),
+    howToPlay: () => openLoose(PAGE_HOWTO),
     onPauseClosed(fn) {
       pauseListeners.add(fn);
       return () => pauseListeners.delete(fn);

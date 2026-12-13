@@ -58,7 +58,7 @@ test.describe('settings', () => {
     await boot(page);
     await startStory(page);
     await page.keyboard.press('Escape');
-    await panel(page, 'hw-pause-panel').getByRole('button', { name: 'Settings' }).click();
+    await panel(page, 'hw-pause-panel').getByRole('tab', { name: 'Settings' }).click();
     const settings = panel(page, 'hw-settings-panel');
     await settings.locator('[data-scale="115"]').click();
     await action(page, 'reset-story').click();
@@ -154,16 +154,24 @@ test.describe('settings', () => {
     await page.keyboard.press('Enter');
     const settings = panel(page, 'hw-settings-panel');
     await expect(settings).toBeVisible();
-    // Tab walks every control in the panel and never leaves it.
+    // The arrows walk every control on the page and never leave the book. (Tab turns the
+    // page: the book's pages are its tabs.)
     const seen = new Set<string>();
-    for (let i = 0; i < 14; i++) {
-      await page.keyboard.press('Tab');
+    for (let i = 0; i < 16; i++) {
+      await page.keyboard.press('ArrowDown');
       const f = await focused();
       expect(f?.inPanel).toBe(true);
       expect(f?.marked).toBe(true);
       if (f) seen.add(f.text || f.action);
     }
-    expect(seen.has('Close')).toBe(true);
+    // Past the last control the walk comes round to the page's own tab.
+    expect([...seen].some((t) => t.includes('Settings'))).toBe(true);
+    expect(seen.has('Light (faster)')).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(panel(page, 'hw-how-panel')).toBeVisible();
+    expect((await focused())?.inPanel).toBe(true);
+    await page.keyboard.press('Shift+Tab');
+    await expect(settings).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
     await expect(action(page, 'settings')).toBeFocused();
@@ -206,11 +214,8 @@ test.describe('settings on a phone', () => {
         .toBeLessThanOrEqual(390);
       const fit = await settings.evaluate((el) => {
         const r = el.getBoundingClientRect();
-        const scroller =
-          [el, ...el.querySelectorAll<HTMLElement>('*')].find(
-            (e) =>
-              e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible',
-          ) ?? el;
+        // The page is the one part of the book that scrolls.
+        const scroller = el.querySelector<HTMLElement>('.hw-panel-body') ?? el;
         return {
           left: r.left,
           top: r.top,
@@ -232,6 +237,8 @@ test.describe('settings on a phone', () => {
       // page; each can be brought into view.
       const heads = await settings.locator('h3').allTextContents();
       expect(heads).toEqual(['Touch', 'Sound', 'Comfort']);
+      // On the title there is no story to close or reset: that group is in the book in play.
+      await expect(settings.locator('[data-group="story"]')).toHaveCount(0);
       const rows = settings.locator('[data-touch-settings]');
       await rows.scrollIntoViewIfNeeded();
       await expect(rows.locator('h3')).toBeInViewport();
@@ -245,11 +252,7 @@ test.describe('settings on a phone', () => {
       expect(fit.down).toBeGreaterThan(0);
       for (const part of [0, 0.5, 1]) {
         await settings.evaluate((el, f) => {
-          const scroller =
-            [el, ...el.querySelectorAll<HTMLElement>('*')].find(
-              (e) =>
-                e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY !== 'visible',
-            ) ?? el;
+          const scroller = el.querySelector<HTMLElement>('.hw-panel-body') ?? el;
           scroller.scrollTop = (scroller.scrollHeight - scroller.clientHeight) * f;
         }, part);
         await expect(close).toBeInViewport({ ratio: 1 });
@@ -272,7 +275,6 @@ test.describe('settings on a laptop with a touch screen', () => {
     await expect(settings.locator('[data-touch-settings]')).toHaveCount(1);
     const close = settings.getByRole('button', { name: 'Close' });
     await expect(close).toBeInViewport({ ratio: 1 });
-    await expect(action(page, 'reset-story')).toBeInViewport({ ratio: 1 });
     await settings.getByLabel('Buzz on press').scrollIntoViewIfNeeded();
     await expect(settings.getByLabel('Buzz on press')).toBeInViewport({ ratio: 1 });
     await expect(close).toBeInViewport({ ratio: 1 });

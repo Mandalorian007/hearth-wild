@@ -325,7 +325,7 @@ class MapScene implements GameScene {
     );
 
     // The engine does not pass Backspace to the game while a button has focus (and one always
-    // has here), so the map listens for it itself. Escape is the pause key everywhere.
+    // has here), so the map listens for it itself.
     screen.element.addEventListener('keydown', (e) => {
       if (e.key !== 'Backspace' || e.repeat || ctx.ui.stack.hasModal) return;
       e.preventDefault();
@@ -357,7 +357,8 @@ class MapScene implements GameScene {
       this.step(1);
       return;
     }
-    if (input.pressed('cancel') && !input.pressed('pause')) {
+    // The map has no book: Esc, Start and the pad's B all walk back to the hearth.
+    if (input.pressed('cancel') || input.pressed('pause')) {
       ctx.flow.closeMap();
       return;
     }

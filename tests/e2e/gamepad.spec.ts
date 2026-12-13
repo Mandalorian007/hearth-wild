@@ -20,6 +20,7 @@ const B = 1;
 const X = 2;
 const Y = 3;
 const LB = 4;
+const RB = 5;
 const SELECT = 8;
 const START = 9;
 /** The right stick pressed in: Plans, at the hearth. */
@@ -93,13 +94,21 @@ async function press(page: Page, i: number): Promise<void> {
 
 const overlay = (page: Page): Locator => page.locator('.tc-overlay');
 
-/** Start, then How to play from the pause menu. Returns the page. */
+/** RB turns the open book's pages until this one is up. */
+async function turnTo(page: Page, name: string): Promise<void> {
+  const selected = panel(page, 'hw-menu-panel').locator('[role="tab"][aria-selected="true"]');
+  for (let i = 0; i < 6 && !((await selected.textContent()) ?? '').includes(name); i++) {
+    await press(page, RB);
+  }
+  await expect(selected).toContainText(name);
+}
+
+/** Start, then RB to How to play in the book. Returns the page. */
 async function openHow(page: Page): Promise<Locator> {
   await press(page, START);
   const pause = panel(page, 'hw-pause-panel');
   await expect(pause).toBeVisible();
-  await focusOn(page, DOWN, pause.getByRole('button', { name: 'How to play' }));
-  await press(page, A);
+  await turnTo(page, 'How to play');
   const how = panel(page, 'hw-how-panel');
   await expect(how).toBeVisible();
   return how;
@@ -131,13 +140,6 @@ const focused = (page: Page): Promise<string> =>
 async function focusWith(page: Page, button: number, id: string): Promise<void> {
   for (let i = 0; i < 16 && (await focused(page)) !== id; i++) await press(page, button);
   expect(await focused(page)).toBe(id);
-}
-
-/** Step the focus with a d-pad button until `target` has it. */
-async function focusOn(page: Page, button: number, target: Locator): Promise<void> {
-  const has = () => target.evaluate((el) => el === document.activeElement);
-  for (let i = 0; i < 16 && !(await has()); i++) await press(page, button);
-  await expect(target).toBeFocused();
 }
 
 /**
@@ -885,27 +887,28 @@ test.describe('gamepad', () => {
     const pause = panel(page, 'hw-pause-panel');
     const settings = panel(page, 'hw-settings-panel');
 
-    // Start pauses, B resumes, at once and again: no press is eaten, none counts twice.
+    // Start opens the book, B closes it, at once and again: no press is eaten, none counts
+    // twice. On the road the focus starts on Close: nothing is one press from leaving.
+    const close = pause.locator('.hw-frame-close');
     for (let i = 0; i < 3; i++) {
       await press(page, START);
       await expect(pause).toBeVisible();
-      await expect(pause.getByRole('button', { name: 'Resume' })).toBeFocused();
+      await expect(close).toBeFocused();
       await press(page, B);
       await expect(pause).toHaveCount(0);
     }
-    // A on Resume resumes too.
+    // A on Close closes it too.
     await press(page, START);
     await expect(pause).toBeVisible();
     await press(page, A);
     await expect(pause).toHaveCount(0);
 
-    // Down to Settings, A opens it.
+    // RB turns to Settings; down goes into the page.
     await press(page, START);
     await expect(pause).toBeVisible();
-    await press(page, DOWN);
-    await expect(pause.getByRole('button', { name: 'Settings' })).toBeFocused();
-    await press(page, A);
+    await turnTo(page, 'Settings');
     await expect(settings).toBeVisible();
+    await press(page, DOWN);
     await shot(page, 'gamepad-r6/settings-pad');
 
     // Left and right move a slider; down leaves it for the next row.
@@ -932,11 +935,9 @@ test.describe('gamepad', () => {
     await press(page, A);
     await expect.poll(() => box.isChecked()).toBe(was);
 
-    // B closes one panel at a time.
-    await press(page, B);
-    await expect(settings).toHaveCount(0);
-    await expect(pause).toBeVisible();
+    // B closes the book: Settings is a page of it, not a panel over it.
     await press(page, B);
     await expect(pause).toHaveCount(0);
+    await expect(screen(page, 'expedition')).toBeVisible();
   });
 });

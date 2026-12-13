@@ -124,9 +124,8 @@ for (const size of SIZES) {
         await action(page, 'settings').click();
         await expect(panel(page, 'hw-settings-panel')).toBeVisible();
         await shotAndCheck(page, `settings-${tag}`);
-        await action(page, 'reset-story').click();
-        await expect(panel(page, 'hw-confirm')).toBeVisible();
-        await shotAndCheck(page, `settings-reset-${tag}`);
+        // No story to close or reset from the cover: that group is in the book, in play.
+        await expect(action(page, 'reset-story')).toHaveCount(0);
       });
 
       test('every story page', async ({ page }) => {
@@ -155,6 +154,14 @@ for (const size of SIZES) {
         await tap(page, 'Escape');
         await expect(panel(page, 'hw-pause-panel')).toBeVisible();
         await shotAndCheck(page, `pause-${tag}`);
+        // Settings is a page of the book; its last group asks before it resets the story.
+        await panel(page, 'hw-pause-panel').getByRole('tab', { name: 'Settings' }).click();
+        await shotAndCheck(page, `settings-play-${tag}`);
+        await action(page, 'reset-story').click();
+        await expect(panel(page, 'hw-confirm')).toBeVisible();
+        await shotAndCheck(page, `settings-reset-${tag}`);
+        await page.keyboard.press('Escape');
+        await expect(panel(page, 'hw-confirm')).toHaveCount(0);
         await tap(page, 'Escape');
         await expect(panel(page, 'hw-pause-panel')).toHaveCount(0);
 

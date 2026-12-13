@@ -42,7 +42,7 @@ export const TOUCH_LINES = {
   'touch.eat': 'Eat',
   'touch.plans': 'Plans',
   'touch.ledger': 'Ledger',
-  'touch.pause': 'Pause',
+  'touch.pause': 'Menu',
   'touch.back': 'Back',
   'touch.move': 'your left thumb',
   'touch.move.right': 'your right thumb',
@@ -834,9 +834,10 @@ const CSS = /* css */ `
 .tc-overlay .hw-touch[data-full] .hw-tb[data-touch="eat"],
 .tc-overlay .hw-touch[data-full] .hw-touch-blessings .hw-tb { opacity: calc(var(--ta) * 0.4); filter: grayscale(0.8); }
 
-/* Pause: two bars, where the page leaves room. */
-.tc-overlay .hw-tb[data-touch="pause"] { width: 48px; height: 48px; margin: 0; flex-direction: row; gap: 6px; background: var(--hw-paper); }
-.tc-overlay .hw-tb[data-touch="pause"] i { width: 6px; height: 18px; border-radius: 2px; background: var(--hw-ink); }
+/* The Menu button (it was Pause): a book and its word, where the page leaves room. */
+.tc-overlay .hw-tb[data-touch="pause"] { width: 48px; height: 48px; margin: 0; gap: 0; background: var(--hw-paper); font-size: 10px; font-weight: 700; line-height: 1.1; border-radius: 14px 16px 13px 17px; }
+.tc-overlay .hw-tb[data-touch="pause"] svg { width: 24px; height: 24px; }
+.tc-overlay .hw-tb[data-touch="pause"] svg path { stroke-width: 2; }
 
 /* The scenes' HUD under a thumb (their sheets are theirs; these rules only apply on touch). */
 .tc-overlay[data-input="touch"] .hwx-bar { display: none; }
@@ -928,7 +929,12 @@ function ensureTouchStyles(doc: Document): void {
 
 // ── Pictures on the buttons (drawn here, as paths: no image files) ──
 
+/** An open book: the Menu button's picture, by touch and by keys (`ui/panels.ts`). */
+export const BOOK_PATH =
+  'M12 6.5C9.5 4.6 6.2 4.2 3 5.2v13c3.2-1 6.5-.6 9 1.3 2.5-1.9 5.8-2.3 9-1.3v-13c-3.2-1-6.5-.6-9 1.3zM12 6.5v13';
+
 const ICONS = {
+  menu: BOOK_PATH,
   strike: 'M19 5 L8 16 M19 5 l-5 1 M19 5 l-1 5 M5 13 l6 6 M4 20 l3 -3',
   sidestep: 'M5 6 l6 6 l-6 6 M13 6 l6 6 l-6 6',
   eat: 'M10 10 a5.5 5.5 0 1 0 0.01 0 M10 10 c0 -3 1 -5 4 -6 M19 3 v6 M16 6 h6',
@@ -1244,7 +1250,17 @@ export function installTouch(ctx: GameCtx): TouchControls {
     blessings.push({ el, img, sweep, from: null, state: '', dimmed: false, cd: '' });
     blessingRow.append(el);
   }
-  const pause = make('pause', line('touch.pause'), h('i'), h('i'));
+  // The Menu button: it opens the book, and the game waits under it. It keeps the pause
+  // button's name and place (`data-touch="pause"`), and wears a gold dot when something in
+  // the book is ready.
+  const pause = make(
+    'pause',
+    line('touch.pause'),
+    icon(doc, 'menu').svg,
+    line('touch.pause'),
+    h('span', { class: 'hw-menu-dot', hidden: '', 'aria-hidden': 'true' }),
+  );
+  pause.dataset.hud = 'menu';
   const layer = h(
     'div',
     { class: 'hw-touch', hidden: '' },
