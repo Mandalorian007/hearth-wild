@@ -21,6 +21,7 @@ import {
   type ReportLine,
   setPack,
   simulateAway,
+  unpack,
 } from '../rules/hearth';
 import { DESTINATIONS, isCleared, nextDestination, type ProgressState } from '../rules/progress';
 import {
@@ -171,9 +172,6 @@ function fromCare(lines: readonly ReportLine[]): HomecomingResult['next'] | null
       case 'home.idle.noBuilding.short':
         // The store cannot pay for the plan yet: say what to gather, not "set it down".
         return { id: 'fix.planShort', params: l.params };
-      case 'home.idle.siteFull':
-      case 'home.waiting':
-        return { id: 'journey.next.haul', params: l.params };
       case 'home.idle.storeFull':
         return { id: 'journey.next.store', params: l.params };
       case 'home.lacks.ore':
@@ -216,13 +214,6 @@ export function suggest(
   }
   const care = fromCare(lines);
   if (care) return care;
-  if (
-    state.keepers.length > 0 &&
-    state.pack.berries + state.pack.tonics === 0 &&
-    state.stock.berries + state.stock.tonics > 0
-  ) {
-    return { id: 'journey.next.pack', params: {} };
-  }
   const dest = nextDestination(progress);
   // The Ringworks is walked and the choice not made: the road leads only to the last page.
   if (dest === 'ringworks' && isCleared(progress, dest)) {
@@ -262,6 +253,8 @@ export function applyHomecoming(
   // 3. The hearth runs on without the traveller.
   const days = awayDays(kind);
   const report = simulateAway(state, days);
+  // Home: what was not eaten goes back to the store. At home the pack is empty (D-055).
+  unpack(state);
 
   // 4. The new keeper starts its first day with the traveller home.
   const slots = state.slots;

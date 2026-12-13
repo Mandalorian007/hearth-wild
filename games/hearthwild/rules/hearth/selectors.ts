@@ -1,6 +1,8 @@
 /** Read-only views of the hearth for the HUD, panels and the expedition. */
+
+import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
-import { GEAR, GEAR_DEFS } from '../../content/gear';
+import { BASE_PACK, BENCH, GEAR, GEAR_DEFS } from '../../content/gear';
 import { GRID, HEARTH, HEARTHSTONE_CLEARING, RANK_AT, ROAD_CELLS } from '../../content/hearth';
 import { JOB_DEFS, SKILL } from '../../content/keepers';
 import {
@@ -8,10 +10,12 @@ import {
   type BuildingId,
   type CarriedBlessing,
   type ExpeditionKit,
+  type GearId,
   JOBS_OF_KEEPER,
   KEEPER_OF_BLESSING,
   type KeeperId,
   RESOURCES,
+  type Stock,
 } from '../types';
 import { gearLock, planCost, planLock, upgradeLock } from './actions';
 import { planShortfall, planWaiting } from './advice';
@@ -20,6 +24,7 @@ import {
   buildingOf,
   canPay,
   canPlace,
+  DAY,
   effortOf,
   firstBuilt,
   haveFor,
@@ -32,11 +37,14 @@ import {
   underWork,
   warmth,
 } from './core';
-import { fetchingLoose, gearJobFor, paceOf } from './keepers';
+import { gearJobFor, paceOf } from './keepers';
 import type {
   BlessingStatus,
   BuildingState,
+  GearJob,
+  GearMaking,
   GearRow,
+  GearWhen,
   HearthState,
   KeeperState,
   LedgerRow,
@@ -116,13 +124,15 @@ function doingOf(state: HearthState, k: KeeperState): LineRef {
   switch (k.activity) {
     case 'work':
       if (k.job === 'building') return ref('doing.building', { building: site?.kind ?? 'nest' });
-      if (fetchingLoose(k)) return ref('doing.foraging');
       return ref(`doing.${k.job!}`);
     case 'raise':
       return ref('doing.raising', { building: site?.kind ?? 'nest' });
     case 'craft': {
       const job = state.gearQueue.find((j) => GEAR_DEFS[j.gear][j.toLevel - 1]!.maker === k.id);
-      return ref('doing.crafting', { gear: job?.gear ?? 'staff', level: job?.toLevel ?? 1 });
+      // The piece was just finished and the keeper has not turned to other work yet: never
+      // name a piece it is not making.
+      if (!job) return ref('doing.idle');
+      return ref('doing.crafting', { gear: job.gear, level: job.toLevel });
     }
     case 'supper':
       return ref('doing.supper');
@@ -147,24 +157,16 @@ function stateOf(state: HearthState, k: KeeperState): { state: LineRef; fix: Lin
   if (k.blocked === 'needsBerries') {
     return { state: ref('state.needsBerries'), fix: ref('fix.berries') };
   }
-  // Fetching loose goods is only a stopgap: still say what would give the keeper real work.
-  const stopgap = fetchingLoose(k);
-  if (k.activity === 'idle' || stopgap) {
-    const label = ref(stopgap ? 'state.working' : 'state.idle');
-    if (k.blocked === 'siteFull') return { state: ref('state.siteFull'), fix: ref('fix.haul') };
-    if (k.blocked === 'storeFull') {
-      return { state: ref('state.siteFull'), fix: ref('fix.storeFull') };
-    }
+  if (k.activity === 'idle') {
+    const label = ref('state.idle');
+    // The store has no room for what it makes: the one reason a making building stands idle.
+    if (k.blocked === 'storeFull') return { state: label, fix: ref('fix.storeFull') };
     const site = k.blockedJob ? JOB_DEFS[k.blockedJob].site : null;
     if (k.blocked === 'noBuilding' && site) {
       // Its building is the thing to do, so it is not "nothing to do": it is waiting for
-      // that building, and a hauler forages meanwhile.
-      return {
-        state: ref(stopgap ? 'state.foraging' : 'state.waiting', { building: site }),
-        fix: planFix(state, site),
-      };
+      // that building.
+      return { state: ref('state.waiting', { building: site }), fix: planFix(state, site) };
     }
-    if (stopgap) return { state: label, fix: null };
     if (k.pin) return { state: label, fix: ref('fix.unpin', { job: k.pin }) };
     return { state: label, fix: null };
   }
@@ -248,11 +250,158 @@ export function gearRows(state: HearthState): GearRow[] {
               maker: def.maker,
               at: def.at,
               locked: gearLock(state, gear),
+              short: gearShort(state, def.cost),
             }
           : null,
       progress: queued && def ? Math.min(1, queued.progress / def.effort) : null,
+      making: queued ? gearMaking(state, gear) : null,
     };
   });
+}
+
+/**
+ * The number the traveller feels at a level of a piece (level 0 is what they set out with):
+ * the staff's first swing (the number that rises off a Hollow), the lantern's full flame, what
+ * the pack holds. The panel, the reveal and the map read this, so the words agree everywhere.
+ */
+export function gearNumber(gear: GearId, level: number): number {
+  const lv = Math.max(0, Math.min(level, GEAR_DEFS[gear].length));
+  if (gear === 'staff') {
+    const mult = TRAVELLER.staffDamage[Math.min(lv, TRAVELLER.staffDamage.length - 1)]!;
+    return Math.round(TRAVELLER.swings[0]!.damage * mult);
+  }
+  const value = lv > 0 ? GEAR_DEFS[gear][lv - 1]!.value : 0;
+  if (gear === 'cloak') return HEARTH.baseFlame + value;
+  return lv > 0 ? value : BASE_PACK;
+}
+
+function gearShort(state: HearthState, cost: Partial<Stock>): Partial<Stock> | null {
+  let out: Partial<Stock> | null = null;
+  for (const res of RESOURCES) {
+    const lack = (cost[res] ?? 0) - state.stock[res];
+    if (lack <= 0) continue;
+    out ??= {};
+    out[res] = lack;
+  }
+  return out;
+}
+
+/** The maker of the piece being made, when it is at the bench this moment; else null. */
+function makerAtBench(state: HearthState, job: GearJob): KeeperId | null {
+  const maker = GEAR_DEFS[job.gear][job.toLevel - 1]!.maker;
+  const k = maker ? keeperOf(state, maker) : null;
+  if (k?.activity !== 'craft') return null;
+  // The maker works the first of its pieces whose bench stands (keepers.ts `gearJobFor`).
+  const queue = state.gearQueue;
+  for (let i = 0; i < queue.length; i++) {
+    const other = queue[i]!;
+    const def = GEAR_DEFS[other.gear][other.toLevel - 1]!;
+    if (def.maker !== maker || !firstBuilt(state, def.at)) continue;
+    return other === job ? maker : null;
+  }
+  return null;
+}
+
+function jobSeconds(state: HearthState, job: GearJob): number {
+  const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
+  if (!firstBuilt(state, def.at)) return -1;
+  const maker = makerAtBench(state, job);
+  const k = maker ? keeperOf(state, maker) : null;
+  return secondsAt(def.effort - job.progress, BENCH.rate + (k ? paceOf(k) : 0));
+}
+
+/**
+ * The time words for a piece ready in `seconds` from now (gear-and-craft §4): never seconds.
+ * Under 90 s "about 1 minute", under 150 s "about 2 minutes", then by nightfall if that is
+ * before today's dusk, by morning if it is before the next dawn, else tomorrow.
+ */
+export function gearWhen(state: HearthState, seconds: number): GearWhen {
+  if (seconds < 90) return 'minute1';
+  if (seconds < 150) return 'minute2';
+  const at = state.time + seconds;
+  if (at <= DAY * HEARTH.duskAt) return 'nightfall';
+  return at <= DAY ? 'morning' : 'tomorrow';
+}
+
+/** The step of a piece being made right now: when it is ready and who is at it, or null. */
+export function gearMaking(state: HearthState, gear: GearId): GearMaking | null {
+  const job = state.gearQueue.find((j) => j.gear === gear);
+  if (!job) return null;
+  const seconds = Math.max(0, jobSeconds(state, job));
+  return {
+    level: job.toLevel,
+    at: GEAR_DEFS[gear][job.toLevel - 1]!.at,
+    seconds,
+    when: gearWhen(state, seconds),
+    keeper: makerAtBench(state, job),
+  };
+}
+
+/** The job making this piece, or null. No allocation (the scene asks every frame). */
+function jobOf(state: HearthState, gear: GearId): GearJob | null {
+  const queue = state.gearQueue;
+  for (let i = 0; i < queue.length; i++) if (queue[i]!.gear === gear) return queue[i]!;
+  return null;
+}
+
+/** The next step of this piece can be started this moment: unlocked and paid for. */
+export function gearStartable(state: HearthState, gear: GearId): boolean {
+  if (jobOf(state, gear)) return false;
+  const def = GEAR_DEFS[gear][state.gear[gear]];
+  if (!def) return false;
+  if (def.maker && !keeperOf(state, def.maker)) return false;
+  const at = firstBuilt(state, def.at);
+  return at !== null && at.level >= def.atLevel && canPay(state.stock, def.cost);
+}
+
+/**
+ * The piece a bench of this kind is for right now: the one being made there; else the first
+ * that can be started there; else the first whose next step is made there (so the bench can
+ * say what it waits on). Null when nothing more is made at such a bench. No allocation.
+ */
+export function benchGear(state: HearthState, at: BuildingId): GearId | null {
+  let waiting: GearId | null = null;
+  let ready: GearId | null = null;
+  for (let i = 0; i < GEAR.length; i++) {
+    const gear = GEAR[i]!;
+    const job = jobOf(state, gear);
+    if (job) {
+      if (GEAR_DEFS[gear][job.toLevel - 1]!.at === at) return gear;
+      continue;
+    }
+    if (GEAR_DEFS[gear][state.gear[gear]]?.at !== at) continue;
+    if (!ready && gearStartable(state, gear)) ready = gear;
+    waiting ??= gear;
+  }
+  return ready ?? waiting;
+}
+
+/**
+ * The level of this piece the traveller last saw, when a newer one is finished and its reveal
+ * is owed; else -1. No allocation.
+ */
+export function gearOwed(state: HearthState, gear: GearId): number {
+  const shown = state.gearShown?.[gear] ?? 0;
+  return state.gear[gear] > shown ? shown : -1;
+}
+
+/** Seconds until the piece being made is ready, or -1 when none is. No allocation. */
+export function gearSecondsLeft(state: HearthState, gear: GearId): number {
+  const job = jobOf(state, gear);
+  return job ? Math.max(0, jobSeconds(state, job)) : -1;
+}
+
+/** The maker at the bench of the piece being made, this moment; else null. No allocation. */
+export function gearMakerOn(state: HearthState, gear: GearId): KeeperId | null {
+  const job = jobOf(state, gear);
+  return job ? makerAtBench(state, job) : null;
+}
+
+/** 0..1 of the piece being made, or -1 when none is. No allocation. */
+export function gearProgress(state: HearthState, gear: GearId): number {
+  const job = jobOf(state, gear);
+  if (!job) return -1;
+  return Math.min(1, job.progress / GEAR_DEFS[gear][job.toLevel - 1]!.effort);
 }
 
 /** Stockpile chips: only the goods the store has ever held, in store order. */
@@ -261,9 +410,7 @@ export function stockChips(state: HearthState): StockChip[] {
   const chips: StockChip[] = [];
   for (const res of RESOURCES) {
     if (!state.seen.includes(res)) continue;
-    let waiting = 0;
-    for (const b of state.buildings) waiting += b.waiting[res];
-    chips.push({ res, n: state.stock[res], cap, waiting });
+    chips.push({ res, n: state.stock[res], cap });
   }
   return chips;
 }
@@ -461,14 +608,17 @@ export function siteSecondsLeft(state: HearthState, uid: number, helping: boolea
   return secondsAt(effortOf(b) - b.progress, rate);
 }
 
-/** Whole seconds left on the gear at a bench, as `siteSecondsLeft`. 0 when none is being made. */
-export function craftSecondsLeft(state: HearthState, uid: number, helping: boolean): number {
+/**
+ * Whole seconds left on the gear at a bench, at the pace of this moment: the bench's own work
+ * and its maker's if it is there. 0 when none is being made. There is nothing the traveller
+ * can do to hurry it.
+ */
+export function craftSecondsLeft(state: HearthState, uid: number): number {
   for (const job of state.gearQueue) {
     const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
     const site = firstBuilt(state, def.at);
-    if (!site || site.uid !== uid || !keeperOf(state, def.maker)) continue;
-    const rate = craftHelpers(state, uid) + (helping ? HEARTH.travellerCraftRate : 0);
-    return secondsAt(def.effort - job.progress, rate);
+    if (!site || site.uid !== uid) continue;
+    return jobSeconds(state, job);
   }
   return 0;
 }

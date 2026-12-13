@@ -72,7 +72,6 @@ export function createUiKitScene(): GameScene {
             keyGlyph(ctx, 'strike'),
             keyGlyph(ctx, 'sidestep'),
             keyGlyph(ctx, 'pause'),
-            keyGlyph(ctx, 'ledger'),
             glyphPair('W A S D', 'Left stick'),
           ),
           chip('Glyphs follow the device used last', 'dusk'),

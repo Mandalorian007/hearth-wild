@@ -19,8 +19,10 @@ import {
   MEADOW,
   nearestNode,
   nearestSpot,
+  plentyOf,
   REACH,
   resolveWalk,
+  restingAt,
   SIGN,
   SIGN_LEAN,
   type Sky,
@@ -243,23 +245,22 @@ describe('the sky and the clock', () => {
 });
 
 describe('one job for E at a bench', () => {
-  it('keeps a bench making gear as the gear spot, though goods wait there', () => {
-    const state = home(['twigjack'], { berries: 40, wood: 80, stone: 80, fibre: 80 });
+  it('makes a bench the gear spot while gear is made there', () => {
+    // The cloak is the piece with a bench of its own (the first staff is bound at the store).
+    const state = home(['twigjack', 'tumblemoss'], { berries: 40, wood: 80, stone: 80, fibre: 80 });
     nestAll(state);
-    const mill = build(state, 'sawmill');
+    const bed = build(state, 'gardenBed');
     run(state, 2);
     const spots: Spot[] = [];
-    mill.waiting.wood = 5;
     let n = collectSpots(state, [], spots);
     expect(
-      spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
+      spots.slice(0, n).find((s) => s.id === bed.uid && s.kind !== 'node' && s.kind !== 'keeper')
         ?.kind,
-    ).toBe('haul');
-    expect(queueUpgrade(state, 'staff').ok).toBe(true);
-    mill.waiting.wood = 5;
+    ).toBe('bench');
+    expect(queueUpgrade(state, 'cloak').ok).toBe(true);
     n = collectSpots(state, [], spots);
     expect(
-      spots.slice(0, n).find((s) => s.id === mill.uid && s.kind !== 'node' && s.kind !== 'keeper')
+      spots.slice(0, n).find((s) => s.id === bed.uid && s.kind !== 'node' && s.kind !== 'keeper')
         ?.kind,
     ).toBe('craft');
   });
@@ -319,5 +320,26 @@ describe('helpers', () => {
     expect(isHearthState(null)).toBe(false);
     expect(isHearthState({ version: 1 })).toBe(false);
     expect(isHearthState(JSON.parse(JSON.stringify(createHearth(2))))).toBe(true);
+  });
+});
+
+describe('resting at plenty (D-055)', () => {
+  it('puts a keeper beside its building once the store has plenty of what it makes', () => {
+    const state = home(['twigjack'], { berries: 40 });
+    nestAll(state);
+    const mill = build(state, 'sawmill');
+    run(state, 2);
+    const k = state.keepers[0]!;
+    expect(restingAt(state, k)).toBeNull();
+    state.stock.wood = HEARTH.woodTarget;
+    // Long enough to finish what it was at and choose again; short of dusk.
+    for (let i = 0; i < 30 && k.blocked !== 'plenty'; i++) run(state, 1);
+    expect(k.blocked).toBe('plenty');
+    expect(restingAt(state, k)?.uid).toBe(mill.uid);
+    expect(plentyOf(mill)).toBe('wood');
+    // Use some of the wood and it goes back to the saw.
+    state.stock.wood = 0;
+    for (let i = 0; i < 30 && k.blocked === 'plenty'; i++) run(state, 1);
+    expect(restingAt(state, k)).toBeNull();
   });
 });

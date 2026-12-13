@@ -12,7 +12,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, panel, screen, shot } from './helpers';
+import { boot, DEV_URL, panel, screen, shot } from './helpers';
 
 /** Standard mapping button indices. */
 const A = 0;
@@ -20,10 +20,8 @@ const B = 1;
 const X = 2;
 const Y = 3;
 const LB = 4;
-const SELECT = 8;
+const RB = 5;
 const START = 9;
-/** The right stick pressed in: Plans, at the hearth. */
-const R3 = 11;
 const UP = 12;
 const DOWN = 13;
 const LEFT = 14;
@@ -93,13 +91,21 @@ async function press(page: Page, i: number): Promise<void> {
 
 const overlay = (page: Page): Locator => page.locator('.tc-overlay');
 
-/** Start, then How to play from the pause menu. Returns the page. */
+/** RB turns the open book's pages until this one is up. */
+async function turnTo(page: Page, name: string): Promise<void> {
+  const selected = panel(page, 'hw-menu-panel').locator('[role="tab"][aria-selected="true"]');
+  for (let i = 0; i < 6 && !((await selected.textContent()) ?? '').includes(name); i++) {
+    await press(page, RB);
+  }
+  await expect(selected).toContainText(name);
+}
+
+/** Start, then RB to How to play in the book. Returns the page. */
 async function openHow(page: Page): Promise<Locator> {
   await press(page, START);
   const pause = panel(page, 'hw-pause-panel');
   await expect(pause).toBeVisible();
-  await focusOn(page, DOWN, pause.getByRole('button', { name: 'How to play' }));
-  await press(page, A);
+  await turnTo(page, 'How to play');
   const how = panel(page, 'hw-how-panel');
   await expect(how).toBeVisible();
   return how;
@@ -127,17 +133,18 @@ async function point(root: Locator, key: string): Promise<[number, number] | nul
 const focused = (page: Page): Promise<string> =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.action ?? '');
 
+/** Step the focus with a d-pad button until the thing with this `data-key` has it. */
+async function focusKey(page: Page, button: number, key: string): Promise<void> {
+  const has = (): Promise<string> =>
+    page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.key ?? '');
+  for (let i = 0; i < 16 && (await has()) !== key; i++) await press(page, button);
+  expect(await has()).toBe(key);
+}
+
 /** Step the focus with a d-pad button until `id` has it. */
 async function focusWith(page: Page, button: number, id: string): Promise<void> {
   for (let i = 0; i < 16 && (await focused(page)) !== id; i++) await press(page, button);
   expect(await focused(page)).toBe(id);
-}
-
-/** Step the focus with a d-pad button until `target` has it. */
-async function focusOn(page: Page, button: number, target: Locator): Promise<void> {
-  const has = () => target.evaluate((el) => el === document.activeElement);
-  for (let i = 0; i < 16 && !(await has()); i++) await press(page, button);
-  await expect(target).toBeFocused();
 }
 
 /**
@@ -370,8 +377,6 @@ test.describe('gamepad', () => {
       'B',
       'LBRBLTRT',
       'Y',
-      'R3(press the right stick)',
-      'Select',
       'Start',
       'D-pad or stick to move. A chooses, B goes back.',
     ]);
@@ -409,8 +414,6 @@ test.describe('gamepad', () => {
       'Circle',
       'L1R1L2R2',
       'Triangle',
-      'R3(press the right stick)',
-      'Share',
       'Options',
       'D-pad or stick to move. Cross chooses, Circle goes back.',
     ]);
@@ -436,8 +439,6 @@ test.describe('gamepad', () => {
       'A',
       'LRZLZR',
       'X',
-      'R3(press the right stick)',
-      '-',
       '+',
       'D-pad or stick to move. B chooses, A goes back.',
     ]);
@@ -468,7 +469,7 @@ test.describe('gamepad', () => {
     await expect(padColumn(how).filter({ hasText: 'Not in this place' })).toHaveCount(1);
   });
 
-  test('a hearth task: gather by hold, open the plans, set one down, the ledger', async ({
+  test('a hearth task: gather by hold, the plans page, set one down, a keeper', async ({
     page,
   }) => {
     test.setTimeout(120_000);
@@ -484,41 +485,44 @@ test.describe('gamepad', () => {
     await expect(root.locator('.hw-hearth-prompt')).toContainText(/Hold.+to pick berries/);
     await expect(glyphs(root.locator('.hw-hearth-prompt'))).toHaveText(['A']);
     await shot(page, 'gamepad-r6/hearth-gather-pad');
-    const berries = () => hearthState(page, (hook) => hook.state().pack.berries);
+    // What is picked is in the store at once (D-055).
+    const berries = () => hearthState(page, (hook) => hook.state().stock.berries ?? 0);
+    const had = await berries();
     await press(page, A);
     await page.waitForTimeout(500);
-    expect(await berries()).toBe(0);
+    expect(await berries()).toBe(had);
     await hold(page, A);
-    await expect.poll(berries, { intervals: [50] }).toBeGreaterThan(0);
+    await expect.poll(berries, { intervals: [50] }).toBeGreaterThan(had);
     await release(page, A);
 
-    // The chip asks for a nest and names the pad's button for the plans.
+    // The chip asks for a nest, and says where the plans are: a page of the book.
     await expect(root).toHaveAttribute('data-step', 'openPlans');
-    // Plans is the right stick pressed in (R3); Y is Eat here as on the road (D-046).
-    await expect(glyphs(action(page, 'plans'))).toHaveText(['R3']);
-    await expect(glyphs(action(page, 'ledger'))).toHaveText(['Select']);
-    const plans = panel(page, 'hw-plans-panel');
-    // Y eats: a bite is taken (nothing is spent at home), and no panel opens.
+    await expect(root.locator('.hw-objective')).toContainText('plans page');
+    const book = panel(page, 'hw-menu-panel');
+    // Y eats here as on the road (D-046): a bite is taken, and no panel opens.
     const bites = async () => Number(await data(root, 'bites')) || 0;
     const bitesBefore = await bites();
     await press(page, Y);
     await expect.poll(bites).toBeGreaterThan(bitesBefore);
     await expect(root).toHaveAttribute('data-eating', '1');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
-    await press(page, R3);
-    await expect(plans).toBeVisible();
+    // Start opens the book; RB turns to Plans.
+    await press(page, START);
+    await expect(book).toBeVisible();
+    await turnTo(page, 'Plans');
     await shot(page, 'gamepad-r6/hearth-plans-pad');
-    // B puts the panel away; R3 opens it again.
+    // B puts the book away; Start opens it again, on the page it was left at.
     await press(page, B);
-    await expect(plans).toHaveCount(0);
+    await expect(book).toHaveCount(0);
     await expect(async () => {
-      await press(page, R3);
-      await expect(plans).toBeVisible({ timeout: 1000 });
+      await press(page, START);
+      await expect(book).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
+    await turnTo(page, 'Plans');
     // The d-pad finds the nest, A takes it in hand.
-    await focusWith(page, DOWN, 'plan-nest');
+    await focusKey(page, DOWN, 'plan:nest');
     await press(page, A);
-    await expect(plans).toHaveCount(0);
+    await expect(book).toHaveCount(0);
     await expect(root).toHaveAttribute('data-placing', 'nest');
 
     // B is Sidestep here as on the road (D-046): with a plan in both hands it says so, and
@@ -531,22 +535,23 @@ test.describe('gamepad', () => {
       });
     }).toPass({ timeout: 10_000 });
     await expect(root).toHaveAttribute('data-placing', 'nest');
-    // R3, the button that took the plan up, puts it away, and nothing was set down.
+    // Start puts the plan away, the book stays shut, and nothing was set down.
     await expect(async () => {
-      await press(page, R3);
+      await press(page, START);
       await expect(root).toHaveAttribute('data-placing', '', { timeout: 1000 });
     }).toPass({ timeout: 10_000 });
-    await expect(plans).toHaveCount(0);
+    await expect(book).toHaveCount(0);
     expect(await hearthState(page, (hook) => hook.state().buildings.length)).toBe(
       await hearthState(page, (hook) => hook.state().buildings.filter((b) => b.built).length),
     );
 
     // Again, and this time the stick carries it to a spot that fits; A sets it down.
     await expect(async () => {
-      await press(page, R3);
-      await expect(plans).toBeVisible({ timeout: 1000 });
+      await press(page, START);
+      await expect(book).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
-    await focusWith(page, DOWN, 'plan-nest');
+    await turnTo(page, 'Plans');
+    await focusKey(page, DOWN, 'plan:nest');
     await press(page, A);
     await expect(root).toHaveAttribute('data-placing', 'nest');
     await walk(page, [-450, 420], promptIs(page, 'place'));
@@ -561,9 +566,16 @@ test.describe('gamepad', () => {
       ),
     ).toBe(true);
 
-    // Raise it by hand: hold A at the site.
+    // Raise it by hand: A looks at the site, and A again on "Help raise it".
     await walk(page, 'goal', promptIs(page, 'site'));
-    await hold(page, A);
+    const card = page.locator('.tc-panel [data-place]');
+    await expect(async () => {
+      await press(page, A);
+      await expect(card).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await focusWith(page, DOWN, 'help');
+    await press(page, A);
+    await expect(card).toHaveCount(0);
     await expect
       .poll(
         () =>
@@ -573,20 +585,24 @@ test.describe('gamepad', () => {
         { timeout: 40_000 },
       )
       .toBe(true);
-    await release(page, A);
 
-    // Select opens the ledger; the d-pad and A give Twigjack a job; B closes it.
-    const ledger = panel(page, 'hw-ledger-panel');
+    // The keepers are a page of the book; A on Twigjack's row opens its place; B goes back to
+    // the page, B again shuts the book.
     await expect(async () => {
-      await press(page, SELECT);
-      await expect(ledger).toBeVisible({ timeout: 1000 });
+      await press(page, START);
+      await expect(book).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
-    await focusWith(page, DOWN, 'pin-twigjack-lumber');
+    await turnTo(page, 'Keepers');
+    await focusKey(page, DOWN, 'keeper:twigjack');
     await press(page, A);
-    expect(await hearthState(page, (hook) => hook.state().keepers[0]?.pin ?? null)).toBe('lumber');
+    await expect(card).toBeVisible();
+    await expect(card.locator('[data-part="who"]')).toContainText('Twigjack');
     await shot(page, 'gamepad-r6/hearth-ledger-pad');
     await press(page, B);
-    await expect(ledger).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    await expect(book).toBeVisible();
+    await press(page, B);
+    await expect(book).toHaveCount(0);
     await expect(root).toHaveAttribute('data-placing', '');
 
     // How to play, read at the hearth: the pad column never borrows a key's name (it read "Q"
@@ -599,8 +615,6 @@ test.describe('gamepad', () => {
       'B',
       'LBRBLTRT',
       'Y',
-      'R3(press the right stick)',
-      'Select',
       'Start',
       'D-pad or stick to move. A chooses, B goes back.',
     ]);
@@ -614,9 +628,9 @@ test.describe('gamepad', () => {
           row.querySelector('td[data-col="pad"]')?.textContent ?? '',
         ]),
       );
-    expect(cells.length).toBeGreaterThan(8);
+    expect(cells.length).toBeGreaterThan(6);
     for (const [keys, pad] of cells) if (keys) expect(pad).not.toBe(keys);
-    expect(cells.map(([, pad]) => pad)).toContain('Select');
+    expect(cells.map(([, pad]) => pad)).toContain('Start');
   });
 
   test('the whole fighting kit at the hearth, by pad: the road buttons, and nothing is spent', async ({
@@ -904,27 +918,28 @@ test.describe('gamepad', () => {
     const pause = panel(page, 'hw-pause-panel');
     const settings = panel(page, 'hw-settings-panel');
 
-    // Start pauses, B resumes, at once and again: no press is eaten, none counts twice.
+    // Start opens the book, B closes it, at once and again: no press is eaten, none counts
+    // twice. On the road the focus starts on Close: nothing is one press from leaving.
+    const close = pause.locator('.hw-frame-close');
     for (let i = 0; i < 3; i++) {
       await press(page, START);
       await expect(pause).toBeVisible();
-      await expect(pause.getByRole('button', { name: 'Resume' })).toBeFocused();
+      await expect(close).toBeFocused();
       await press(page, B);
       await expect(pause).toHaveCount(0);
     }
-    // A on Resume resumes too.
+    // A on Close closes it too.
     await press(page, START);
     await expect(pause).toBeVisible();
     await press(page, A);
     await expect(pause).toHaveCount(0);
 
-    // Down to Settings, A opens it.
+    // RB turns to Settings; down goes into the page.
     await press(page, START);
     await expect(pause).toBeVisible();
-    await press(page, DOWN);
-    await expect(pause.getByRole('button', { name: 'Settings' })).toBeFocused();
-    await press(page, A);
+    await turnTo(page, 'Settings');
     await expect(settings).toBeVisible();
+    await press(page, DOWN);
     await shot(page, 'gamepad-r6/settings-pad');
 
     // Left and right move a slider; down leaves it for the next row.
@@ -951,11 +966,9 @@ test.describe('gamepad', () => {
     await press(page, A);
     await expect.poll(() => box.isChecked()).toBe(was);
 
-    // B closes one panel at a time.
-    await press(page, B);
-    await expect(settings).toHaveCount(0);
-    await expect(pause).toBeVisible();
+    // B closes the book: Settings is a page of it, not a panel over it.
     await press(page, B);
     await expect(pause).toHaveCount(0);
+    await expect(screen(page, 'expedition')).toBeVisible();
   });
 });

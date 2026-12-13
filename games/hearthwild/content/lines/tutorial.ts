@@ -21,7 +21,7 @@ export const PROMPT_MAX = 90;
 
 export const TUTORIAL = {
   // ------------------------------------------------------------------ a hearth at dusk
-  'tutorial.objective.carryFlame': 'Carry your flame to the hearthstone',
+  'tutorial.objective.carryFlame': 'Bring your flame to the hearthstone',
   'tutorial.prompt.move': 'Walk with {key}',
   'tutorial.note.gold': 'Gold light marks what is yours. Follow it.',
 
@@ -39,7 +39,6 @@ export const TUTORIAL = {
   'tutorial.note.lightReturned': 'A Hollow you break gives back the light it took.',
 
   'tutorial.objective.takeRoad': 'Take the road to {region}',
-  'tutorial.prompt.roadSign': 'Press {key} to read the road sign',
   'tutorial.prompt.chooseRoad': 'Press {key} to set out',
 
   // ------------------------------------------------------------------ the High Draught
@@ -67,23 +66,16 @@ export const TUTORIAL = {
   'tutorial.note.befriended': '{keeper} follows you home.',
 
   // ------------------------------------------------------------------ home with Twigjack
-  'tutorial.objective.openPlans': '{keeper} needs a nest. Open your plans',
-  'tutorial.prompt.openPlans': 'Press {key} to open your plans',
+  'tutorial.objective.openPlans': '{keeper} needs a nest. Open your book to the plans page',
   'tutorial.objective.placePlan': 'Set the {building} down where it fits',
   'tutorial.prompt.placePlan': 'Press {key} to set the plan down',
   'tutorial.objective.raisePlan': 'Help raise the {building}',
-  'tutorial.prompt.helpBuild': 'Hold {key} to help build',
   'tutorial.note.built': 'Whoever is free comes to build. You can help or leave them to it.',
 
   'tutorial.objective.chooseBlessing': 'Choose your blessing at the hearthstone',
-  'tutorial.prompt.hearthstone': 'Press {key} to open the hearthstone',
-  'tutorial.objective.carryBlessing': 'Carry {blessing} in your open slot',
+  'tutorial.objective.carryBlessing': 'Set {blessing} in your open slot',
   'tutorial.note.blessing':
     'A blessing is a power you call in a fight. Each keeper lends one. Choose here.',
-
-  'tutorial.objective.fillPack': 'Fill your pack at the store',
-  'tutorial.prompt.store': 'Press {key} to open the store',
-  'tutorial.note.haulage': 'Twigjack hauls goods to the store now. You no longer have to.',
 
   // ------------------------------------------------------------------ the Greenwake and home
   'tutorial.prompt.blessing': 'Call {blessing} with {key}',
@@ -92,7 +84,7 @@ export const TUTORIAL = {
 
   'tutorial.objective.readHomecoming': 'Read what happened while you were away',
   'tutorial.note.homecoming': 'The hearth does not wait for you. Each line here has a cause.',
-  'tutorial.objective.openLedger': 'Open the hearth ledger',
+  'tutorial.objective.openLedger': 'Open your book to the keepers page',
   'tutorial.prompt.ledger': 'Press {key} to open the ledger',
   'tutorial.note.ledger': 'One row for each keeper. What it is doing, and what it needs.',
   'tutorial.note.care': 'A keeper that is fed, rested and busy lends a stronger blessing.',
@@ -140,16 +132,7 @@ export type TutorialLineId = keyof typeof TUTORIAL;
 
 /** The actions a prompt can name. The shell maps each to its glyph for the device in use. */
 export type TutorialAction =
-  | 'move'
-  | 'interact'
-  | 'strike'
-  | 'sidestep'
-  | 'eat'
-  | 'blessing'
-  | 'ledger'
-  | 'build'
-  | 'confirm'
-  | 'pause';
+  'move' | 'interact' | 'strike' | 'sidestep' | 'eat' | 'blessing' | 'ledger' | 'confirm' | 'pause';
 
 /**
  * For every line with a `{key}`: the action whose glyph goes there. `blessing` means the key
@@ -160,17 +143,12 @@ export const TUTORIAL_KEYS = {
   'tutorial.prompt.lightHearthstone': 'interact',
   'tutorial.prompt.gather': 'interact',
   'tutorial.prompt.strike': 'strike',
-  'tutorial.prompt.roadSign': 'interact',
   'tutorial.prompt.chooseRoad': 'confirm',
   'tutorial.prompt.sidestep': 'sidestep',
   'tutorial.prompt.eat': 'eat',
   'tutorial.prompt.offerBerry': 'interact',
   'tutorial.prompt.holdAgain': 'interact',
-  'tutorial.prompt.openPlans': 'build',
   'tutorial.prompt.placePlan': 'confirm',
-  'tutorial.prompt.helpBuild': 'interact',
-  'tutorial.prompt.hearthstone': 'interact',
-  'tutorial.prompt.store': 'interact',
   'tutorial.prompt.blessing': 'blessing',
   'tutorial.prompt.ledger': 'ledger',
   'tutorial.prompt.tonic': 'eat',

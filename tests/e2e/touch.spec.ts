@@ -23,6 +23,15 @@ const overlay = (page: Page): Locator => page.locator('.tc-overlay');
 const hands = (page: Page): Locator => page.locator('.hw-touch');
 const hand = (page: Page, id: string): Locator => page.locator(`.hw-tb[data-touch="${id}"]`);
 const hearth = (page: Page): Locator => screen(page, 'hearth');
+
+/** By touch: Menu opens the book, and the Plans tab turns to the plans. */
+async function takePlan(page: Page): Promise<void> {
+  await hand(page, 'pause').tap();
+  const book = page.locator('.tc-panel.hw-menu-panel');
+  await expect(book).toBeVisible();
+  await book.locator('[role="tab"][data-tab="plans"]').tap();
+  await expect(book.locator('[data-page="plans"]')).toBeVisible();
+}
 const expedition = (page: Page): Locator => screen(page, 'expedition');
 
 const frames = (page: Page): Promise<unknown> =>
@@ -118,6 +127,54 @@ async function point(root: Locator, key: string): Promise<[number, number] | nul
   if (!raw) return null;
   const [x, y] = raw.split(',').map(Number);
   return [x ?? 0, y ?? 0];
+}
+
+/**
+ * The opening's staff step by touch: gather the wood, then Look at the store's workbench and
+ * start the staff on its card (the bench works on alone).
+ */
+async function bindFirstStaff(page: Page, fingers: Fingers): Promise<void> {
+  const root = hearth(page);
+  const use = hand(page, 'interact');
+  await expect(root).toHaveAttribute('data-step', 'gatherForGear');
+  // At the marked log (a bush passed on the way also offers a pick: that is not it).
+  const atGoal = async (): Promise<boolean> => {
+    const hero = ((await data(root, 'hero')) ?? '').split(',').map(Number);
+    const goal = ((await data(root, 'goal')) ?? '').split(',').map(Number);
+    if (hero.length !== 2 || goal.length !== 2) return false;
+    return Math.hypot((goal[0] ?? 0) - (hero[0] ?? 0), (goal[1] ?? 0) - (hero[1] ?? 0)) < 150;
+  };
+  for (let i = 0; i < 12 && (await data(root, 'step')) === 'gatherForGear'; i++) {
+    await walk(
+      page,
+      fingers,
+      'goal',
+      async () =>
+        ((await data(root, 'prompt')) === 'node' && (await atGoal())) ||
+        (await data(root, 'step')) !== 'gatherForGear',
+    );
+    if ((await data(root, 'step')) !== 'gatherForGear') break;
+    await fingers.pressOn(1, use);
+    await page.waitForTimeout(900);
+    await fingers.lift(1);
+  }
+  await expect(root).toHaveAttribute('data-step', 'makeGear');
+  await walk(page, fingers, 'goal', async () => (await data(root, 'prompt')) === 'bench-start');
+  // Look at the store: the staff's row is on its card, and one press starts it.
+  await expect(async () => {
+    await tapHand(page, fingers, 'interact');
+    await expect(page.locator('.tc-panel [data-place]')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await page
+    .locator('.tc-panel .hw-up[data-kind="gear"] .hw-up-start:not([disabled])')
+    .first()
+    .tap();
+  await expect(
+    page.locator('.tc-panel .hw-up[data-kind="gear"][data-state="making"]'),
+  ).toBeVisible();
+  await page.locator('.tc-panel [data-action="close"]').first().tap();
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
+  await expect(root).toHaveAttribute('data-step', 'strikeHollow');
 }
 
 /**
@@ -420,6 +477,7 @@ test.describe('touch', () => {
       await page.waitForTimeout(900);
       await fingers.lift(1);
     }
+    await bindFirstStaff(page, fingers);
     await expect(root).toHaveAttribute('data-step', 'strikeHollow');
 
     // Pause and resume, by touch, in the middle of it.
@@ -428,7 +486,7 @@ test.describe('touch', () => {
     await expect(pause).toBeVisible();
     await expect(hands(page)).toBeHidden();
     await shot(page, 'touch-844-pause');
-    await pause.getByRole('button', { name: 'Resume' }).tap();
+    await pause.locator('.hw-frame-close').tap();
     await expect(pause).toHaveCount(0);
     await expect(hands(page)).toBeVisible();
 
@@ -489,7 +547,7 @@ test.describe('touch', () => {
       await frames(page);
       await expect(pause).toBeVisible();
       await expect(hands(page)).toBeHidden();
-      await pause.getByRole('button', { name: 'Resume' }).tap();
+      await pause.locator('.hw-frame-close').tap();
       await expect(pause).toHaveCount(0);
       await expect(hands(page)).toBeVisible();
     }
@@ -602,16 +660,19 @@ test.describe('touch', () => {
     await expect(hearth(page)).not.toHaveAttribute('data-step', 'carryFlame');
     await expectHudClear(
       page,
-      '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+      '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-pack',
     );
     await shot(page, 'touch-1180-hearth');
 
-    // The ledger and the plans are buttons on the page: a tap opens them, a tap closes them.
-    await action(page, 'ledger').tap();
-    await expect(page.locator('.tc-panel')).toBeVisible();
+    // The keepers and the plans are pages of the book: Menu opens it, a tab turns the page.
+    await hand(page, 'pause').tap();
+    const book = panel(page, 'hw-menu-panel');
+    await expect(book).toBeVisible();
+    await book.locator('[role="tab"][data-tab="keepers"]').tap();
+    await expect(book.locator('[data-page="keepers"]')).toBeVisible();
     await expect(hands(page)).toBeHidden();
     await shot(page, 'touch-1180-ledger');
-    await page.locator('.tc-panel').getByRole('button', { name: 'Close' }).tap();
+    await page.keyboard.press('Escape');
     await expect(page.locator('.tc-panel')).toBeHidden();
 
     await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=7`);
@@ -624,7 +685,7 @@ test.describe('touch', () => {
     await shot(page, 'touch-1180-pause');
   });
 
-  test('a plan by touch: Plans, the plan, Use sets it down', async ({ page }) => {
+  test('a plan by touch: Menu, the Plans page, the plan, Use sets it down', async ({ page }) => {
     await boot(page, DEV_URL);
     // A hearth with one keeper home, so a nest is a plan the player has.
     await page.evaluate(() => {
@@ -654,23 +715,24 @@ test.describe('touch', () => {
       );
     expect(await built()).not.toContain('nest');
 
-    await action(page, 'plans').tap();
     const plans = page.locator('.tc-panel');
-    await expect(plans).toBeVisible();
+    await takePlan(page);
     // The page fits the phone.
     await expectOnPhone(plans);
     await shot(page, 'touch-844-plans');
-    await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    await plans.locator('.hw-up[data-up="plan:nest"] .hw-up-start').tap();
     await expect(plans).toBeHidden();
 
-    // With the plan in hand the Plans button puts it away, and Use sets it down.
+    // With the plan in hand the Menu button puts it away (the book stays shut), and Use sets
+    // it down.
     await expect(hearth(page)).toHaveAttribute('data-placing', 'nest');
     await expect(hands(page)).toBeVisible();
-    await action(page, 'plans').tap();
+    await hand(page, 'pause').tap();
     await expect(hearth(page)).not.toHaveAttribute('data-placing', 'nest');
+    await expect(plans).toHaveCount(0);
 
-    await action(page, 'plans').tap();
-    await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    await takePlan(page);
+    await plans.locator('.hw-up[data-up="plan:nest"] .hw-up-start').tap();
     // The plan sits where the traveller faces. The road south is kept clear (no.road), so walk
     // east with it until the ghost fits.
     const from = (await point(hearth(page), 'hero')) ?? [0, 0];
@@ -1219,22 +1281,16 @@ test.describe('touch', () => {
     await expect(rows.getByLabel('Left-handed buttons')).not.toBeChecked();
     await expect(rows.getByLabel('Buzz on press')).toBeChecked();
     await shot(page, 'touch-arpg/844-settings-touch');
-    // The rows are part of the page: first while playing by touch (panels-r5), before the row
-    // that ends it.
+    // The rows are part of the page: first while playing by touch (panels-r5). (The title's
+    // book has no story to end, and Close is at the top of the sheet: menus-r8.)
     const order = await settings.evaluate((el) => {
-      const all = [...el.querySelectorAll('h3, [data-action="reset-story"], button')];
-      const at = (pick: (e: Element) => boolean) => all.findIndex(pick);
-      return {
-        comfort: at((e) => e.tagName === 'H3' && e.textContent === 'Comfort'),
-        touch: at((e) => e.tagName === 'H3' && e.textContent === 'Touch'),
-        reset: at((e) => (e as HTMLElement).dataset.action === 'reset-story'),
-        close: at((e) => e.textContent === 'Close'),
-      };
+      const all = [...el.querySelectorAll('h3')];
+      const at = (name: string) => all.findIndex((e) => e.textContent === name);
+      return { comfort: at('Comfort'), touch: at('Touch') };
     });
-    expect(order.comfort).toBeGreaterThanOrEqual(0);
+    expect(order.touch).toBeGreaterThanOrEqual(0);
     expect(order.comfort).toBeGreaterThan(order.touch);
-    expect(order.reset).toBeGreaterThan(order.touch);
-    expect(order.close).toBeGreaterThan(order.touch);
+    await expect(settings.locator('[data-action="reset-story"]')).toHaveCount(0);
 
     await rows.locator('[data-move="fixed"]').tap();
     await expect(rows.locator('[data-move="fixed"]')).toHaveAttribute('aria-pressed', 'true');
@@ -1551,17 +1607,18 @@ test.describe('touch, round 5', () => {
     await hand(page, 'pause').tap();
     const pause = panel(page, 'hw-pause-panel');
     await expect(pause).toBeVisible();
-    await pause.getByRole('button', { name: 'Settings' }).tap();
+    await pause.getByRole('tab', { name: 'Settings' }).tap();
     const settings = panel(page, 'hw-settings-panel');
     await expect(settings).toBeVisible();
-    const scroller = settings.locator('.tc-panel-body, .hw-panel-body').first();
-    const target = (await scroller.count()) > 0 ? scroller : settings;
+    // The book's page is what scrolls; its tabs and its foot stay (menus-r8).
+    const target = settings.locator('.hw-panel-body').first();
+    await expect(target).toBeVisible();
     const before = await target.evaluate((el) => {
       let e: HTMLElement | null = el as HTMLElement;
       while (e && e.scrollHeight <= e.clientHeight + 1) e = e.parentElement;
       return e ? e.scrollTop : -1;
     });
-    const box = await settings.boundingBox();
+    const box = await target.boundingBox();
     if (!box) throw new Error('no settings');
     const x0 = await data(root, 'tx');
     const fingers = await Fingers.on(page);
@@ -1692,7 +1749,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       await expect(root.locator('.hw-hearth-prompt')).toContainText('straw Hollow');
       await expectHudClear(
         page,
-        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-pack',
       );
       await shot(page, `hearth-r6/touch-${view.width}-figure`);
 
@@ -1729,12 +1786,12 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       const use = hand(page, 'interact');
       await expect(use).toHaveAttribute('data-live', '');
       await expect(use).toBeVisible();
-      await expect(use).toContainText('Open');
+      await expect(use).toContainText('Look');
       await expectUseApart(page);
       expect(await kitBoxes(page)).toEqual(home);
       await expectHudClear(
         page,
-        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-pack',
       );
       await shot(page, `hearth-r6/touch-${view.width}-at-hand`);
 
@@ -1815,8 +1872,8 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     const root = hearth(page);
     const fingers = await Fingers.on(page);
     const home = await kitBoxes(page);
-    await action(page, 'plans').tap();
-    await page.locator('.tc-panel').getByRole('button', { name: 'Set it down' }).first().tap();
+    await takePlan(page);
+    await page.locator('.tc-panel .hw-up[data-up="plan:nest"] .hw-up-start').tap();
     await expect(root).toHaveAttribute('data-placing', 'nest');
     await expect(hands(page)).toHaveAttribute('data-full', '');
     expect(await kitBoxes(page)).toEqual(home);
@@ -1833,7 +1890,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     expect(Number(await data(root, 'strikes')) || 0).toBe(strikes);
     await expect(root).toHaveAttribute('data-placing', 'nest');
     await shot(page, 'hearth-r6/touch-844-placing');
-    await action(page, 'plans').tap();
+    await hand(page, 'pause').tap();
     await expect(root).not.toHaveAttribute('data-placing', 'nest');
     await expect(hands(page)).not.toHaveAttribute('data-full', '');
   });
@@ -1871,6 +1928,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       await page.waitForTimeout(900);
       await fingers.lift(1);
     }
+    await bindFirstStaff(page, fingers);
     await expect(root).toHaveAttribute('data-step', 'strikeHollow');
     const foe = await point(root, 'goal');
     if (!foe) throw new Error('no Hollow');
@@ -1884,8 +1942,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     const over = await page.evaluate(
       ([x, y]) => {
         const out: string[] = [];
-        const sel =
-          '.hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack, .hw-tb, .hw-objective';
+        const sel = '.hw-hearth-prompt .hw-chip, .hw-hearth-pack, .hw-tb, .hw-objective';
         for (const el of document.querySelectorAll<HTMLElement>(sel)) {
           if (el.offsetParent === null || getComputedStyle(el).visibility === 'hidden') continue;
           const r = el.getBoundingClientRect();

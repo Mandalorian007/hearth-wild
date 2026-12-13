@@ -47,6 +47,36 @@ describe('save', () => {
     expect(hasProgress(b.get())).toBe(true);
   });
 
+  it('loads a version 1 save: goods that waited to be carried are in the store (D-055)', () => {
+    const old = JSON.parse(JSON.stringify(createHearth(7)));
+    const mill = { ...old.buildings[0], uid: 90, kind: 'sawmill', built: true };
+    delete mill.cold;
+    mill.waiting = { ...old.stock, wood: 6 };
+    old.buildings.push(mill);
+    old.pack = { berries: 2, tonics: 1 };
+    const write = (run: unknown): MemoryStorage => {
+      const storage = new MemoryStorage();
+      storage.setItem(
+        KEY,
+        JSON.stringify({ v: 1, t: 1, d: { ...defaultSave(), hearth: old, run } }),
+      );
+      return storage;
+    };
+    const fresh = createHearth(7);
+    const home = createGameSave({ storage: write(null) }).get().hearth!;
+    expect(home.stock.wood).toBe(fresh.stock.wood + 6);
+    expect(home.stock.berries).toBe(fresh.stock.berries + 2);
+    expect(home.stock.tonics).toBe(fresh.stock.tonics + 1);
+    expect(home.pack).toEqual({ berries: 0, tonics: 0 });
+    expect(home.buildings.every((b) => !('waiting' in b) && b.cold.length === 2)).toBe(true);
+    // On the road the pack is with the traveller: only the waiting goods move.
+    const run = { destination: 'greenwake', loot: {}, light: 0, carry: null };
+    const away = createGameSave({ storage: write(run) }).get().hearth!;
+    expect(away.stock.wood).toBe(fresh.stock.wood + 6);
+    expect(away.pack).toEqual({ berries: 2, tonics: 1 });
+    expect(SAVE_VERSION).toBe(2);
+  });
+
   it('repairs bad fields and keeps the good ones', () => {
     const storage = new MemoryStorage();
     storage.setItem(

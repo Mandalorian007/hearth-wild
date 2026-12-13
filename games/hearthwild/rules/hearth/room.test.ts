@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { GRID, HEARTH, RANK_AT } from '../../content/hearth';
-import { addKeeper, addLight, haulByHand, moveBuilding, placePlan, setPin } from './actions';
+import { addKeeper, addLight, moveBuilding, placePlan, setPin } from './actions';
 import { canPlace, createHearth, inHearthLight, radiusAt, warmRadius } from './core';
 import { roomThroughStory } from './room';
 import {
@@ -127,13 +127,17 @@ describe('room through the story', () => {
   });
 
   it('matches the table in the design, old circle and new', () => {
-    expect(before.map((r) => r.freeLit)).toEqual([28, 35, 36, 34, 49, 89, 101]);
-    expect(before.map((r) => r.spots)).toEqual([16, 22, 16, 11, 18, 64, 62]);
-    expect(before.map((r) => r.whollyLit)).toEqual([2, 10, 4, 0, 3, 40, 47]);
-    expect(after.map((r) => r.freeLit)).toEqual([42, 54, 65, 63, 81, 127, 148]);
-    expect(after.map((r) => r.spots)).toEqual([24, 37, 32, 32, 39, 85, 91]);
-    expect(after.map((r) => r.whollyLit)).toEqual([5, 22, 22, 7, 17, 67, 80]);
-    expect(after.map((r) => r.secondWorst)).toEqual([15, 28, 24, 23, 29, 76, 82]);
+    // Measured on the join of the bench that works alone (craft-r7) with goods that count in
+    // the store as they are made (econ-r8): the story run stands a little differently from
+    // either alone (one building fewer from Shalefall to Stormfield, the mending bench up
+    // before the last homecoming).
+    expect(before.map((r) => r.freeLit)).toEqual([28, 35, 36, 38, 53, 93, 97]);
+    expect(before.map((r) => r.spots)).toEqual([16, 22, 16, 12, 21, 62, 55]);
+    expect(before.map((r) => r.whollyLit)).toEqual([2, 10, 4, 0, 4, 43, 40]);
+    expect(after.map((r) => r.freeLit)).toEqual([42, 54, 65, 67, 85, 131, 144]);
+    expect(after.map((r) => r.spots)).toEqual([24, 37, 32, 35, 42, 88, 84]);
+    expect(after.map((r) => r.whollyLit)).toEqual([5, 22, 22, 8, 20, 70, 73]);
+    expect(after.map((r) => r.secondWorst)).toEqual([15, 28, 24, 26, 32, 79, 75]);
   });
 
   it('never has less room than the old circle gave', () => {
@@ -195,21 +199,21 @@ describe('moving a building (D-049)', () => {
     expect(inHearthLight(state, mill)).toBe(true);
   });
 
-  it('carries the goods waiting in it', () => {
+  it('carries the work part done in it, and its cold', () => {
     const state = home(['twigjack'], { berries: 40 });
     nestAll(state);
     const mill = build(state, 'sawmill');
     setPin(state, 'twigjack', 'lumber');
     runTo(state, 0);
     runTo(state, 0.3);
-    const waiting = mill.waiting.wood;
-    expect(waiting).toBeGreaterThan(0);
+    const wood = state.stock.wood;
+    expect(wood).toBeGreaterThan(0);
+    mill.cold[0] = 2;
     const acc = [...mill.acc];
     expect(moveBuilding(state, mill.uid, 5, -3).ok).toBe(true);
-    expect(mill.waiting.wood).toBe(waiting);
+    expect(state.stock.wood).toBe(wood);
     expect(mill.acc).toEqual(acc);
-    expect(haulByHand(state, mill.uid).ok).toBe(true);
-    expect(state.stock.wood).toBe(Math.min(waiting, HEARTH.handCarry));
+    expect(mill.cold).toEqual([2, 0]);
     expect(auditBooks(state)).toEqual([]);
   });
 
@@ -222,7 +226,7 @@ describe('moving a building (D-049)', () => {
     runTo(state, 0.2);
     const k = state.keepers[0]!;
     expect(k).toMatchObject({ activity: 'work', site: mill.uid });
-    const made = mill.waiting.wood + state.stock.wood;
+    const made = state.stock.wood;
     expect(moveBuilding(state, mill.uid, -7, -1).ok).toBe(true);
     expect(k).toMatchObject({ activity: 'work', site: mill.uid, job: 'lumber' });
     // The keeper is now headed for the middle of the new place.
@@ -232,7 +236,7 @@ describe('moving a building (D-049)', () => {
       y: (-1 + def.h / 2) * GRID.cell,
     });
     run(state, 30);
-    expect(mill.waiting.wood + state.stock.wood).toBeGreaterThan(made);
+    expect(state.stock.wood).toBeGreaterThan(made);
   });
 
   it('keeps work under way: a plan half raised, and an upgrade', () => {

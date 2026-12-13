@@ -41,9 +41,12 @@ export class ActionBar {
     ensureSceneStyles(document);
   }
 
-  /** Build (or rebuild) the slots for what the traveller carries. Cheap when nothing changed. */
-  fit(t: Traveller): void {
-    let key = String(t.slots.length);
+  /**
+   * Build (or rebuild) the slots for what the traveller carries. Cheap when nothing changed.
+   * `shut` false: draw only the slots that are open (the hearth, D-054).
+   */
+  fit(t: Traveller, shut = true): void {
+    let key = `${shut ? 's' : 'o'}${t.slots.length}`;
     for (let i = 0; i < t.slots.length; i++) key += `,${t.slots[i]?.blessing ?? '-'}`;
     if (key === this.built) return;
     this.built = key;
@@ -60,6 +63,9 @@ export class ActionBar {
     for (let i = 0; i < MAX_SLOTS; i++) {
       const slot = slots[i] ?? null;
       const open = i < slots.length;
+      // Nothing is shown before it works (D-054): where the caller says so, a slot the hearth
+      // has not opened is not drawn at all.
+      if (!open && !shut) continue;
       const tag = h('span', { class: 'hwx-slot-tag', 'data-hide': '' });
       const root = h(
         'div',
@@ -101,6 +107,7 @@ export class ActionBar {
     );
     blessings.dataset.carried = String(carried);
     blessings.dataset.open = String(slots.length);
+    blessings.hidden = !shut && slots.length === 0;
     this.el.append(blessings);
   }
 

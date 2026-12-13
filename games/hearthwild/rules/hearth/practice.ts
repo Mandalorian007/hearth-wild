@@ -5,7 +5,9 @@
  *
  * - no Hollow at home moves or attacks (the practice figure and the night Hollow only stand);
  * - nothing costs flame, and the flame is never full, so a bite can always be tried;
- * - a bite is a practice bite: the pack is given back what was eaten;
+ * - a bite at home is a real one, from the store (D-055): the scene takes it with
+ *   `eatFromStore` when the fight says `ate`, and refits the kit with what the road sign would
+ *   pack now (`refitPractice`), which is the count held here between steps;
  * - the practice figure returns no light (tonight's Hollow does: the scene adds it).
  *
  * Pure and deterministic like the rest of `rules/`. Positions in this API are the hearth's world
@@ -52,7 +54,7 @@ export interface Practice {
   nightId: number;
   /** True for the one step in which tonight's Hollow broke. */
   nightBroken: boolean;
-  /** What the pack really holds: a practice bite never takes from it. */
+  /** What the road sign would pack now: the fight's own count is set back to it each step. */
   berries: number;
   tonics: number;
 }

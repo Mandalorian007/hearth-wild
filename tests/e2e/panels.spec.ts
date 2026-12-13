@@ -124,9 +124,14 @@ async function misfits(page: Page, touch: boolean): Promise<string[]> {
     if (!inView(p)) out.push(`panel off the glass ${Math.round(p.bottom)}`);
     const body = top.querySelector<HTMLElement>('.hw-panel-body');
     if (!body) return [...out, 'no body'];
-    const foot = body.querySelector<HTMLElement>('[data-hw-foot]');
-    // A menu (the pause panel) is all main actions, Resume first: it has no foot to pin.
-    if (!foot && !body.querySelector(':scope > .hw-menu')) out.push('no foot');
+    // A frame (the book) keeps its foot under the page, outside the part that scrolls, and
+    // shows it only when it holds a button; a panel pins its last row of buttons.
+    const frame = top.classList.contains('hw-frame');
+    const foot = frame
+      ? top.querySelector<HTMLElement>('.hw-frame-foot')
+      : body.querySelector<HTMLElement>('[data-hw-foot]');
+    // A panel with nothing to press but Close has no foot: Close is at its top right.
+    if (!foot && !top.querySelector('.hw-frame-close')) out.push('no foot');
     /** Fully on the glass and on top where a finger lands (its middle). */
     const pressable = (el: HTMLElement): string | null => {
       const r = el.getBoundingClientRect();
@@ -276,9 +281,6 @@ for (const size of SIZES) {
         await press(size, action(page, 'settings'));
         const settings = panel(page, 'hw-settings-panel');
         await fits(page, size, settings, `${tag}-settings`);
-        await press(size, action(page, 'reset-story'));
-        await fits(page, size, panel(page, 'hw-confirm'), `${tag}-reset`);
-        await page.keyboard.press('Escape');
         await page.keyboard.press('Escape');
         await expect(page.locator('.tc-panel')).toHaveCount(0);
         await press(size, action(page, 'how-to-play'));
@@ -290,11 +292,7 @@ for (const size of SIZES) {
         await setScale(page, scale);
         await touchOnce(page, size);
         for (const [name, open] of [
-          ['plans', 'plans'],
-          ['ledger', 'ledger'],
           ['keeper', 'keeper'],
-          ['hearthstone', 'hearthstone'],
-          ['gear', 'gear'],
           ['store', 'store'],
         ] as const) {
           await page.evaluate(
@@ -311,7 +309,18 @@ for (const size of SIZES) {
           await expect(page.locator('.tc-panel')).toHaveCount(0);
         }
         await tap(page, 'Escape');
-        await fits(page, size, panel(page, 'hw-pause-panel'), `${tag}-pause`);
+        const book = panel(page, 'hw-pause-panel');
+        await fits(page, size, book, `${tag}-pause`);
+        // The book's Settings in play ends with the story: its two doors and their questions.
+        await press(size, book.getByRole('tab', { name: 'Settings' }));
+        await fits(page, size, book, `${tag}-settings-play`);
+        for (const door of ['close-book', 'reset-story'] as const) {
+          await action(page, door).scrollIntoViewIfNeeded();
+          await press(size, action(page, door));
+          await fits(page, size, panel(page, 'hw-confirm'), `${tag}-${door}`);
+          await page.keyboard.press('Escape');
+          await expect(panel(page, 'hw-confirm')).toHaveCount(0);
+        }
 
         // On the road: the pause menu and the walk-home question.
         await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=3`);
@@ -365,9 +374,11 @@ test.describe('panel keys', () => {
     await page.keyboard.press('Escape');
     await expect(ask).toHaveCount(0);
 
-    // The reset question on the title too.
-    await boot(page, DEV_URL);
-    await action(page, 'settings').click();
+    // The reset question too, from the book's Settings.
+    await boot(page, `${DEV_URL}?scene=hearth`);
+    await expect(screen(page, 'hearth')).toBeVisible();
+    await tap(page, 'Escape');
+    await panel(page, 'hw-pause-panel').getByRole('tab', { name: 'Settings' }).click();
     await action(page, 'reset-story').click();
     const reset = panel(page, 'hw-confirm');
     const keep = reset.getByRole('button', { name: 'Keep my story' });
@@ -376,21 +387,6 @@ test.describe('panel keys', () => {
     await expect(reset.getByRole('button', { name: 'Erase the story' })).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await expect(keep).toBeFocused();
-  });
-
-  test('Escape in Gear opened from the hearthstone closes one layer', async ({ page }) => {
-    await richHearth(page);
-    await page.evaluate(() => (window as unknown as Dev).__hwHearth.panels.hearthstone?.());
-    const stone = panel(page, 'hw-hearthstone-panel');
-    await expect(stone).toBeVisible();
-    await stone.getByRole('button', { name: 'Gear from the hearth' }).click();
-    const gear = panel(page, 'hw-gear-panel');
-    await expect(gear).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(gear).toHaveCount(0);
-    await expect(stone).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.tc-panel')).toHaveCount(0);
   });
 });
 
@@ -589,11 +585,13 @@ test.describe('a page that opens after a fight', () => {
   test('any panel: a key held when it opens does nothing until it is let go', async ({ page }) => {
     await boot(page, DEV_URL);
     await action(page, 'how-to-play').focus();
-    // Enter goes down on How to play and stays down: its repeats must not press Close.
+    // Enter goes down on How to play and stays down: its repeats must not press a thing.
     await page.keyboard.down('Enter');
     const how = panel(page, 'hw-how-panel');
     await expect(how).toBeVisible();
-    await expect(how.getByRole('button', { name: 'Close' })).toBeFocused();
+    // Nothing to press on this page: the focus is on its tab.
+    await expect(how.getByRole('tab', { name: 'How to play' })).toBeFocused();
+    await how.locator('.hw-frame-close').focus();
     await page.keyboard.down('Enter');
     await page.keyboard.down('Enter');
     await page.keyboard.up('Enter');
@@ -612,25 +610,28 @@ test.describe('how to play', () => {
       .locator('.hw-panel-body')
       .evaluate((b) => b.scrollTop);
 
-  test('Up and Down scroll the page, then Close keeps the focus', async ({ page }) => {
+  test('Up and Down scroll the page, and its tab keeps the focus', async ({ page }) => {
     await boot(page, DEV_URL);
     await action(page, 'how-to-play').click();
     const how = panel(page, 'hw-how-panel');
-    const close = how.getByRole('button', { name: 'Close' });
-    await expect(close).toBeFocused();
+    const tab = how.getByRole('tab', { name: 'How to play' });
+    await expect(tab).toBeFocused();
     await expect(how).toHaveAttribute('data-more', '');
     expect(await top(page)).toBe(0);
 
     await page.keyboard.press('ArrowDown');
     await expect.poll(() => top(page)).toBeGreaterThan(0);
-    await expect(close).toBeFocused();
-    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
+    await expect(tab).toBeFocused();
+    for (let i = 0; i < 12 && (await how.getAttribute('data-more')) !== null; i++) {
+      await page.keyboard.press('ArrowDown');
+    }
     // The end of the page: the cue goes.
     await expect(how).not.toHaveAttribute('data-more', '');
-    for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowUp');
+    await expect(tab).toBeFocused();
+    for (let i = 0; i < 14 && (await top(page)) > 0; i++) await page.keyboard.press('ArrowUp');
     await expect.poll(() => top(page)).toBe(0);
-    await expect(close).toBeFocused();
-    await page.keyboard.press('Enter');
+    await expect(tab).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(how).toHaveCount(0);
   });
 
@@ -650,7 +651,8 @@ test.describe('how to play', () => {
     await page.evaluate(() => (window as unknown as PadWindow).__pad.axes(0, -1));
     await expect.poll(() => top(page)).toBe(0);
     await page.evaluate(() => (window as unknown as PadWindow).__pad.axes(0, 0));
-    await expect(how.getByRole('button', { name: 'Close' })).toBeFocused();
+    // The focus never left the book's top row.
+    await expect(how.locator('.hw-frame-top :focus')).toHaveCount(1);
   });
 
   test('no key cap is empty: an action with no button here says so', async ({ page }) => {
@@ -658,7 +660,7 @@ test.describe('how to play', () => {
     for (const route of ['hearth', 'expedition&dest=highDraught&stage=1&seed=3']) {
       await boot(page, `${DEV_URL}?scene=${route}`);
       await tap(page, 'Escape');
-      await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' }).click();
+      await panel(page, 'hw-pause-panel').getByRole('tab', { name: 'How to play' }).click();
       const table = panel(page, 'hw-how-panel').locator('.hw-controls');
       await expect(table).toBeVisible();
       const caps = await table.locator('kbd.hw-key').allTextContents();
@@ -688,7 +690,7 @@ test.describe('how to play on a phone', () => {
     await page.touchscreen.tap(422, 200);
     await expect(page.locator('.tc-overlay')).toHaveAttribute('data-input', 'touch');
     await page.evaluate(() => (window as unknown as Dev).__hw.panels.pause());
-    await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' }).tap();
+    await panel(page, 'hw-pause-panel').getByRole('tab', { name: 'How to play' }).tap();
     const how = panel(page, 'hw-how-panel');
     const table = how.locator('.hw-controls');
     const use = table.locator('tbody tr').nth(1).locator('td[data-col="touch"]');
@@ -771,7 +773,7 @@ test.describe('how to play on a small phone', () => {
 
   const open = async (page: Page, by: 'click' | 'tap' = 'click'): Promise<void> => {
     await page.evaluate(() => (window as unknown as Dev).__hw.panels.pause());
-    await panel(page, 'hw-pause-panel').getByRole('button', { name: 'How to play' })[by]();
+    await panel(page, 'hw-pause-panel').getByRole('tab', { name: 'How to play' })[by]();
     await expect(panel(page, 'hw-how-panel')).toBeVisible();
   };
 
@@ -786,9 +788,8 @@ test.describe('how to play on a small phone', () => {
     expect(await table(page)).toEqual({ cols: ['To do this', 'Keys and mouse'], past: 0 });
     // A pad in hand: its column takes the place of the keys.
     await padButton(page, 13, true);
-    await page.waitForTimeout(80);
-    await padButton(page, 13, false);
     await expect(page.locator('.tc-overlay')).toHaveAttribute('data-device', 'gamepad');
+    await padButton(page, 13, false);
     expect(await table(page)).toEqual({ cols: ['To do this', 'Gamepad'], past: 0 });
     await expect(
       panel(page, 'hw-how-panel').locator('.hw-controls td[data-col="pad"]').last(),
@@ -854,18 +855,27 @@ test.describe('the pause menu on a gamepad', () => {
     await expect(pause).toHaveCount(0);
   });
 
-  test('over Settings, Start leaves the pages as they are', async ({ page }) => {
+  test('on any page of the book, Start closes the book', async ({ page }) => {
     await plugPad(page);
     await boot(page, `${DEV_URL}?scene=hearth`);
     await start(page);
     const pause = panel(page, 'hw-pause-panel');
     await expect(pause).toBeVisible();
-    await pause.getByRole('button', { name: 'Settings' }).click();
-    const settings = panel(page, 'hw-settings-panel');
-    await expect(settings).toBeVisible();
+    await pause.getByRole('tab', { name: 'Settings' }).click();
+    await expect(panel(page, 'hw-settings-panel')).toBeVisible();
     await start(page);
     await frames(page);
-    await expect(settings).toBeVisible();
+    await expect(pause).toHaveCount(0);
+    // Over a question, Start leaves the pages as they are.
+    await start(page);
+    await expect(pause).toBeVisible();
+    await pause.getByRole('tab', { name: 'Settings' }).click();
+    await action(page, 'reset-story').click();
+    const ask = panel(page, 'hw-confirm');
+    await expect(ask).toBeVisible();
+    await start(page);
+    await frames(page);
+    await expect(ask).toBeVisible();
     await expect(pause).toHaveCount(1);
   });
 });

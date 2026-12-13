@@ -12,7 +12,6 @@ import type { Camera, Frame } from '@thunderclap-engine/engine/render';
 import { AMBIENT, effects, type SpriteOpts, type Stage } from '../../art';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { HOLLOW_DEFS } from '../../content/enemies';
-import { GEAR_DEFS } from '../../content/gear';
 import { HEARTH } from '../../content/hearth';
 import { line } from '../../content/lines';
 import {
@@ -43,24 +42,20 @@ import {
   canPlace,
   cellsGained,
   chooseTask,
-  craftAt,
-  craftHelpers,
-  craftSecondsLeft,
   createHearth,
   createPractice,
   dayFraction,
   dismissNight,
   drainEvents,
+  eatFromStore,
   effortOf,
   figureOf,
   gatherByHand,
   type HearthEvent,
   type HearthState,
   type HollowOutcome,
-  haulByHand,
   helpBuild,
-  helpCraft,
-  hungerShort,
+  isCold,
   type LedgerRow,
   ledgerRows,
   levelThatLights,
@@ -70,34 +65,34 @@ import {
   PRACTICE_OFFSET,
   type Practice,
   packCapacity,
-  packRoom,
-  packToSupper,
+  packForRoad,
   phaseOf,
   placePlan,
   planCost,
   refitPractice,
   restUntilMorning,
+  roadPack,
   STAND_SECONDS,
   setFigure,
+  shown,
   siteHelpers,
   siteSecondsLeft,
   stepHearth,
   stepPractice,
   stockChips,
   supperNeed,
-  topUpPack,
-  topUpRoom,
   underWork,
+  unpack,
   warmthProgress,
 } from '../../rules/hearth';
 import { figureInReach } from '../../rules/hearth/practice';
-import { kitFromHearth } from '../../rules/kit';
+import { kitAtHome } from '../../rules/kit';
 import { nextDestination } from '../../rules/progress';
 import {
   type BuildingId,
   type DestinationId,
+  JOBS_OF_KEEPER,
   type KeeperId,
-  RESOURCES,
   type ResourceId,
 } from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
@@ -105,18 +100,22 @@ import { clearMoments } from '../../ui/moment';
 import { KitDraw, playEvents, SLOT_ACTIONS } from '../combat-kit';
 import { FxPool } from '../expedition/fx';
 import { GATHER_RING, holdRing } from '../hold-ring';
+import { placeOfBuilding } from './card';
+import { WORKBENCH_SCALE } from './gear/bench';
+import { HearthGear } from './gear/hearth-gear';
 import {
   berriesWanted,
   type Goal,
-  hungryKeeper,
   nextGoal,
-  packLight,
+  packWanted,
   roadWith,
   sameGoal,
   type TutorialStep,
   workUnderWay,
 } from './guide';
 import { HearthHud, type KeeperChip, type KeyOf, type PromptTone } from './hud';
+import { homePages, type MenuHost, PAGE_HEARTH, PAGE_KEEPERS, PAGE_PLANS } from './menu';
+import { blessingMoment, buildingMoment, packMoment, tonicMoment } from './moments';
 import { HomePanels, type PanelName } from './panels';
 import { momentWillSay, Space } from './space';
 import { ensureHearthStyles } from './styles';
@@ -139,7 +138,9 @@ import {
   nearestSpot,
   nodeX,
   nodeY,
+  plentyOf,
   resolveWalk,
+  restingAt,
   SIGN,
   type Sky,
   type Spot,
@@ -161,25 +162,49 @@ const INK = '#3a2e3f';
 const PATH = '#e8cf9c';
 const LIGHT_HOLD = 1.2;
 const KEEPER_SPEED = 170;
+/**
+ * What the player has been told of already (D-054's once-only record). It lives for the session,
+ * so a tonic brewed while the traveller was on the road is greeted at homecoming; a story loaded
+ * with the thing already there is not told again.
+ */
+let told: { pack: boolean; tonics: boolean } | null = null;
+/** A keeper that has brought a bundle in stays at its work this long before the next (s). */
+const BRING_EVERY = 14;
+/** The bundle a keeper carries in, by what it made: a small prop, held in front. */
+const LOAD_SPRITE: Record<ResourceId, string> = {
+  berries: 'berryBush',
+  wood: 'deadwood',
+  stone: 'looseStone',
+  fibre: 'reeds',
+  ore: 'looseStone',
+  ingots: 'chest',
+  tonics: 'chest',
+};
+const LOAD_SCALE: Record<ResourceId, number> = {
+  berries: 0.3,
+  wood: 0.36,
+  stone: 0.4,
+  fibre: 0.3,
+  ore: 0.4,
+  ingots: 0.3,
+  tonics: 0.3,
+};
 const NOTE_SECONDS = 9;
 /**
  * The meadow ignores presses for the one frame in which a panel closes, so the press that
  * closed it is not read again; the next press, however soon, is taken.
  */
 const MODAL_COOL = 0.001;
-/** A press shorter than this at a bench where gear is being made opens the gear. */
-const TAP_SECONDS = 0.22;
+/** What a Look prompt names: a building kind, a keeper, or one of the fixed things. */
+type LookAt = BuildingId | KeeperId | 'hearthstone' | 'sign' | 'site';
 /** How long tonight's Hollow keeps the chip after it seems to go (s). */
 const NIGHT_HOLD = 1.2;
-/** How long "keep it held down" shows after a tap on something held. */
-const NUDGE_SECONDS = 1.6;
 /** Keeper states that are a real problem (the rest are only news). */
 const TROUBLE: ReadonlySet<string> = new Set([
   'state.hungry',
   'state.tired',
   'state.needsOre',
   'state.needsBerries',
-  'state.siteFull',
   'state.storeFull',
 ]);
 /** A changed hearth is saved this often; an unchanged one only for the clock, far less often. */
@@ -189,8 +214,7 @@ const SAVE_IDLE = 60;
 const HUD_EVERY = 1;
 /** `data-hero` (tap-to-walk and the tests judge arrival from it) is refreshed this often. */
 const HERO_EVERY = 0.08;
-/** Hold this long beside a keeper to greet it; the hop and hearts last `GREET_SECONDS`. */
-const GREET_HOLD = 0.6;
+/** A keeper looked at hops and waves for this long. */
 const GREET_SECONDS = 1.2;
 /** The hearts start this far above a keeper's feet (clear of antlers and hats), this far apart. */
 const GREET_LIFT = 262;
@@ -217,7 +241,6 @@ const CARRY_SECONDS = 3.5;
 const FIGURE_AT: Vec = { x: -108, y: 560 };
 const OFF = PRACTICE_OFFSET;
 /** Standard-layout pad: the right stick pressed in. */
-const PAD_PLANS = 11;
 
 const NODE_SPRITE: Record<string, string> = {
   berries: 'berryBush',
@@ -246,6 +269,10 @@ interface KeeperBody {
   flip: boolean;
   moving: boolean;
   placed: boolean;
+  /** Carrying a bundle of this to the store (a picture only: the goods are there already). */
+  load: ResourceId | null;
+  /** Seconds before it brings another bundle in. */
+  cool: number;
 }
 
 /** A Hollow at the edge of the light: the first one, or tonight's. */
@@ -362,9 +389,7 @@ class HearthScene implements GameScene {
   /** The gather gesture: the glade's own (rules/gather-hold), stepped here for the meadow. */
   private readonly gather: GatherHold = newGatherHold();
   /** The pack has just filled: the hold rests until the key is let go. */
-  private gatherRest = false;
   /** What this run of picks has put in the pack and in the store, said once when it ends. */
-  private pickPacked = 0;
   private pickStored = 0;
   private pickRes: ResourceId | null = null;
   /** 0..1 fill of the ring round what is being picked, lit, raised or made. */
@@ -372,14 +397,16 @@ class HearthScene implements GameScene {
   private holdT = 0;
   private holdArmed = true;
   private knockT = 0;
-  /** A hold was under way last frame (so letting go early is a tap). */
-  private holding = false;
+  /** The site the traveller is raising ("Help raise it"), or -1. */
+  private raiseUid = -1;
+  private readonly siteNow: { seconds: number; keeper: KeeperId | null } = {
+    seconds: 0,
+    keeper: null,
+  };
   private kickT = 0;
   /** The keeper being greeted (its place in the list) and how far through, or -1. */
   private greetI = -1;
   private greetT = -1;
-  /** Use has been let go since the last greeting: one hold greets once. */
-  private greetArmed = true;
   /** The keeper that stands still to be greeted (its index), or -1. */
   private stayI = -1;
   /** The keeper that has noticed the traveller beside it and waits a moment (index), or -1. */
@@ -397,9 +424,14 @@ class HearthScene implements GameScene {
   private readonly move: [number, number] = [0, 0];
 
   // The first visit.
-  private step: TutorialStep | null;
+  private step: TutorialStep | 'bindStaff' | null;
+  private readonly gear: HearthGear;
   private lit: boolean;
   private berriesNeed = 0;
+  /** What the road sign would pack now (`roadPack`), kept at the HUD's cadence. */
+  private roadBerries = 0;
+  private roadTonics = 0;
+  private roadLight = false;
   private duskFrom = 0;
   private duskT = -1;
 
@@ -415,6 +447,8 @@ class HearthScene implements GameScene {
   };
   private foeDay = -1;
   private readonly bodies: KeeperBody[] = [];
+  /** Keepers walking a bundle to the store (`data-bringing`). */
+  private bringing = 0;
   private readonly spots: Spot[] = [];
   private spotN = 0;
   private near: Spot | null = null;
@@ -476,7 +510,37 @@ class HearthScene implements GameScene {
   private sayHandle: { dismiss(): void } | null = null;
   private sayLeft = 0;
   private sayShown = 0;
-  private dropInput: (() => void) | null = null;
+  private releasePages: (() => void) | null = null;
+  /** What the hearth's pages of the book ask of this scene (menus.md, D-059). */
+  private readonly menuHost: MenuHost = {
+    state: () => this.state,
+    changed: () => {
+      this.changed();
+      // The scene takes the saved hearth up again when the book closes: keep it now.
+      this.save();
+    },
+    lit: () => this.lit,
+    still: () => this.step !== null,
+    startPlacing: (kind) => this.startPlacing(kind),
+    rest: () => this.rest(),
+    doing: (keeper, said) => this.doingNow(keeper, said),
+    openKeeper: (keeper) => {
+      this.panels.keeper(keeper);
+      // What was chosen on the keeper's card shows on the page when the card is put away.
+      const watch = (): void => {
+        if (this.panels.open !== null) requestAnimationFrame(watch);
+        else {
+          const book = this.ctx.panels.book;
+          if (!book) return;
+          book.refresh();
+          book.element.querySelector<HTMLElement>(`[data-key="keeper:${keeper}"]`)?.focus();
+        }
+      };
+      requestAnimationFrame(watch);
+    },
+    putAway: () => this.putAway(),
+    read: (page) => this.pageRead(page),
+  };
   private readonly view = {
     placing: null as BuildingId | null,
     atHearthstone: false,
@@ -527,7 +591,19 @@ class HearthScene implements GameScene {
     this.step = params.tutorial ? 'carryFlame' : null;
     this.lit = !params.tutorial;
     this.state = this.load();
-    this.practice = createPractice(kitFromHearth(this.state, ctx.save.get().progress), 1);
+    this.gear = new HearthGear(ctx, {
+      state: () => this.state,
+      prompt: (text, kind) => this.prompt(text, 'interact', 'gold', kind),
+      hint: (text) => this.hint(text, null, 'plain'),
+      openGear: () => {
+        const b = this.near ? buildingOf(this.state, this.near.id) : null;
+        if (b) this.panels.place(placeOfBuilding(this.state, b));
+      },
+      note: (id) => this.note(id),
+      changed: () => this.changed(),
+    });
+    this.gear.adopt(this.state);
+    this.practice = createPractice(kitAtHome(this.state, ctx.save.get().progress), 1);
     this.kit = new KitDraw(this.practice.sim, -OFF, -OFF);
   }
 
@@ -551,10 +627,11 @@ class HearthScene implements GameScene {
   enter(): void {
     const ctx = this.ctx;
     ensureHearthStyles(document);
-    this.bindPad();
     this.hud = new HearthHud(ctx, {
-      plans: () => this.togglePlans(),
-      ledger: () => this.panels.ledger(),
+      open: (page) => this.ctx.panels.pause(page),
+      putAway: () => {
+        this.putAway();
+      },
       keeper: (id) => this.panels.keeper(id),
       pressed: () => {
         this.strikeBlock = 0.3;
@@ -569,7 +646,7 @@ class HearthScene implements GameScene {
       state: () => this.state,
       changed: () => this.changed(),
       startPlacing: (kind) => this.startPlacing(kind),
-      startMoving: () => this.startMoving(),
+      plans: () => this.ctx.panels.pause(PAGE_PLANS),
       rest: () => this.rest(),
       tutorial: () => this.step !== null,
       opened: (name) => this.panelOpened(name),
@@ -583,7 +660,20 @@ class HearthScene implements GameScene {
         this.refreshHud();
       },
       doing: (keeper, said) => this.doingNow(keeper, said),
+      move: (uid) => this.moveThis(uid),
+      help: (uid) => this.startRaising(uid),
+      wave: (keeper) => this.wave(keeper),
+      site: (uid) => {
+        this.siteNow.seconds = siteSecondsLeft(this.state, uid, false);
+        this.siteNow.keeper = siteHelpers(this.state, uid) > 0 ? this.helperOn(uid) : null;
+        return this.siteNow;
+      },
     });
+    this.releasePages = ctx.panels.pages(
+      () => homePages(ctx, this.menuHost),
+      () => this.state,
+      () => this.putAway(),
+    );
     if (this.step === 'carryFlame') {
       this.hero.x = -560;
       this.hero.y = 620;
@@ -605,7 +695,14 @@ class HearthScene implements GameScene {
     this.camX = this.hero.x;
     this.camY = this.hero.y - 60;
     this.clampCamera();
+    // Nothing is carried at home (D-055): a pack filled at the sign and not taken out (the map
+    // was closed), or one from an older save, goes back on the shelf.
+    if (this.state.pack.berries + this.state.pack.tonics > 0) {
+      unpack(this.state);
+      this.dirty = true;
+    }
     this.hud.setHome(this.lit);
+    this.gear.attach(this.hud.root);
     if (this.lit) ctx.sound?.ambience('hearthCrackle');
     this.refreshHud();
   }
@@ -614,9 +711,10 @@ class HearthScene implements GameScene {
     this.save();
     this.hush();
     clearMoments(this.ctx);
-    this.dropInput?.();
-    this.dropInput = null;
+    this.releasePages?.();
+    this.releasePages = null;
     this.panels.close();
+    clearMoments(this.ctx);
     this.hud.dispose();
     this.ctx.sound?.ambience(null);
     const cam = this.ctx.camera;
@@ -629,35 +727,22 @@ class HearthScene implements GameScene {
   /** Something was pushed over the hearth (the homecoming page). */
   pause(): void {
     this.covered = true;
+    this.gear.cameHome(this.ctx.flow.homecoming()?.keeper ?? null);
     this.hush();
-    this.dropInput?.();
-    this.dropInput = null;
     this.save();
     this.hud.root.hidden = true;
   }
 
   resume(): void {
     this.covered = false;
-    this.bindPad();
     this.hud.root.hidden = false;
     // The shell may have changed the hearth while it was covered.
     const saved = this.ctx.flow.hearthState();
     if (this.step === null && isHearthState(saved)) this.state = structuredClone(saved);
+    this.gear.adopt(this.state);
     this.reconciled = false;
     for (const b of this.bodies) b.placed = false;
     this.refreshHud();
-  }
-
-  /**
-   * The whole fighting kit works at home, so the pad's top button eats here as it does on the
-   * road. The plans move to the right stick's click, which the road does not use: no button
-   * means two things. The base map gets its own back when the scene is left.
-   */
-  private bindPad(): void {
-    if (this.dropInput) return;
-    this.dropInput = this.ctx.input.pushContext('hearth', {
-      bindings: { build: [{ key: 'KeyB' }, { padButton: PAD_PLANS }] },
-    });
   }
 
   // ── News ───────────────────────────────────────────────────────────────────────────────
@@ -713,7 +798,7 @@ class HearthScene implements GameScene {
       if (this.state.keepers.some((k) => k.id === id)) continue;
       if (addKeeper(this.state, id).ok) {
         any = true;
-        // It finds something to do at once (a hauler with nothing to carry goes foraging), so
+        // It finds something to do at once, so
         // its card never says "nothing to do" while the traveller gathers for its building.
         const k = this.state.keepers[this.state.keepers.length - 1];
         if (k) chooseTask(this.state, k, phaseOf(this.state));
@@ -763,7 +848,8 @@ class HearthScene implements GameScene {
       this.modalCool = MODAL_COOL;
       this.holdArmed = false;
       this.strikeArmed = false;
-      this.holding = false;
+      // A hold begun at a bench ends here too: broken off by a page, it is not a tap.
+      this.gear.away();
       this.kickT = 0;
       this.stayI = -1;
       this.hud.setPrompt('', null, 'plain');
@@ -801,6 +887,7 @@ class HearthScene implements GameScene {
     const keptKind = kept ? kept.kind : null;
     const keptId = kept ? kept.id : -1;
     this.spotN = collectSpots(this.state, this.bodies, this.spots);
+    this.spotN = this.gear.addSpot(this.spots, this.spotN);
     this.near =
       this.placing || this.picking
         ? null
@@ -810,11 +897,12 @@ class HearthScene implements GameScene {
     else this.interact(dt);
     this.markReach();
     if (this.nightHoldT > 0) this.nightHoldT -= dt;
-    if (this.lit && this.modalCool <= 0) {
-      if (ctx.input.pressed('build')) this.togglePlans();
-      else if (ctx.input.pressed('ledger') && !this.placing && !this.picking) this.panels.ledger();
-    }
     if (this.step !== null) this.updateTutorial();
+    // Things won are shown when the traveller is free and nothing threatens.
+    this.gear.tick(
+      dt,
+      this.step === null && this.lit && !this.placing && !(this.foe.on && this.foe.broken < 0),
+    );
 
     this.hudT -= dt;
     if (this.hudT <= 0) this.refreshHud();
@@ -1116,8 +1204,12 @@ class HearthScene implements GameScene {
           root.dataset.cast = e.blessing;
           break;
         case 'ate':
+          // A bite at home is a real one, from the store (D-055).
           root.dataset.bites = String(++this.bites);
-          this.hud.packNote(line('hearthScene.pack.practice'), 3.2);
+          if (eatFromStore(this.state, e.food === 'berry' ? 'berries' : 'tonics').ok) {
+            this.hud.packNote(line('hearthScene.pack.ate'), 3.2);
+            this.changed();
+          }
           break;
         default:
           break;
@@ -1198,7 +1290,15 @@ class HearthScene implements GameScene {
   private moveKeepers(dt: number): void {
     const keepers = this.state.keepers;
     while (this.bodies.length < keepers.length) {
-      this.bodies.push({ x: 0, y: 0, flip: false, moving: false, placed: false });
+      this.bodies.push({
+        x: 0,
+        y: 0,
+        flip: false,
+        moving: false,
+        placed: false,
+        load: null,
+        cool: 0,
+      });
     }
     this.bodies.length = keepers.length;
     // A keeper with its prompt up has noticed the traveller: it waits a moment to be greeted.
@@ -1209,9 +1309,36 @@ class HearthScene implements GameScene {
     } else if (this.lingerT > 0) {
       this.lingerT -= dt;
     }
+    let store: HearthState['buildings'][number] | null = null;
+    for (let i = 0; i < this.state.buildings.length; i++) {
+      const b = this.state.buildings[i]!;
+      if (b.kind === 'storeShelf' && b.built) store = b;
+    }
+    let bringing = 0;
     for (let i = 0; i < keepers.length; i++) {
       const body = this.bodies[i]!;
-      const to = keeperSpot(this.state, keepers[i]!, i, this.scratch);
+      const k = keepers[i]!;
+      const to = keeperSpot(this.state, k, i, this.scratch);
+      if (body.cool > 0) body.cool -= dt;
+      // Supper and sleep come first: a bundle is put down.
+      if (body.load && (!store || k.activity === 'sleep' || k.activity === 'supper')) {
+        body.load = null;
+      }
+      if (body.load && store) {
+        // Goods it made are in the store as they are made (D-055): this walk is the picture.
+        const def = BUILDING_DEFS.storeShelf;
+        to.x = (store.x + def.w / 2) * CELL + ((i % 3) - 1) * 40;
+        to.y = (store.y + def.h) * CELL + 16;
+        bringing++;
+      } else {
+        // Plenty of what it makes: it rests beside its building, by the full pile.
+        const rest = restingAt(this.state, k);
+        if (rest) {
+          const def = BUILDING_DEFS[rest.kind];
+          to.x = (rest.x + def.w) * CELL + 44;
+          to.y = (rest.y + def.h) * CELL - 4;
+        }
+      }
       if (keepers[i]!.activity !== 'sleep') {
         // Nobody stands on the traveller: a keeper whose place is taken waits a step aside.
         let ax = to.x - this.hero.x;
@@ -1249,7 +1376,15 @@ class HearthScene implements GameScene {
       const d = Math.hypot(dx, dy);
       const stepLen = KEEPER_SPEED * dt;
       body.moving = d > 4;
-      if (!body.moving) continue;
+      if (!body.moving) {
+        if (body.load) {
+          // At the shelf: the bundle is set down, and the sound says so.
+          body.load = null;
+          body.cool = BRING_EVERY;
+          this.ctx.sfx('haulDrop', { gain: 0.5 });
+        }
+        continue;
+      }
       if (Math.abs(dx) > 2) body.flip = dx < 0;
       if (d <= stepLen) {
         body.x = to.x;
@@ -1257,6 +1392,62 @@ class HearthScene implements GameScene {
       } else {
         body.x += (dx / d) * stepLen;
         body.y += (dy / d) * stepLen;
+      }
+    }
+    if (bringing !== this.bringing) {
+      this.bringing = bringing;
+      this.hud.root.dataset.bringing = String(bringing);
+    }
+  }
+
+  /**
+   * A thing that has just begun to work arrives as a moment saying what it does and how
+   * (D-054), once: a hearth that already had it when the scene took it up is not told again.
+   */
+  private arrivals(pack: boolean, tonics: boolean): void {
+    if (!told) {
+      told = { pack, tonics };
+      return;
+    }
+    // A new story in the same sitting has it all to learn again.
+    if (!pack) told.pack = false;
+    if (!tonics) told.tonics = false;
+    if (tonics && !told.tonics) {
+      told.tonics = true;
+      // Tonics are food: their moment says the pack's words too.
+      told.pack = true;
+      void tonicMoment(this.ctx, this.brewer());
+    } else if (pack && !told.pack) {
+      told.pack = true;
+      void packMoment(this.ctx);
+    }
+  }
+
+  /** The keeper whose work is the still, when it is home. */
+  private brewer(): KeeperId | null {
+    const keepers = this.state.keepers;
+    for (let i = 0; i < keepers.length; i++) {
+      if (JOBS_OF_KEEPER[keepers[i]!.id].includes('brewing')) return keepers[i]!.id;
+    }
+    return null;
+  }
+
+  /**
+   * A keeper made a good: it is in the store already (D-055), and the keeper is drawn carrying
+   * a bundle of it there. One walk at a time and a pause between them, so the meadow is not a
+   * procession and the drop's sound is not a drumroll.
+   */
+  private bringIn(by: KeeperId, goods: Partial<Record<ResourceId, number>>): void {
+    const keepers = this.state.keepers;
+    for (let i = 0; i < keepers.length; i++) {
+      const k = keepers[i]!;
+      if (k.id !== by) continue;
+      const body = this.bodies[i];
+      if (!body?.placed || body.load || body.cool > 0) return;
+      if (k.activity === 'sleep' || k.activity === 'supper') return;
+      for (const res in goods) {
+        body.load = res as ResourceId;
+        return;
       }
     }
   }
@@ -1267,6 +1458,12 @@ class HearthScene implements GameScene {
     for (let i = 0; i < keepers.length; i++) {
       const k = keepers[i]!;
       if (k.id !== keeper) continue;
+      // Resting because the store has plenty of what it makes is not "nothing to do".
+      const rest = restingAt(this.state, k);
+      if (rest) {
+        const res = plentyOf(rest);
+        return line('hearthScene.keeper.plenty', { goods: RESOURCE_NAMES[res][1] });
+      }
       if (!this.bodies[i]?.moving) return said;
       if (k.activity === 'sleep') return line('hearthScene.keeper.toBed');
       if (k.activity === 'supper') return line('hearthScene.keeper.toSupper');
@@ -1283,6 +1480,92 @@ class HearthScene implements GameScene {
     if (root.dataset.prompt !== kind) root.dataset.prompt = kind;
   }
 
+  /** The one prompt at a place at home: "Press E to look at the sawmill" (menus.md §5). */
+  private look(what: LookAt, kind: string): void {
+    let text = this.kept(0, 'hearthScene.prompt.look', what, 0);
+    if (text === null) {
+      const place =
+        what === 'hearthstone' || what === 'sign'
+          ? line(`hearthScene.look.${what}`)
+          : what === 'site'
+            ? line('hearthScene.card.name.site')
+            : what in KEEPER_NAMES
+              ? KEEPER_NAMES[what as KeeperId]
+              : line('hearthScene.card.name.the', {
+                  building: BUILDING_NAMES[what as BuildingId],
+                });
+      text = this.keep(0, line('hearthScene.prompt.look', { place }));
+    }
+    this.prompt(text, 'interact', 'gold', kind);
+  }
+
+  /**
+   * The traveller raising a site (from "Help raise it" on its card): one frame of work. It ends
+   * when the site is done or the traveller walks. Returns the site's progress for the bar, 0
+   * when nothing is being raised.
+   */
+  private raise(dt: number): number {
+    const uid = this.raiseUid;
+    if (uid < 0) return 0;
+    const state = this.state;
+    const b = buildingOf(state, uid);
+    if (!b || !underWork(b) || this.walking || this.placing || this.picking) {
+      this.raiseUid = -1;
+      delete this.hud.root.dataset.raising;
+      return 0;
+    }
+    this.knockT -= dt;
+    if (this.knockT <= 0) {
+      this.knockT = 0.42;
+      this.ctx.sfx('buildKnock');
+      // Each knock shows: a warm spark where the work is.
+      const def = BUILDING_DEFS[b.kind];
+      const x = (b.x + def.w / 2) * CELL;
+      this.sparkT = 0;
+      this.sparkAt.x = x + (this.hero.x < x ? -30 : 30);
+      this.sparkAt.y = (b.y + def.h / 2) * CELL - 50;
+      this.flip = x < this.hero.x;
+    }
+    helpBuild(state, uid, dt);
+    this.dirty = true;
+    this.timeLeft(siteSecondsLeft(state, uid, true), true, null);
+    return Math.max(0.02, b.progress / Math.max(1, effortOf(b)));
+  }
+
+  /** "Help raise it": the card is closed and the traveller starts on the site. */
+  private startRaising(uid: number): void {
+    this.raiseUid = uid;
+    this.knockT = 0;
+    this.hud.root.dataset.raising = String(uid);
+  }
+
+  /** "Move it": the card is closed and the building is in hand, as if lifted from the plans. */
+  private moveThis(uid: number): void {
+    const b = buildingOf(this.state, uid);
+    if (!b?.built) return;
+    this.picking = false;
+    this.pickUid = -1;
+    this.startPlacing(b.kind);
+    this.movingUid = uid;
+    this.carryT = CARRY_SECONDS;
+    this.modalCool = 0.2;
+    this.ctx.sfx('chip');
+    this.markPlacing();
+  }
+
+  /** A keeper was looked at: it turns to the traveller and waves. A picture, nothing more. */
+  private wave(id: KeeperId): void {
+    const keepers = this.state.keepers;
+    for (let i = 0; i < keepers.length; i++) {
+      if (keepers[i]!.id !== id || keepers[i]!.activity === 'sleep') continue;
+      this.greetI = i;
+      this.greetT = 0;
+      this.ctx.sfx('trustUp', { gain: 0.35 });
+      const root = this.hud.root;
+      root.dataset.greeted = String(Number(root.dataset.greeted ?? 0) + 1);
+    }
+  }
+
   private interact(dt: number): void {
     const input = this.ctx.input;
     const s = this.near;
@@ -1294,18 +1577,13 @@ class HearthScene implements GameScene {
     const ready = this.modalCool <= 0;
     // What Use would pick from here: a wild node in reach with something on it, or -1.
     let pick = -1;
-    // A greeting held on a keeper ends with the keeper: the same hold never works what is next.
-    if (this.holding && s?.kind !== 'keeper') {
-      this.holding = false;
-      this.holdT = 0;
-      if (input.held('interact')) this.holdArmed = false;
-    }
     const pressed = ready && input.pressed('interact');
     const held = ready && this.holdArmed && input.held('interact');
     let hold = 0;
-    // A press belongs to the thing it began on: one begun elsewhere never greets a keeper or
-    // opens its card, however the prompt changes while the key is down.
-    if (input.held('interact') && s?.kind !== 'keeper') this.greetArmed = false;
+    if (s?.kind !== 'bench' && s?.kind !== 'craft') this.gear.away();
+    // "Help raise it" was pressed on a site's card: the traveller works until it is done or
+    // they walk away. The bar is the site's own progress.
+    const raising = this.raise(dt);
 
     const f = this.foe;
     const nearFoe = f.on && f.broken < 0 && Math.hypot(f.x - this.hero.x, f.y - this.hero.y) < 380;
@@ -1324,20 +1602,15 @@ class HearthScene implements GameScene {
         this.prompt('', null, 'plain', '');
       }
       this.holdT = 0;
-      this.holding = false;
-      this.ringU = 0;
+      this.ringU = raising;
       this.stepGather(false, -1, dt);
       if (missed) this.hint(line('hearthScene.hint.miss'), null, 'why');
       hud.setHint(this.hintText, this.hintKey, this.hintTone);
-      hud.setHold(0);
+      hud.setHold(raising);
       return;
     }
     // A press at a hold prompt shows at once: the ring starts, and falls back if let go.
-    const holdSpot =
-      (s.kind === 'hearthstone' && !this.lit) ||
-      s.kind === 'node' ||
-      s.kind === 'site' ||
-      s.kind === 'keeper';
+    const holdSpot = (s.kind === 'hearthstone' && !this.lit) || s.kind === 'node';
     if (pressed && holdSpot) this.kickT = KICK_SECONDS;
 
     const state = this.state;
@@ -1354,37 +1627,18 @@ class HearthScene implements GameScene {
           }
           hold = this.holdT / LIGHT_HOLD;
         } else {
-          this.prompt(line('tutorial.prompt.hearthstone'), 'interact', 'gold', s.kind);
-          if (pressed) this.panels.hearthstone();
+          this.look('hearthstone', s.kind);
+          if (pressed) this.ctx.panels.pause(PAGE_HEARTH);
         }
         break;
       }
       case 'store': {
-        // A keeper gone hungry comes first: berries in the pack can be its supper now.
-        const hungry = this.step === null ? hungryKeeper(state) : null;
-        if (hungry && state.pack.berries > 0 && hungerShort(state) > 0) {
-          this.prompt(
-            this.kept(0, 'hearthScene.prompt.feed', hungry, 0) ??
-              this.keep(0, line('hearthScene.prompt.feed', { keeper: KEEPER_NAMES[hungry] })),
-            'interact',
-            'gold',
-            'store-feed',
-          );
-          if (pressed && packToSupper(state).ok) {
-            this.ctx.sfx('gather');
-            this.changed();
-          }
-        } else if (this.step === null && this.canTopUp()) {
-          // One press fills the pack while there is room and food to spare; then the store.
-          this.prompt(line('hearthScene.prompt.topUp'), 'interact', 'gold', s.kind);
-          if (pressed) this.topUp();
-        } else {
-          this.prompt(line('tutorial.prompt.store'), 'interact', 'gold', s.kind);
-          if (pressed) this.panels.store();
-        }
+        // One verb: look. Nothing is carried to or from the shelf by hand (D-055).
+        this.look('storeShelf', s.kind);
+        if (pressed) this.panels.store();
         // What the keepers eat at dusk is said where the food is, so it is never a surprise.
         const supper = this.step === null ? supperNeed(state) : 0;
-        if (supper > 0 && !(hungry && state.pack.berries > 0 && hungerShort(state) > 0)) {
+        if (supper > 0) {
           this.hint(
             supper === 1
               ? line('hearthScene.hint.supperOne')
@@ -1419,180 +1673,40 @@ class HearthScene implements GameScene {
                 0,
                 line('hearthScene.prompt.gather', { what: RESOURCE_NAMES[node.res][1] }),
               );
-          } else if (packRoom(state) > 0) {
-            text = line('tutorial.prompt.gather');
           } else {
-            text = line('hearthScene.prompt.packFull');
-            // "The store" is a place: say where it is and what it is for.
-            if (this.step === null) this.hint(line('hearthScene.hint.store'), null, 'plain');
+            text = line('tutorial.prompt.gather');
           }
           this.prompt(text, 'interact', 'gold', s.kind);
           pick = node.id;
         }
         break;
       }
-      case 'site': {
+      case 'site':
+      case 'building': {
         const b = buildingOf(state, s.id);
-        this.prompt(line('tutorial.prompt.helpBuild'), 'interact', 'gold', s.kind);
-        // A tap knocks once: the spark and the sound say the press was taken.
-        if (pressed) this.knockT = 0;
-        if (b && held) {
-          this.holdT += dt;
-          this.knockT -= dt;
-          if (this.knockT <= 0) {
-            this.knockT = 0.42;
-            this.ctx.sfx('buildKnock');
-            // Each knock shows: a warm spark where the work is.
-            this.sparkT = 0;
-            this.sparkAt.x = s.x + (this.hero.x < s.x ? -30 : 30);
-            this.sparkAt.y = s.y - 50;
-          }
-          this.flip = s.x < this.hero.x;
-          helpBuild(state, s.id, dt);
-          this.dirty = true;
-          if (this.holdT >= TAP_SECONDS) this.nudgeT = 0;
-        } else {
-          // Let go at once: the press was taken, but this one is held. Say so for a moment.
-          if (this.holdT > 0 && this.holdT < TAP_SECONDS) this.nudgeT = NUDGE_SECONDS;
-          this.holdT = 0;
-        }
-        if (b && underWork(b)) {
-          hold = b.progress / Math.max(1, effortOf(b));
-          if (this.nudgeT > 0) {
-            this.nudgeT -= dt;
-            this.hint(line('hearthScene.hint.hold'), 'interact', 'why');
-          } else {
-            this.timeLeft(
-              siteSecondsLeft(state, s.id, held),
-              held,
-              siteHelpers(state, s.id) > 0 ? this.helperOn(s.id) : null,
-            );
-          }
-        }
-        break;
-      }
-      case 'craft': {
-        // Gear in the making: hold to help it along, as with a building; a tap opens the gear.
-        const job = craftAt(state, s.id);
-        if (!job) {
-          this.prompt(line('hearthScene.prompt.bench'), 'interact', 'gold', 'bench');
-          if (pressed) this.panels.gear();
-          break;
-        }
-        const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
-        this.prompt(
-          this.kept(0, 'hearthScene.prompt.craft', def.maker, 0) ??
-            this.keep(0, line('hearthScene.prompt.craft', { keeper: KEEPER_NAMES[def.maker] })),
-          'interact',
-          'gold',
-          s.kind,
-        );
-        hold = job.progress / Math.max(1, def.effort);
-        {
-          const helping = held && this.holdT >= TAP_SECONDS;
+        if (!b) break;
+        this.look(s.kind === 'site' ? 'site' : b.kind, s.kind);
+        if (pressed) this.panels.place(placeOfBuilding(state, b));
+        if (underWork(b) && raising <= 0) {
           this.timeLeft(
-            craftSecondsLeft(state, s.id, helping),
-            helping,
-            craftHelpers(state, s.id) > 0 ? def.maker : null,
+            siteSecondsLeft(state, s.id, false),
+            false,
+            siteHelpers(state, s.id) > 0 ? this.helperOn(s.id) : null,
           );
         }
-        if (held) {
-          this.holdT += dt;
-          if (this.holdT >= TAP_SECONDS) {
-            this.knockT -= dt;
-            if (this.knockT <= 0) {
-              this.knockT = 0.42;
-              this.ctx.sfx('buildKnock');
-              this.sparkT = 0;
-              this.sparkAt.x = s.x + (this.hero.x < s.x ? -30 : 30);
-              this.sparkAt.y = s.y - 50;
-            }
-            this.flip = s.x < this.hero.x;
-            helpCraft(state, s.id, dt);
-            this.dirty = true;
-          }
-        } else {
-          const tapped = this.holdT > 0 && this.holdT < TAP_SECONDS;
-          this.holdT = 0;
-          if (tapped && this.modalCool <= 0) this.panels.gear();
-        }
         break;
       }
-      case 'haul': {
-        const b = buildingOf(state, s.id);
-        let sum = 0;
-        if (b) {
-          for (let i = 0; i < RESOURCES.length; i++) {
-            sum = sum * 37 + Math.floor(b.waiting[RESOURCES[i]!] ?? 0);
-          }
-        }
-        this.prompt(
-          this.kept(0, 'hearthScene.prompt.haul', s.id, sum) ??
-            this.keep(0, line('hearthScene.prompt.haul', { goods: b ? goodsList(b.waiting) : '' })),
-          'interact',
-          'gold',
-          s.kind,
-        );
-        // The same spot is a bench once it is cleared: say so, so the prompt's change is no puzzle.
-        if (b && GEAR_BENCHES.has(b.kind) && state.keepers.length > 0) {
-          this.hint(line('hearthScene.hint.thenGear'), null, 'plain');
-        }
-        if (pressed) {
-          const r = haulByHand(state, s.id);
-          if (r.ok) {
-            this.ctx.sfx('haulDrop');
-            this.say(line('hearthScene.toast.stored', { goods: goodsList(r.goods) }));
-            this.pickT = 0;
-            this.pickAt.x = s.x;
-            this.pickAt.y = s.y - 40;
-            this.changed();
-          }
-        }
-        break;
-      }
+      case 'craft':
       case 'bench':
-        this.prompt(line('hearthScene.prompt.bench'), 'interact', 'gold', s.kind);
-        if (pressed) this.panels.gear();
+        // A bench is its building: Look opens the place's card, where a piece is started.
+        this.gear.atBench(s.id, pressed, dt, this.step !== null);
         break;
       case 'keeper': {
         const k = state.keepers[s.id];
         if (!k) break;
-        // Asleep, it is left to sleep: the card only.
-        if (k.activity === 'sleep') {
-          this.prompt(
-            this.kept(0, 'hearthScene.prompt.keeperCard', k.id, 0) ??
-              this.keep(0, line('hearthScene.prompt.keeperCard', { keeper: KEEPER_NAMES[k.id] })),
-            'interact',
-            'gold',
-            s.kind,
-          );
-          this.holdT = 0;
-          this.holding = false;
-          if (pressed) this.panels.keeper(k.id);
-          break;
-        }
-        this.prompt(
-          this.kept(0, 'hearthScene.prompt.keeper', k.id, 0) ??
-            this.keep(0, line('hearthScene.prompt.keeper', { keeper: KEEPER_NAMES[k.id] })),
-          'interact',
-          'gold',
-          s.kind,
-        );
-        // Hold to greet it (a hop and a heart, nothing more); a short press opens its card.
-        if (!input.held('interact')) this.greetArmed = true;
-        if (held && this.greetArmed) {
-          this.holding = true;
-          this.holdT += dt;
-          this.stayI = s.id;
-          this.flip = s.x < this.hero.x;
-          if (this.holdT >= GREET_HOLD) this.greet(s.id, k.id);
-        } else {
-          const tapped = this.holding && this.holdT < TAP_SECONDS;
-          this.holding = false;
-          this.holdT = tapped ? 0 : Math.max(0, this.holdT - dt * (GREET_HOLD / KICK_SECONDS));
-          if (tapped && this.modalCool <= 0) this.panels.keeper(k.id);
-        }
-        hold = this.holdT / GREET_HOLD;
+        // Look: the keeper's place card. The keeper turns and waves (the card asks for it).
+        this.look(k.id, s.kind);
+        if (pressed) this.panels.keeper(k.id);
         break;
       }
       case 'sign': {
@@ -1611,14 +1725,15 @@ class HearthScene implements GameScene {
         ) {
           this.prompt(line('hearthScene.prompt.signDone'), null, 'quiet', 'sign-done');
         } else {
-          this.prompt(line('tutorial.prompt.roadSign'), 'interact', 'gold', s.kind);
-          // What leaving means, said where you leave: a light pack, and work that carries on.
-          const have = state.pack.berries + state.pack.tonics;
-          if (packLight(state) && !this.canTopUp()) {
+          this.look('sign', s.kind);
+          // What leaving means, said where you leave: what the sign will pack when that is
+          // little, and work that carries on.
+          const have = this.roadBerries + this.roadTonics;
+          if (this.roadLight) {
             this.hint(
               have === 0
                 ? line('hearthScene.hint.none')
-                : (this.kept(1, 'hearthScene.hint.few', null, state.pack.berries * 64 + have) ??
+                : (this.kept(1, 'hearthScene.hint.few', null, this.roadBerries * 64 + have) ??
                     this.keep(1, line('hearthScene.hint.few', { goods: this.packGoods() }))),
               null,
               'why',
@@ -1631,15 +1746,7 @@ class HearthScene implements GameScene {
         break;
       }
     }
-    if (
-      s.kind !== 'hearthstone' &&
-      s.kind !== 'site' &&
-      s.kind !== 'craft' &&
-      s.kind !== 'keeper'
-    ) {
-      this.holdT = 0;
-      this.holding = false;
-    }
+    if (s.kind !== 'hearthstone') this.holdT = 0;
     // Gathering: hold in reach and the ring fills; full, the goods pop and the next pick starts.
     this.stepGather(held, pick, dt);
     if (s.kind === 'node' && this.gather.holdNode === s.id) {
@@ -1657,6 +1764,7 @@ class HearthScene implements GameScene {
       const kick = KICK * (this.kickT / KICK_SECONDS);
       if (kick > hold) hold = kick;
     }
+    if (raising > hold) hold = raising;
     this.ringU = hold;
     hud.setHold(hold);
   }
@@ -1709,7 +1817,6 @@ class HearthScene implements GameScene {
     const s = this.near;
     if (!s) return 0;
     if (s.kind === 'site') return siteSecondsLeft(this.state, s.id, true);
-    if (s.kind === 'craft') return craftSecondsLeft(this.state, s.id, true);
     return 0;
   }
 
@@ -1740,55 +1847,25 @@ class HearthScene implements GameScene {
     return text;
   }
 
-  /** A greeting: the keeper hops, a heart rises, and that is all. Nothing is won or lost. */
-  private greet(index: number, id: KeeperId): void {
-    this.holdT = 0;
-    this.holding = false;
-    this.greetArmed = false;
-    this.greetI = index;
-    this.greetT = 0;
-    this.ctx.sfx('trustUp', { gain: 0.5 });
-    this.say(line('hearthScene.toast.greeted', { keeper: KEEPER_NAMES[id] }), 'info', 2.2);
-    const root = this.hud.root;
-    root.dataset.greeted = String(Number(root.dataset.greeted ?? 0) + 1);
-  }
-
-  /** The pack has room and the store has food for it. */
-  private canTopUp(): boolean {
-    return topUpRoom(this.state) > 0;
-  }
-
-  /** Fill the pack from the store: berries and tonics, as many as fit. */
-  private topUp(): boolean {
-    const r = topUpPack(this.state);
-    if (!r.ok || r.berries + r.tonics === 0) return false;
-    this.ctx.sfx('gather');
-    this.say(
-      line('hearthScene.toast.toppedUp', {
-        goods: goodsList({ berries: r.berries, tonics: r.tonics }),
-      }),
-      'info',
-      2.6,
-    );
-    this.changed();
-    return true;
-  }
-
-  /** What the pack holds, in words. */
+  /** What the road sign would pack now, in words. */
   private packGoods(): string {
-    const pack = this.state.pack;
-    return goodsList({ berries: pack.berries, tonics: pack.tonics });
+    return goodsList({ berries: this.roadBerries, tonics: this.roadTonics });
   }
 
   /**
-   * The road sign: top the pack up from the store, then go. A light pack is said once, with
-   * the choice to pick more; it never stops the traveller leaving.
+   * The road sign packs for the road (D-055): tonics and the berries beyond supper, straight
+   * from the store, and says so. Little to pack is said once, with the choice to pick more; it
+   * never stops the traveller leaving. Backing out of the map puts it all back (`enter`).
    */
   private setOut(): void {
     const state = this.state;
-    if (this.canTopUp()) this.topUp();
     const go = (): void => {
+      const r = packForRoad(state);
+      if (r.berries + r.tonics > 0) {
+        this.say(line('hearthScene.toast.toppedUp', { goods: goodsList(r) }), 'info', 2.6);
+      }
       this.ctx.sfx('confirm');
+      this.changed();
       this.save();
       this.ctx.flow.openMap();
     };
@@ -1797,12 +1874,12 @@ class HearthScene implements GameScene {
       const n = state.nodes[i]!;
       if (n.res === 'berries' && n.amount >= 1) berriesAbout = true;
     }
-    if (!packLight(state) || !berriesAbout) {
+    if (!this.roadLight || !berriesAbout) {
       go();
       return;
     }
     this.ctx.sfx('chip');
-    const have = state.pack.berries + state.pack.tonics;
+    const have = this.roadBerries + this.roadTonics;
     confirmPanel(this.ctx, {
       title: line('hearthScene.few.title'),
       body:
@@ -1837,13 +1914,12 @@ class HearthScene implements GameScene {
    */
   private stepGather(held: boolean, node: number, dt: number): void {
     const g = this.gather;
-    if (!this.ctx.input.held('interact')) this.gatherRest = false;
     if (this.swing >= 0) {
       dropGatherHold(g);
-    } else if (stepGatherHold(g, held && !this.gatherRest, node, dt)) {
+    } else if (stepGatherHold(g, held, node, dt)) {
       this.finishGather(g.holdNode);
     }
-    if (this.pickRes && (!held || node < 0 || this.gatherRest)) this.endPicking();
+    if (this.pickRes && (!held || node < 0)) this.endPicking();
   }
 
   private finishGather(id: number): void {
@@ -1864,72 +1940,46 @@ class HearthScene implements GameScene {
       this.pickAt.x = nodeX(n);
       this.pickAt.y = nodeY(n) - 20;
     }
-    if (this.pickRes !== r.res) {
-      this.pickPacked = 0;
-      this.pickStored = 0;
-    }
+    if (this.pickRes !== r.res) this.pickStored = 0;
     this.pickRes = r.res;
-    this.pickPacked += r.packed;
     this.pickStored += r.stored;
-    // Holding keeps picking, until the node is empty or the pack has just filled: then the
-    // hold rests until the key is let go, so "Pack full" is read before berries go to the store.
-    if (r.res === 'berries' && r.packed > 0 && packRoom(state) === 0) this.gatherRest = true;
-    if (left < 1 || this.gatherRest) {
+    // Holding keeps picking until the node is empty.
+    if (left < 1) {
       dropGatherHold(this.gather);
       this.endPicking();
     }
     this.changed();
   }
 
-  /** A run of picks is over: say once where the goods went. */
+  /** A run of picks is over: say once that the goods are in the store. */
   private endPicking(): void {
     const res = this.pickRes;
     this.pickRes = null;
     if (!res) return;
-    const p = this.pickPacked;
     const st = this.pickStored;
-    this.pickPacked = 0;
     this.pickStored = 0;
+    if (st <= 0) return;
     const names = RESOURCE_NAMES[res];
-    if (p > 0 && st > 0) {
-      this.say(
-        line('hearthScene.toast.both', {
-          packed: `${p} ${names[p === 1 ? 0 : 1]}`,
-          stored: `${st}`,
-        }),
-        'info',
-        2.8,
-      );
-    } else if (p > 0) {
-      this.say(
-        line('hearthScene.toast.packed', { goods: `${p} ${names[p === 1 ? 0 : 1]}` }),
-        'info',
-        2.2,
-      );
-    } else if (st > 0) {
-      this.say(
-        line('hearthScene.toast.stored', { goods: `${st} ${names[st === 1 ? 0 : 1]}` }),
-        'info',
-        2.2,
-      );
-    }
+    this.say(
+      line('hearthScene.toast.stored', { goods: `${st} ${names[st === 1 ? 0 : 1]}` }),
+      'info',
+      2.2,
+    );
   }
 
   // ── Plans ──────────────────────────────────────────────────────────────────────────────
 
-  private togglePlans(): void {
-    if (this.placing || this.picking) {
-      // Put away, or put back: a building that was lifted has never left its place.
-      this.placing = null;
-      this.picking = false;
-      this.movingUid = -1;
-      this.pickUid = -1;
-      this.ctx.sfx('chip');
-      this.hud.setHint('', null, 'plain');
-      this.refreshHud();
-      return;
-    }
-    this.panels.plans();
+  private putAway(): boolean {
+    if (!this.placing && !this.picking) return false;
+    // Put away, or put back: a building that was lifted has never left its place.
+    this.placing = null;
+    this.picking = false;
+    this.movingUid = -1;
+    this.pickUid = -1;
+    this.ctx.sfx('chip');
+    this.hud.setHint('', null, 'plain');
+    this.refreshHud();
+    return true;
   }
 
   /**
@@ -1975,15 +2025,6 @@ class HearthScene implements GameScene {
       }
     }
     return '';
-  }
-
-  /** From the plans: choose a building to move by walking up to it. */
-  private startMoving(): void {
-    this.placing = null;
-    this.movingUid = -1;
-    this.pickUid = -1;
-    this.picking = true;
-    this.refreshHud();
   }
 
   /** The building in `picking` reach of the traveller (or under a mouse click), or null. */
@@ -2034,12 +2075,12 @@ class HearthScene implements GameScene {
         'gold',
         'lift',
       );
-    } else this.prompt(line('hearthScene.move.stop'), 'build', 'plain', 'put-away');
+    } else this.prompt(line('hearthScene.move.stop'), 'pause', 'plain', 'put-away');
     this.markPlacing();
     if (this.modalCool > 0) return;
     const fighting = input.pressed('sidestep');
     if (input.pressed('cancel') && !input.pressed('pause') && !fighting) {
-      this.togglePlans();
+      this.putAway();
       return;
     }
     const click = this.strikeBlock <= 0 && this.clicked();
@@ -2103,7 +2144,7 @@ class HearthScene implements GameScene {
     const moving = this.movingUid >= 0;
     if (moving && !buildingOf(this.state, this.movingUid)) {
       // What was carried is gone (it cannot be, with both hands on it): nothing is in hand.
-      this.togglePlans();
+      this.putAway();
       return;
     }
     const cx = this.cell.x;
@@ -2154,7 +2195,7 @@ class HearthScene implements GameScene {
       );
       this.prompt(
         line(r.ok ? setDown : putAway),
-        r.ok ? 'confirm' : 'build',
+        r.ok ? 'confirm' : 'pause',
         r.ok && r.lit ? 'gold' : 'plain',
         r.ok ? (r.lit ? 'place' : this.coldArmed ? 'place-cold-sure' : 'place-cold') : 'put-away',
       );
@@ -2167,7 +2208,7 @@ class HearthScene implements GameScene {
         if (why === null) this.keep(1, text);
       }
       hud.setHint(this.keptText[1], null, 'why');
-      this.prompt(line(putAway), 'build', 'plain', 'put-away');
+      this.prompt(line(putAway), 'pause', 'plain', 'put-away');
     } else if (r.lit) {
       hud.setHint(
         moving && this.carryT > 0
@@ -2208,7 +2249,7 @@ class HearthScene implements GameScene {
     // set the plan down nor put it away.
     const fighting = input.pressed('sidestep');
     if (input.pressed('cancel') && !input.pressed('pause') && !fighting) {
-      this.togglePlans();
+      this.putAway();
       return;
     }
     // A click sets it down under the pointer, as Enter does where the ghost stands: the mouse
@@ -2264,15 +2305,19 @@ class HearthScene implements GameScene {
 
   // ── Panels, rest, events ───────────────────────────────────────────────────────────────
 
-  private panelOpened(name: PanelName): void {
-    if (name === 'ledger' && !this.ledgerSeen) {
+  private panelOpened(_name: PanelName): void {
+    this.refreshHud();
+  }
+
+  /** A page of the book was turned to: the guide may have been waiting for it. */
+  private pageRead(page: string): void {
+    if (page === PAGE_KEEPERS && !this.ledgerSeen) {
       this.ledgerSeen = true;
       if (this.state.keepers.length > 0) this.note('tutorial.note.ledger');
     }
-    if (name === 'hearthstone' && this.goal?.step === 'chooseBlessing') {
+    if (page === PAGE_HEARTH && this.goal?.step === 'chooseBlessing') {
       this.note('tutorial.note.blessing');
     }
-    this.refreshHud();
   }
 
   private rest(): void {
@@ -2331,11 +2376,10 @@ class HearthScene implements GameScene {
           this.sayHollow(e.outcome, e.kind, e.lost);
           break;
         case 'hauled':
-          if (e.by !== 'traveller') ctx.sfx('haulDrop', { gain: 0.5 });
+          if (e.by !== 'traveller') this.bringIn(e.by, e.goods);
           break;
         case 'built':
-          ctx.sfx('buildDone');
-          this.say(hearthLine('home.built', { building: e.kind }), 'success');
+          void buildingMoment(ctx, e.kind, 1);
           this.glow(e.uid);
           if (!this.builtNoted && this.state.keepers.length > 0) {
             this.builtNoted = true;
@@ -2343,21 +2387,14 @@ class HearthScene implements GameScene {
           }
           break;
         case 'upgraded':
-          ctx.sfx('buildDone');
-          this.say(hearthLine('home.upgraded', { building: e.kind, level: e.level }), 'success');
+          void buildingMoment(ctx, e.kind, e.level);
           this.glow(e.uid);
           break;
         case 'gearFinished':
-          ctx.sfx('buildDone');
-          this.say(
-            hearthLine(`home.gear.${e.gear}${e.level}` as Parameters<typeof hearthLine>[0], {
-              keeper: e.keeper,
-            }),
-            'success',
-          );
+          // It counts at once; it is shown at the next quiet moment (`HearthGear.tick`).
           break;
         case 'tierRose':
-          this.say(hearthLine('new.tier', { blessing: e.blessing, tier: e.tier }), 'success');
+          void blessingMoment(ctx, e.blessing, e.tier);
           break;
         case 'rankRose':
           // The level-up is a moment of its own (space.ts): no toast or fanfare here as well.
@@ -2437,7 +2474,14 @@ class HearthScene implements GameScene {
         }
         break;
       case 'pickBerries':
-        if (this.state.pack.berries >= this.berriesNeed) this.callHollow();
+        if (this.state.stock.berries >= this.berriesNeed) {
+          // Then the first staff: started here, ready at the first homecoming.
+          this.step = 'bindStaff';
+          this.refreshHud();
+        }
+        break;
+      case 'bindStaff':
+        if (this.gear.staffStarted()) this.callHollow();
         break;
       default:
         break;
@@ -2487,14 +2531,16 @@ class HearthScene implements GameScene {
       case 'strikeHollow':
         return { step: this.step };
       case 'pickBerries':
-        return { step: 'pickBerries', have: state.pack.berries, need: this.berriesNeed };
+        return { step: 'pickBerries', have: state.stock.berries, need: this.berriesNeed };
+      case 'bindStaff':
+        return this.gear.staffGoal();
       default:
         this.view.placing = this.placing;
-        this.view.atHearthstone = this.panels.open === 'hearthstone';
+        this.view.atHearthstone = false;
         this.view.ledgerSeen = this.ledgerSeen;
         this.view.roadAhead = nextDestination(this.ctx.save.get().progress) !== null;
         this.view.rows = this.rows;
-        return nextGoal(state, this.view);
+        return this.gear.goal(nextGoal(state, this.view));
     }
   }
 
@@ -2511,6 +2557,13 @@ class HearthScene implements GameScene {
     let text = '';
     let count = '';
     let want = '';
+    // Gear has its own words for some goals (./gear/goal.ts): the step stays the guide's.
+    const own = this.gear.goalWords(goal, this.step === 'bindStaff', this.hero.x, this.hero.y);
+    if (own) {
+      if (own.at) this.pointAt(own.x, own.y);
+      this.showGoal(own.text, own.count, '', goal.step);
+      return;
+    }
     switch (goal.step) {
       case 'carryFlame':
       case 'lightHearthstone':
@@ -2546,7 +2599,7 @@ class HearthScene implements GameScene {
       }
       case 'openPlans':
         text = line('tutorial.objective.openPlans', { keeper: KEEPER_NAMES[goal.keeper] });
-        want = 'plans';
+        want = PAGE_PLANS;
         break;
       case 'gatherFor': {
         text = line('hearthScene.objective.gatherFor', {
@@ -2566,47 +2619,28 @@ class HearthScene implements GameScene {
           blessing: BLESSING_NAMES[goal.blessing],
         });
         break;
-      case 'fillPack': {
-        text = line('tutorial.objective.fillPack');
-        const store = state.buildings.find((b) => b.kind === 'storeShelf');
-        if (store) {
-          const def = BUILDING_DEFS.storeShelf;
-          this.pointAt((store.x + def.w / 2) * CELL, (store.y + def.h) * CELL);
-        }
-        break;
-      }
       case 'feed': {
-        const name = KEEPER_NAMES[goal.keeper];
-        if (goal.from === 'pack') {
-          text = line('hearthScene.objective.feedPack', { keeper: name });
-          const store = state.buildings.find((b) => b.kind === 'storeShelf');
-          if (store) {
-            const def = BUILDING_DEFS.storeShelf;
-            this.pointAt((store.x + def.w / 2) * CELL, (store.y + def.h) * CELL);
-          }
-        } else {
-          text = line('hearthScene.objective.feedBush', { keeper: name });
-          const n = nearestNode(state, 'berries', this.hero.x, this.hero.y);
-          if (n) this.pointAt(n.x, n.y);
-        }
+        text = line('hearthScene.objective.feed', { keeper: KEEPER_NAMES[goal.keeper] });
+        const n = nearestNode(state, 'berries', this.hero.x, this.hero.y);
+        if (n) this.pointAt(n.x, n.y);
         break;
       }
-      case 'pickForPack': {
-        text = line('hearthScene.objective.pickForPack');
+      case 'pickForRoad': {
+        text = line('hearthScene.objective.pickForRoad');
         const n = nearestNode(state, 'berries', this.hero.x, this.hero.y);
         if (n) this.pointAt(n.x, n.y);
         break;
       }
       case 'openLedger':
         text = line('tutorial.objective.openLedger');
-        want = 'ledger';
+        want = PAGE_KEEPERS;
         break;
       case 'buildWork':
         text = line('hearthScene.objective.buildWork', {
           keeper: KEEPER_NAMES[goal.keeper],
           building: BUILDING_NAMES[goal.building],
         });
-        want = 'plans';
+        want = PAGE_PLANS;
         break;
       case 'makeGear': {
         const b = state.buildings.find((x) => x.kind === goal.at && x.built);
@@ -2649,15 +2683,6 @@ class HearthScene implements GameScene {
         });
         const n = nearestNode(state, goal.res, this.hero.x, this.hero.y);
         if (n) this.pointAt(n.x, n.y);
-        break;
-      }
-      case 'haul': {
-        text = line('hearthScene.objective.haul');
-        const b = buildingOf(state, goal.uid);
-        if (b) {
-          const def = BUILDING_DEFS[b.kind];
-          this.pointAt((b.x + def.w / 2) * CELL, (b.y + def.h) * CELL);
-        }
         break;
       }
       case 'takeRoad': {
@@ -2740,7 +2765,6 @@ class HearthScene implements GameScene {
   private goalY = Number.NaN;
   private rows: readonly LedgerRow[] | undefined;
 
-  private nudgeT = 0;
   private nightHoldT = 0;
   private reachX = Number.NaN;
   private reachY = Number.NaN;
@@ -2819,6 +2843,7 @@ class HearthScene implements GameScene {
     } else if (
       this.nightGoal ||
       !sameGoal(this.goal, goal) ||
+      this.gear.goalChanged() ||
       goal.step === 'pickBerries' ||
       goal.step === 'gatherFor' ||
       goal.step === 'gatherForGear'
@@ -2826,9 +2851,10 @@ class HearthScene implements GameScene {
       this.nightGoal = false;
       this.goal = goal;
       this.applyGoal(goal);
-    } else if (goal.step === 'pickForPack') {
+    } else if (goal.step === 'pickForRoad') {
       this.applyGoal(goal);
     }
+    this.gear.hud(this.step !== null);
     const f = dayFraction(state);
     const phase = clockPhase(f);
     hud.setClock(state.day, phase, f);
@@ -2850,9 +2876,18 @@ class HearthScene implements GameScene {
             }),
       );
     }
-    hud.setPack(state.pack.berries, state.pack.tonics, packCapacity(state));
+    // Nothing is carried at home: the count is what the road sign would pack now.
+    const road = roadPack(state);
+    this.roadBerries = road.berries;
+    this.roadTonics = road.tonics;
+    this.roadLight = road.berries + road.tonics < packWanted(state);
+    hud.setPack(road.berries, road.tonics, packCapacity(state));
+    // Nothing is shown before it works (D-054): the rules say what exists yet.
+    const hasPack = shown(state, 'pack');
+    hud.setHas(hasPack, shown(state, 'bite'));
+    this.arrivals(hasPack, shown(state, 'goods:tonics'));
     // What is worn and carried is what is practised with: the road's own numbers.
-    refitPractice(this.practice, kitFromHearth(state, this.ctx.save.get().progress));
+    refitPractice(this.practice, kitAtHome(state, this.ctx.save.get().progress));
     setFigure(this.practice, this.step === null && this.lit, FIGURE_AT.x, FIGURE_AT.y);
     const chips = this.keeperRows;
     for (let i = 0; i < rows.length; i++) {
@@ -3229,7 +3264,32 @@ class HearthScene implements GameScene {
         o.alpha = 0.4;
         o.grey = 0.7;
       }
+      const cold = !lifted && isCold(b);
+      // A Hollow left it cold: frost on it until it has made (and lost) what the cold costs.
+      if (cold) o.grey = 0.45;
       this.draw(s, b.kind, x, y, o);
+      if (cold) {
+        s.fx.rim(b.kind, x, y, o as SpriteOpts);
+        s.light(x, y - 50, 150, 'cold', 0.5);
+      }
+      // Plenty: the pile beside it is full, and its keeper rests there.
+      if (!lifted && (b.kind === 'sawmill' || b.kind === 'still')) {
+        let resting = false;
+        for (let i = 0; i < state.keepers.length; i++) {
+          if (restingAt(state, state.keepers[i]!) === b) resting = true;
+        }
+        if (resting) {
+          const res = plentyOf(b);
+          const px = (b.x + def.w) * CELL + 4;
+          const py = (b.y + def.h) * CELL - 30;
+          for (let n = 0; n < 3; n++) {
+            const pile = this.so();
+            pile.scale = LOAD_SCALE[res] * 1.25;
+            pile.flip = n === 1;
+            this.draw(s, LOAD_SPRITE[res], px + (n - 1) * 15, py - (n === 1 ? 16 : 0), pile, py);
+          }
+        }
+      }
       if (dark > 0.35 && (b.kind === 'nest' || b.kind === 'forge' || b.kind === 'storeShelf')) {
         s.light(x, y - 60, 170, 'warm', 0.35 * dark);
       }
@@ -3251,7 +3311,7 @@ class HearthScene implements GameScene {
       const body = this.bodies[i];
       if (!body) continue;
       const o = this.so();
-      o.pose = body.moving ? (k.haul ? 'carry' : 'walk') : keeperPose(k);
+      o.pose = body.moving ? 'walk' : keeperPose(k);
       o.flip = body.flip;
       o.phase = i * 0.37;
       const greeted = i === this.greetI && this.greetT >= 0;
@@ -3259,9 +3319,32 @@ class HearthScene implements GameScene {
         o.hop = Math.sin(Math.min(1, this.greetT * 1.6) * Math.PI) * 30;
       }
       this.draw(s, k.id, body.x, body.y, o);
+      if (body.load) {
+        const load = this.so();
+        load.scale = LOAD_SCALE[body.load];
+        load.flip = body.flip;
+        this.draw(
+          s,
+          LOAD_SPRITE[body.load],
+          body.x + (body.flip ? -30 : 30),
+          body.y - 34,
+          load,
+          body.y + 1,
+        );
+      }
       if (greeted) this.greetMarks(s, body.x, body.y - GREET_LIFT - (o.hop ?? 0), this.greetT);
       if (!body.moving && k.activity === 'sleep')
         effects.zz(s, body.x + 30, body.y - 90, t, i * 0.3);
+    }
+
+    // The store's workbench, with the piece being made lying on it.
+    const wb = this.gear.workbench();
+    if (wb.on) {
+      const o = this.so();
+      o.scale = WORKBENCH_SCALE;
+      const piece = this.gear.onWorkbench();
+      if (piece) o.pose = piece;
+      this.draw(s, 'workbench', wb.x, wb.y, o);
     }
 
     // The Hollow.
@@ -3323,14 +3406,6 @@ interface CellRect {
   w: number;
   h: number;
 }
-
-/** Buildings where gear is asked for (the forge and the sawmill make it). */
-const GEAR_BENCHES: ReadonlySet<BuildingId> = new Set([
-  'sawmill',
-  'forge',
-  'gardenBed',
-  'storeShelf',
-]);
 
 /** How big each building is drawn so it stands on its footprint. */
 const BUILDING_SCALE: Partial<Record<BuildingId, number>> = {

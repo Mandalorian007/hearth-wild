@@ -270,7 +270,9 @@ describe('flow', () => {
     });
     const after = flow.hearth();
     expect(save.get().run).toBeNull();
-    expect(after.pack).toEqual({ berries: 1, tonics: 0 });
+    // What comes home uneaten is back in the store: the traveller holds none at the hearth.
+    expect(after.pack).toEqual({ berries: 0, tonics: 0 });
+    expect(after.stock.berries).toBe(before.stock.berries + 1);
     expect(after.light).toBe(before.light + 16);
     expect(after.day).toBe(before.day + 2);
     expect(after.stock.wood).toBeGreaterThanOrEqual(before.stock.wood + 7);
@@ -301,7 +303,8 @@ describe('flow', () => {
     });
     const after = flow.hearth();
     expect(after.day).toBe(hearth.day + 1);
-    expect(after.pack).toEqual({ berries: 2, tonics: 0 });
+    expect(after.pack).toEqual({ berries: 0, tonics: 0 });
+    expect(after.stock.berries).toBe(10 - 4 + 2);
     expect(after.light).toBe(6);
     // Cleared ground stays cleared, and the next run starts with a full flame.
     flow.closeHomecoming();
@@ -447,6 +450,20 @@ describe('flow', () => {
     expect(save.get().progress.beats).toEqual(
       expect.arrayContaining(['ringworks', 'mend', 'keep', 'credits']),
     );
+
+    // The ending can be read again: its pages over the hearth, then the hearth, choice kept.
+    expect(flow.readEnding()).toBe(true);
+    expect(stack.names).toEqual(['hearth', 'story']);
+    expect(stack.top.params).toEqual({ chapter: 'keep' });
+    flow.storyDone();
+    expect(stack.names).toEqual(['hearth']);
+    expect(save.get().progress.ending).toBe('keep');
+  });
+
+  it('there is no ending to read again before one is chosen', () => {
+    const a = atHearth(new MemoryStorage());
+    expect(a.flow.readEnding()).toBe(false);
+    expect(a.stack.names).toEqual(['hearth']);
   });
 
   it('a cleared Ringworks with no ending chosen leads to the last page', () => {
@@ -610,7 +627,8 @@ describe('flow', () => {
     expect(flow.state).toBe('befriend');
     expect(flow.berries()).toBe(2);
     flow.finishBefriend({ berriesSpent: 1 });
-    expect(flow.hearth().pack.berries).toBe(1);
+    expect(flow.hearth().pack.berries).toBe(0);
+    expect(flow.hearth().stock.berries).toBe(10 - 2 + 1);
   });
 
   it('a meadow that reports nothing spends nothing', () => {
@@ -625,7 +643,8 @@ describe('flow', () => {
     flow.stageCleared(result({ berries: 4, tonics: 0 }));
     flow.stageCleared(result({ berries: 3, tonics: 0 }));
     flow.finishBefriend();
-    expect(flow.hearth().pack).toEqual({ berries: 3, tonics: 0 });
+    expect(flow.hearth().pack).toEqual({ berries: 0, tonics: 0 });
+    expect(flow.hearth().stock.berries).toBe(12 - 4 + 3);
   });
 
   it('seats a befriended keeper the saved hearth does not have (repair)', () => {

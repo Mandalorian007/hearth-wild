@@ -73,7 +73,6 @@ export const PLAN_BLURBS: Record<BuildingId, string> = {
 };
 
 export const JOB_NAMES: Record<JobId, string> = {
-  hauling: 'Hauling',
   lumber: 'Lumber',
   planting: 'Planting',
   gathering: 'Gathering',
@@ -111,7 +110,7 @@ export const RESOURCE_LABELS: Record<ResourceId, string> = {
 
 /** What each keeper grows skilled at (for the tier lines). */
 export const KEEPER_CRAFT: Record<KeeperId, string> = {
-  twigjack: 'the hauling paths',
+  twigjack: 'the sawmill',
   tumblemoss: 'the garden',
   pailican: 'the watering',
   grubble: 'the quarry',
@@ -136,7 +135,7 @@ export const HEARTH_LINES = {
   'home.built': 'The {building} is raised.',
   'home.upgraded': 'The {building} was built up to level {level}.',
   'home.unbuilt': 'The {building} is not finished. Nobody was free to raise it.',
-  'home.gear.staff1': '{keeper} finished binding your staff.',
+  'home.gear.staff1': 'Your bound staff is ready.',
   'home.gear.staff2': '{keeper} finished tempering your staff.',
   'home.gear.staff3': '{keeper} finished tempering your staff again.',
   'home.gear.cloak1': '{keeper} finished your travelling cloak.',
@@ -160,28 +159,23 @@ export const HEARTH_LINES = {
     '{keeper} had little to do. Set down the {building} plan and it will get to work.',
   'home.idle.noBuilding.short':
     '{keeper} had little to do. Its {building} plan needs {goods} more in the store.',
-  'home.idle.siteFull':
-    'The {building} filled up, so {keeper} stopped. Its goods need carrying to the store.',
   'home.idle.storeFull': '{keeper} had little to do. The store is full, so nothing more fits.',
   'home.idle.nothing': '{keeper} had nothing to do.',
   'home.lacks.ore': '{keeper} ran out of ore to smelt.',
   'home.lacks.berries': '{keeper} had too few berries to brew.',
-  'home.waiting': 'Nobody hauled from the {building}: {goods} still waiting there.',
   'home.lampsDark.charge': 'The dynamo ran flat, so the lamps stayed dark.',
   'home.lampsDark.hungry': 'Glimmoth went hungry, so the lamps stayed dark.',
   'home.hollow.light': 'A Hollow tested the light after dark and turned back.',
   'home.hollow.lamps': 'A Hollow tested the lamps after dark and turned back.',
   'home.hollow.watch': 'A Hollow came after dark. Glimmoth kept watch and it turned back.',
   'home.hollow.snuffed':
-    'A Hollow reached the {building}, outside the warm light, and snuffed {goods} waiting there.',
+    'A Hollow reached the {building}, outside the warm light, and left it cold. The next {goods} it makes are lost.',
   'home.hollow.prowled':
-    'A Hollow walked around the {building}, outside the warm light. Nothing was waiting there to lose.',
+    'A Hollow walked around the {building}, outside the warm light. It found nothing to take.',
   'home.allWell': 'Everyone is fed and rested.',
   'home.nobody': 'No keeper lives here yet. The hearthstone kept its own light.',
 
   // ── The ledger: doing ──────────────────────────────────────────────────────────────
-  'doing.hauling': 'Hauling to the store',
-  'doing.foraging': 'Fetching loose wood and stone',
   'doing.lumber': 'Cutting wood, sawmill',
   'doing.planting': 'Planting, garden bed',
   'doing.gathering': 'Gathering around the hearth',
@@ -207,17 +201,14 @@ export const HEARTH_LINES = {
   'state.tired': 'Tired',
   'state.needsOre': 'Needs ore',
   'state.needsBerries': 'Needs berries',
-  'state.siteFull': 'Site full',
   'state.idle': 'Idle: nothing to do',
   'state.waiting': 'Waiting for a {building}',
-  'state.foraging': 'Foraging until it has a {building}',
 
   // ── The ledger: what would fix it ──────────────────────────────────────────────────
   'fix.food': 'Keep berries in the store. It eats at dusk.',
   'fix.nest': 'Build it a nest.',
   'fix.ore': 'Bring ore from the blight, or let Grubble quarry.',
   'fix.berries': 'Keep more berries in the store.',
-  'fix.haul': 'Carry its goods to the store by hand, or set Twigjack to hauling.',
   'fix.plan': 'Set down the {building} plan.',
   'fix.planShort': 'The {building} plan needs {goods} more in the store.',
   'fix.raise': 'The {building} is not raised yet. Lend it a hand.',
@@ -250,10 +241,9 @@ export const HEARTH_LINES = {
   'no.needsBuilding': 'Needs the {building}.',
   'no.needsBuildingLevel': 'Build up the {building} first.',
   'no.nothingToGather': 'Nothing left here. It grows back.',
-  'no.nothingToHaul': 'Nothing is waiting here.',
   'no.storeEmpty': 'There is no food in the store.',
   'no.supperStocked': 'Supper is in the store already.',
-  'no.packNoBerries': 'Your pack has no berries.',
+  'no.packNoBerries': 'No berries to spare. The rest is supper.',
 
   // ── New since your last visit ──────────────────────────────────────────────────────
   'new.plan': 'New plan: {building}.',

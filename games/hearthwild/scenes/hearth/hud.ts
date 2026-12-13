@@ -3,7 +3,7 @@
  * rank, who lives here, the prompt for the nearest thing, and the two buttons. DOM on the HUD
  * layer; every setter is a no-op when nothing changed, so the scene can call them freely.
  */
-import { h, NO_RESTORE_FOCUS_ATTR } from '@thunderclap-engine/engine/ui';
+import { h } from '@thunderclap-engine/engine/ui';
 import { line } from '../../content/lines';
 import { RESOURCE_LABELS } from '../../content/lines/hearth';
 import type { Action } from '../../game/actions';
@@ -83,8 +83,10 @@ export interface KeeperChip {
 }
 
 export interface HudActions {
-  plans(): void;
-  ledger(): void;
+  /** Open the book at the page the objective asks for. */
+  open(page: string): void;
+  /** Put the plan in hand away (the prompt that says so was pressed). */
+  putAway(): void;
   keeper(id: KeeperId): void;
   /** A HUD control took a pointer press (so the click is not also a strike). */
   pressed(): void;
@@ -112,22 +114,22 @@ export class HearthHud {
   private readonly keepers = h('div', { class: 'hw-hearth-keepers' });
   private readonly prompt = chip('', 'parchment');
   private readonly hint = chip('', 'parchment');
-  private readonly bar = h('div', { class: 'hw-hearth-bar', [NO_RESTORE_FOCUS_ATTR]: '' });
-  private readonly plansBtn: HTMLButtonElement;
-  private readonly ledgerBtn: HTMLButtonElement;
   private readonly pack = chip('', 'parchment');
   private readonly packText = h('span', null, '');
-  private readonly packHeal = h('small', { class: 'hw-hearth-heal' });
   /** A word beside the pack for a moment, as on the road (still eating, a bite for practice). */
   private readonly packNoteEl = h('small', { class: 'hw-hearth-pack-note', role: 'status' });
   private packNoteT = 0;
-  private readonly eatN = h('span', { class: 'hw-hearth-eat-n', hidden: '' });
+  private readonly eatN = h('b', { class: 'hw-hearth-eat-n' });
   private targetShown = -2;
   private eatShown = -1;
   private packNoteShown = '';
   /** The road's own action slots, in the road's place. */
   private readonly fightBar: ActionBar;
   private fightOn = false;
+  private hasKey = '';
+  private lit = false;
+  private hasBite = false;
+  private readonly eatKey: HTMLElement;
   private fightOff = false;
   private eatingShown = false;
   private readonly stockLabel = h('span', { class: 'hw-hearth-stock-label' });
@@ -172,13 +174,19 @@ export class HearthHud {
     this.stock.dataset.toastClear = '';
     this.noteEl.hidden = true;
     this.noteEl.setAttribute('role', 'status');
+    // The left column (menus.md §6): each thing has a row, and the rows never trade places.
+    this.objective.element.dataset.hud = 'objective';
+    this.stock.dataset.hud = 'stock';
+    this.keepers.dataset.hud = 'keepers';
     root.append(
       h(
         'div',
         { class: 'hw-hearth-goal' },
         this.objective.element,
         this.stock,
-        h('div', { class: 'hw-hearth-side' }, this.keepers, this.noteEl),
+        this.keepers,
+        // The news: the piece being made (the gear chip puts itself first), then the note.
+        h('div', { class: 'hw-hearth-news', 'data-hud': 'news' }, this.noteEl),
       ),
     );
 
@@ -189,62 +197,60 @@ export class HearthHud {
       h('span', { class: 'hw-hearth-day', 'aria-hidden': 'true' }, this.dayMark),
     );
     this.rankNote.hidden = true;
-    this.rankBox.append(this.rankTitle, this.rankMeter.element, this.rankSub, this.rankNote);
-    root.append(h('div', { class: 'hw-hearth-home' }, this.clock, this.rankBox));
+    // The clock is a line of the hearth's box: there is no clock chip.
+    this.rankBox.dataset.hud = 'hearth';
+    this.rankBox.append(
+      h('div', { class: 'hw-hearth-rank-top' }, this.rankTitle, this.clock),
+      this.rankMeter.element,
+      this.rankSub,
+      this.rankNote,
+    );
+    root.append(h('div', { class: 'hw-hearth-home' }, this.rankBox));
 
     this.prompt.classList.add('hw-prompt');
     this.prompt.hidden = true;
     this.prompt.setAttribute('role', 'status');
     this.hint.hidden = true;
-    root.append(h('div', { class: 'hw-hearth-prompt' }, this.hint, this.prompt));
+    root.append(
+      h('div', { class: 'hw-hearth-prompt', 'data-hud': 'prompt' }, this.hint, this.prompt),
+    );
     this.arrow.hidden = true;
     root.append(this.arrow);
 
-    this.plansBtn = this.barButton('plans', line('hearthScene.button.plans'), 'build', () =>
-      actions.plans(),
-    );
-    this.ledgerBtn = this.barButton('ledger', line('hearthScene.button.ledger'), 'ledger', () =>
-      actions.ledger(),
-    );
-    this.bar.append(this.plansBtn, this.ledgerBtn);
-    root.append(this.bar);
+    // The chip that asks for a page of the book opens it; the prompt that says "put it away"
+    // puts it away (a finger has no Esc).
+    this.objective.element.addEventListener('pointerdown', () => {
+      if (this.want) actions.pressed();
+    });
+    this.objective.element.addEventListener('click', () => {
+      if (!this.want) return;
+      this.ctx.sfx('confirm');
+      actions.open(this.want);
+    });
+    this.prompt.addEventListener('pointerdown', () => {
+      if (this.root.dataset.prompt === 'put-away') actions.pressed();
+    });
+    this.prompt.addEventListener('click', () => {
+      if (this.root.dataset.prompt === 'put-away') actions.putAway();
+    });
 
     this.fightBar = new ActionBar(ctx);
     this.fightBar.el.hidden = true;
-    root.append(h('div', { class: 'hw-hearth-fight' }, this.fightBar.el));
-
-    // Eat is the road's key here too: the pack wears it.
-    this.pack.append(keyGlyph(ctx, 'eat'));
+    // Nothing is carried at home (D-055), so there is no pack chip: Eat is a control of the
+    // fighting row ("Q Eat 3"), and by touch the count is the badge on the Eat button.
+    this.eatKey = keyGlyph(ctx, 'eat');
+    this.pack.classList.add('hw-hearth-eat');
+    this.pack.append(this.eatKey);
     const bag = iconImg(ctx, 'resource:berries', 34);
     if (bag) this.pack.append(bag);
-    // Berries are what mends you out there: the pack says so, with a warm mark.
-    this.packHeal.append(
-      h('i', { 'aria-hidden': 'true' }, '+'),
-      h('span', null, line('hearthScene.hud.heals')),
-    );
+    this.packText.textContent = line('hearthScene.hud.eat');
     this.packNoteEl.hidden = true;
-    this.pack.append(
-      h('span', { class: 'hw-hearth-pack-words' }, this.packText, this.packHeal, this.packNoteEl),
-    );
+    this.pack.append(this.packText, this.eatN, this.packNoteEl);
+    this.pack.hidden = true;
     this.stockLabel.textContent = line('hearthScene.hud.store');
-    this.pack.append(this.eatN);
-    root.append(h('div', { class: 'hw-hearth-pack' }, this.pack));
-  }
-
-  private barButton(id: string, label: string, action: Action, run: () => void): HTMLButtonElement {
-    const b = h(
-      'button',
-      { class: 'tc-button', type: 'button', tabindex: '-1', 'data-action': id },
-      padNamed(keyGlyph(this.ctx, action)),
-      h('span', null, label),
-    ) as HTMLButtonElement;
-    b.addEventListener('pointerdown', () => this.actions.pressed());
-    b.addEventListener('click', () => {
-      b.blur();
-      this.ctx.sfx('confirm');
-      run();
-    });
-    return b;
+    root.append(
+      h('div', { class: 'hw-hearth-fight', 'data-hud': 'bar' }, this.fightBar.el, this.pack),
+    );
   }
 
   get root(): HTMLElement {
@@ -267,7 +273,8 @@ export class HearthHud {
       el.toggleAttribute('data-off', off);
     }
     if (on) {
-      this.fightBar.fit(t);
+      // Only the slots a keeper can bless are drawn at home (D-054).
+      this.fightBar.fit(t, false);
       this.fightBar.update(t);
       // For the touch layer, as the road says them: what a strike would reach, what Eat has.
       if (t.target !== this.targetShown) {
@@ -291,7 +298,6 @@ export class HearthHud {
       if (this.packNoteT <= 0) {
         this.packNoteShown = '';
         this.packNoteEl.hidden = true;
-        this.packHeal.hidden = false;
       }
     }
   }
@@ -303,15 +309,29 @@ export class HearthHud {
     this.packNoteShown = text;
     this.packNoteEl.textContent = text;
     this.packNoteEl.hidden = false;
-    this.packHeal.hidden = true;
   }
 
   /** Show or hide the home controls (hidden until the hearthstone is lit). */
   setHome(lit: boolean): void {
-    this.bar.hidden = !lit;
+    this.lit = lit;
     this.rankBox.hidden = !lit;
     this.stock.hidden = !lit;
-    this.pack.hidden = !lit;
+    this.pack.hidden = !lit || !this.hasBite;
+  }
+
+  /**
+   * Nothing is shown before it works (D-054): the scene asks the rules (`shown`) and says here
+   * which controls exist yet. A thing that does not is not drawn at all.
+   */
+  setHas(pack: boolean, bite: boolean): void {
+    const key = `${pack ? 1 : 0}${bite ? 1 : 0}`;
+    if (key === this.hasKey) return;
+    this.hasKey = key;
+    this.hasBite = bite;
+    this.pack.hidden = !this.lit || !bite;
+    const d = this.root.dataset;
+    d.hasPack = pack ? '1' : '0';
+    d.hasBite = bite ? '1' : '0';
   }
 
   setObjective(text: string, done = false): void {
@@ -345,7 +365,7 @@ export class HearthHud {
 
   setStock(chips: readonly StockChip[]): void {
     let key = '';
-    for (const c of chips) key += `${c.res}${c.n}/${c.cap}+${c.waiting};`;
+    for (const c of chips) key += `${c.res}${c.n}/${c.cap};`;
     if (key === this.stockKey) return;
     const first = this.stockKey === '';
     this.stockKey = key;
@@ -358,9 +378,6 @@ export class HearthHud {
       const img = iconImg(this.ctx, `resource:${c.res}`, 34);
       if (img) el.append(img);
       el.append(h('span', null, name), h('b', null, String(c.n)));
-      if (c.waiting > 0) {
-        el.append(h('small', null, line('hearthScene.hud.waiting', { n: c.waiting })));
-      }
       el.setAttribute('aria-label', line('hearthScene.hud.stock', { name, n: c.n, cap: c.cap }));
       el.dataset.res = c.res;
       const before = this.stockN.get(c.res);
@@ -424,6 +441,7 @@ export class HearthHud {
     this.keepers.textContent = '';
     // A full house takes less room, so the list never reaches the prompt.
     this.keepers.toggleAttribute('data-many', rows.length >= 4);
+    this.keepers.hidden = rows.length === 0;
     for (const r of rows) {
       const b = h(
         'button',
@@ -433,6 +451,8 @@ export class HearthHud {
       const img = iconImg(this.ctx, `keeper:${r.id}`, 46);
       if (img) b.prepend(img);
       if (r.care) b.dataset.care = '';
+      // On a short screen the row is a face: its name and what it is doing are still said.
+      b.setAttribute('aria-label', `${r.name}. ${r.doing}`);
       b.addEventListener('pointerdown', () => this.actions.pressed());
       b.addEventListener('click', () => {
         b.blur();
@@ -506,6 +526,7 @@ export class HearthHud {
     }
   }
 
+  /** What Eat has to eat: the row's Eat control says how many. */
   setPack(berries: number, tonics: number, max: number): void {
     const count = berries + tonics;
     const key = `${berries}+${tonics}/${max}`;
@@ -518,19 +539,17 @@ export class HearthHud {
       void this.pack.offsetWidth;
       this.pack.dataset.bump = '';
     }
-    this.packText.textContent =
-      count === 0 ? line('ui.hud.packEmpty') : line('hearthScene.hud.packCount', { count, max });
     this.pack.toggleAttribute('data-empty', count === 0);
     this.pack.dataset.berries = String(berries);
     this.pack.setAttribute('aria-label', line('hearthScene.hud.packAria', { count, max }));
   }
 
-  /** Glow the button the objective is asking for ('plans', 'ledger' or ''). */
-  setWant(which: string): void {
-    if (which === this.want) return;
-    this.want = which;
-    this.plansBtn.toggleAttribute('data-want', which === 'plans');
-    this.ledgerBtn.toggleAttribute('data-want', which === 'ledger');
+  /** The page of the book the objective asks for ('' for none): the chip opens it. */
+  setWant(page: string): void {
+    if (page === this.want) return;
+    this.want = page;
+    if (page) this.objective.element.dataset.want = page;
+    else delete this.objective.element.dataset.want;
   }
 
   dispose(): void {

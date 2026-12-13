@@ -32,6 +32,20 @@ export function allowErrors(page: Page, ...substrings: string[]): void {
   allowed.set(page, [...(allowed.get(page) ?? []), ...substrings]);
 }
 
+/**
+ * A thing won is shown as a moment that waits for a press (ui/moment.ts). Most specs are about
+ * something else, so by default the page takes each one as soon as it can be taken. A spec about
+ * the moments themselves keeps them: `test.use({ takeMoments: false })`; the moment's own dev
+ * room (`?scene=moment`) is always left alone.
+ */
+function takeMomentsScript(): void {
+  if (location.search.includes('scene=moment')) return;
+  setInterval(() => {
+    const go = document.querySelector<HTMLElement>('.hw-moment[data-armed] [data-role="take"]');
+    go?.click();
+  }, 120);
+}
+
 /** Console lines kept per page for a failure's attachment. */
 const KEEP = 200;
 
@@ -46,9 +60,11 @@ const pace = (page: Page): Promise<number> =>
     })
     .catch(() => 0);
 
-export const test = base.extend<{ guards: undefined }>({
+export const test = base.extend<{ guards: undefined; takeMoments: boolean }>({
+  takeMoments: [true, { option: true }],
   guards: [
-    async ({ context }, use, testInfo) => {
+    async ({ context, takeMoments }, use, testInfo) => {
+      if (takeMoments) await context.addInitScript(takeMomentsScript);
       const problems: string[] = [];
       const consoles = new Map<Page, string[]>();
       await installClock(context);

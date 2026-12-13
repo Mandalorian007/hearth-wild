@@ -129,7 +129,9 @@ describe('the road with the kit the hearth made (seeds 1–8, standard bot)', ()
     expect(glade('highDraught', 0)).toBeLessThanOrEqual(0.15);
     expect(glade('highDraught', 1)).toBeLessThanOrEqual(0.15);
     // Cinder Steps used to be walked through under Stone Skin without a mark.
-    expect(glade('cinderSteps', 0)).toBeGreaterThanOrEqual(0.08);
+    // The first glade's floor is 0.07 since the join of the cloak that arrives a level sooner
+    // (craft-r7) with the longer road (road-r8a): 160 flame there, mean 0.077, 6 of 8 marked.
+    expect(glade('cinderSteps', 0)).toBeGreaterThanOrEqual(0.07);
     expect(glade('cinderSteps', 1)).toBeGreaterThanOrEqual(0.08);
     for (const i of [0, 1]) {
       const marked = ideal.filter((c) => firstTrip(c, 'cinderSteps').stages[i]!.damageTaken > 0);
@@ -181,11 +183,14 @@ describe.each(SEEDS)('a neglectful player, seed %i', (seed) => {
     expect(c.story.falls).toBeLessThanOrEqual(2);
   });
 
-  it('pays for it: fewer slots, dimmed blessings, no gear', () => {
+  it('pays for it: fewer slots, dimmed blessings, no gear past the opening\u2019s staff', () => {
     const end = at(c, 'ringworks');
     expect(end.slots).toBeLessThan(MAX_SLOTS);
     expect(end.dimmed.length).toBeGreaterThan(0);
-    expect(firstTrip(c, 'ringworks').kit).toMatchObject({ maxFlame: 100, staffLevel: 0 });
+    // The bound staff is a step of the opening (D-049.5), so every traveller has it; nothing
+    // else is ever started.
+    expect(firstTrip(c, 'ringworks').kit).toMatchObject({ maxFlame: 100, staffLevel: 1 });
+    expect(end.gear).toEqual({ staff: 1, cloak: 0, pack: 0 });
     const idealEnd = at(ideal[seed - 1]!, 'ringworks');
     expect(end.rank).toBeLessThan(idealEnd.rank);
   });

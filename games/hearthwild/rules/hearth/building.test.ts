@@ -7,7 +7,6 @@ import {
   addLight,
   addLoot,
   cancelPlan,
-  haulByHand,
   helpBuild,
   markSeen,
   placePlan,
@@ -21,8 +20,8 @@ import {
   effortOf,
   inHearthLight,
   keeperOf,
-  siteCap,
   storeCapacity,
+  takeOut,
   warmRadius,
   warmth,
 } from './core';
@@ -37,7 +36,7 @@ import {
   warmthProgress,
   whatsNew,
 } from './selectors';
-import { auditBooks, build, clear, days, home, nestAll, run, runTo, waitingAll } from './testkit';
+import { auditBooks, build, clear, days, home, madeAll, nestAll, run, runTo } from './testkit';
 
 describe('placing plans', () => {
   it('needs the plan to be unlocked', () => {
@@ -194,7 +193,8 @@ describe('raising buildings', () => {
     placePlan(state, 'sawmill', 4, 4);
     runTo(state, 0);
     runTo(state, 0.5);
-    expect(waitingAll(state).wood).toBe(0);
+    expect(madeAll(state).wood).toBe(0);
+    expect(state.stock.wood).toBe(8);
     // The plan is set down already: the advice is to raise it, not to set it down again.
     expect(ledgerRows(state)[0]?.fix).toEqual({ id: 'fix.raise', params: { building: 'sawmill' } });
   });
@@ -260,86 +260,109 @@ describe('upgrades', () => {
       runTo(state, 0);
       clear(state, 'wood');
       runTo(state, 0.3);
-      return waitingAll(state).wood;
+      return state.stock.wood;
     };
     const one = wood(1);
     const two = wood(2);
-    expect(one).toBe(Math.floor((JOB_DEFS.lumber.outputs[0]!.perDay * 0.3) / HEARTH.duskAt));
-    expect(two).toBe(one * BUILDING_DEFS.sawmill.levelMult[1]!);
+    const perDay = JOB_DEFS.lumber.outputs[0]!.perDay;
+    expect(one).toBe(Math.floor((perDay * 0.3) / HEARTH.duskAt));
+    expect(two).toBe(
+      Math.floor((perDay * BUILDING_DEFS.sawmill.levelMult[1]! * 0.3) / HEARTH.duskAt),
+    );
+    expect(two).toBeGreaterThan(one);
   });
 
-  it('makes the store hold more, and a bigger site hold more', () => {
+  it('makes the store hold more', () => {
     const state = home(['twigjack'], { wood: 60, stone: 60 });
     expect(storeCapacity(state)).toBe(STORE_CAP);
     state.rank = 5;
     expect(upgradeBuilding(state, 1)).toEqual({ ok: true });
     helpBuild(state, 1, 999);
     expect(storeCapacity(state)).toBe(STORE_CAP * 2);
-    const mill = build(state, 'sawmill');
-    const cap = siteCap(mill);
-    upgradeBuilding(state, mill.uid);
-    helpBuild(state, mill.uid, 999);
-    expect(siteCap(mill)).toBe(cap * BUILDING_DEFS.sawmill.levelMult[1]!);
   });
 });
 
-describe('worksites, hauling and the store', () => {
-  it('leaves goods at the site until someone hauls them in', () => {
+describe('buildings and the store', () => {
+  it('counts goods in the store as they are made: nothing waits at a building', () => {
     const state = home(['twigjack'], { berries: 40 });
     nestAll(state);
     const mill = build(state, 'sawmill');
     setPin(state, 'twigjack', 'lumber');
     runTo(state, 0);
-    runTo(state, 0.3);
-    expect(mill.waiting.wood).toBeGreaterThan(0);
-    expect(state.stock.wood).toBe(0);
-    expect(stockChips(state).find((c) => c.res === 'wood')).toMatchObject({
-      n: 0,
-      waiting: mill.waiting.wood,
+    clear(state, 'wood');
+    state.tally.made.wood = 0;
+    mill.acc[0] = 0;
+    const events = runTo(state, 0.3);
+    const made = Math.floor((JOB_DEFS.lumber.outputs[0]!.perDay * 0.3) / HEARTH.duskAt);
+    expect(state.stock.wood).toBe(made);
+    expect(madeAll(state).wood).toBe(made);
+    expect(stockChips(state).find((c) => c.res === 'wood')).toEqual({
+      res: 'wood',
+      n: made,
+      cap: STORE_CAP,
     });
     expect(stockChips(state).find((c) => c.res === 'ore')).toBeUndefined();
-    const carried = haulByHand(state, mill.uid);
-    expect(carried.ok).toBe(true);
-    expect(mill.waiting.wood).toBe(0);
-    expect(state.stock.wood).toBeGreaterThan(0);
-    expect(run(state, 1)).toContainEqual({
-      type: 'hauled',
-      by: 'traveller',
-      goods: { wood: state.stock.wood },
-    });
-    expect(haulByHand(state, mill.uid)).toMatchObject({ ok: false, reason: 'no.nothingToHaul' });
-    expect(haulByHand(state, 99)).toMatchObject({ ok: false, reason: 'no.unknown' });
-  });
-
-  it('carries at most a handful at a time by hand', () => {
-    const state = home([], {});
-    const mill = build(state, 'sawmill');
-    mill.waiting.wood = 20;
-    state.tally.made.wood = 20;
-    const first = haulByHand(state, mill.uid);
-    expect(first).toEqual({ ok: true, goods: { wood: HEARTH.handCarry } });
-    expect(mill.waiting.wood).toBe(20 - HEARTH.handCarry);
+    // One picture cue per unit, from the building that made it. No rule reads it.
+    const cues = events.filter((e) => e.type === 'hauled');
+    expect(cues).toHaveLength(made);
+    expect(cues[0]).toEqual({ type: 'hauled', by: 'twigjack', goods: { wood: 1 }, from: mill.uid });
     expect(auditBooks(state)).toEqual([]);
   });
 
-  it('stops keepers hauling when the store is full, and says the store is full', () => {
-    // The store is full of stone too, so there is no loose stone worth fetching either.
-    const state = home(['twigjack'], { berries: 40, wood: STORE_CAP, stone: STORE_CAP });
+  it('idles a building when the store has no room, says so, and loses nothing', () => {
+    const state = home(['grubble'], { berries: 80, stone: STORE_CAP, ore: STORE_CAP - 2 });
     nestAll(state);
-    const mill = build(state, 'sawmill');
-    days(state, 4);
-    expect(state.stock.wood).toBe(STORE_CAP);
-    expect(mill.waiting.wood).toBe(siteCap(mill));
+    const quarry = build(state, 'quarry');
+    setPin(state, 'grubble', 'quarrying');
+    days(state, 2);
+    expect(state.stock.ore).toBe(STORE_CAP);
+    expect(madeAll(state)).toMatchObject({ stone: 0, ore: 2 });
     runTo(state, 0.3);
+    expect(keeperOf(state, 'grubble')).toMatchObject({
+      activity: 'idle',
+      blocked: 'storeFull',
+      blockedJob: 'quarrying',
+    });
     const row = ledgerRows(state)[0]!;
     expect(row.doing.id).toBe('doing.idle');
+    expect(row.state.id).toBe('state.idle');
     expect(row.fix?.id).toBe('fix.storeFull');
-    expect(stockChips(state).find((c) => c.res === 'wood')).toEqual({
-      res: 'wood',
-      n: STORE_CAP,
-      cap: STORE_CAP,
-      waiting: siteCap(mill),
-    });
+    // The part-made goods are kept: make room in the store and work goes on at once.
+    expect(quarry.acc[0]).toBeGreaterThan(0.9);
+    takeOut(state, 'stone', 10);
+    run(state, 30);
+    expect(keeperOf(state, 'grubble')).toMatchObject({ activity: 'work', job: 'quarrying' });
+    expect(state.stock.stone).toBeGreaterThan(STORE_CAP - 10);
+    expect(auditBooks(state)).toEqual([]);
+  });
+
+  it('rests the saw when the woodpile is high, and the rest still counts as its day', () => {
+    const state = home(['twigjack'], { berries: 80, wood: HEARTH.woodTarget });
+    nestAll(state);
+    build(state, 'sawmill');
+    runTo(state, 0);
+    runTo(state, 0.3);
+    const k = keeperOf(state, 'twigjack')!;
+    expect(k).toMatchObject({ activity: 'idle', blocked: 'plenty', blockedJob: 'lumber' });
+    expect(madeAll(state).wood).toBe(0);
+    const skill = k.skill;
+    days(state, 1);
+    expect(k.skill).toBeGreaterThan(skill);
+    // Use some and the saw starts again.
+    takeOut(state, 'wood', 10);
+    run(state, 5);
+    expect(k).toMatchObject({ activity: 'work', job: 'lumber' });
+  });
+
+  it('keeps making the other thing when the store is full of one (the quarry)', () => {
+    const state = home(['grubble'], { berries: 80, stone: STORE_CAP });
+    nestAll(state);
+    build(state, 'quarry');
+    days(state, 1);
+    expect(state.stock.stone).toBe(STORE_CAP);
+    expect(state.stock.ore).toBeGreaterThan(0);
+    expect(madeAll(state).stone).toBe(0);
+    expect(auditBooks(state)).toEqual([]);
   });
 
   it('grows a garden twice as fast when Pailican waters it', () => {
@@ -353,7 +376,7 @@ describe('worksites, hauling and the store', () => {
       clear(state, 'berries');
       addLoot(state, { berries: 40 });
       runTo(state, 0.4);
-      return waitingAll(state).berries;
+      return madeAll(state).berries;
     };
     const dry = grow(false);
     expect(dry).toBeGreaterThan(0);
@@ -363,16 +386,16 @@ describe('worksites, hauling and the store', () => {
   it('brews tonics from spare berries only, never the supper reserve', () => {
     const state = home(['pailican'], { berries: HEARTH.brewReserve + 2 });
     nestAll(state);
-    const still = build(state, 'still');
+    build(state, 'still');
     setPin(state, 'pailican', 'brewing');
     runTo(state, 0);
     // Not enough above the reserve for one tonic.
     runTo(state, 0.3);
-    expect(still.waiting.tonics).toBe(0);
+    expect(state.stock.tonics).toBe(0);
     expect(ledgerRows(state)[0]?.state.id).toBe('state.needsBerries');
     addLoot(state, { berries: 30 });
     runTo(state, 0.59);
-    expect(still.waiting.tonics).toBeGreaterThan(0);
+    expect(state.stock.tonics).toBeGreaterThan(0);
     expect(state.stock.berries).toBeGreaterThanOrEqual(HEARTH.brewReserve - 1);
     expect(auditBooks(state)).toEqual([]);
   });
@@ -382,7 +405,8 @@ describe('worksites, hauling and the store', () => {
     nestAll(state);
     build(state, 'still');
     days(state, 2);
-    expect(state.stock.tonics + waitingAll(state).tonics).toBe(HEARTH.tonicTarget);
+    expect(state.stock.tonics).toBe(HEARTH.tonicTarget);
+    expect(madeAll(state).tonics).toBe(0);
   });
 
   it('quarries stone and ore, and smelts ore to ingots two for one', () => {

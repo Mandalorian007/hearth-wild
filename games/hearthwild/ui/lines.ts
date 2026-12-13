@@ -86,10 +86,7 @@ export const SHELL_LINES = {
   'shell.how.sidestep': 'Sidestep',
   'shell.how.blessings': 'Blessings',
   'shell.how.eat': 'Eat a berry',
-  'shell.how.build': 'Plans, at the hearth',
-  'shell.how.build.pad': '(press the right stick)',
-  'shell.how.ledger': 'Keeper ledger',
-  'shell.how.pause': 'Pause',
+  'shell.how.pause': 'Open this book',
   'shell.how.menus': 'In menus',
   'shell.how.menus.keys': 'Arrows, then Enter. Esc goes back.',
   // `{confirm}` and `{cancel}` are the pad's own names for those buttons (A and B, Cross and Circle).

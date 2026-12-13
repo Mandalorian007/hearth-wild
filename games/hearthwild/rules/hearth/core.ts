@@ -48,8 +48,8 @@ function newBuilding(uid: number, kind: BuildingId, x: number, y: number): Build
     built: false,
     upgrading: false,
     progress: 0,
-    waiting: zeroStock(),
     acc: [0, 0],
+    cold: [0, 0],
     batch: false,
     charge: 0,
     owner: null,
@@ -99,7 +99,6 @@ export function createHearth(seed: number): HearthState {
       into: zeroStock(),
       out: zeroStock(),
       made: zeroStock(),
-      taken: zeroStock(),
       snuffed: zeroStock(),
     },
   };
@@ -218,7 +217,7 @@ export function haveFor(state: HearthState, cost: Partial<Stock>): Partial<Stock
   return have;
 }
 
-/** How many of each resource the store shelf holds before keepers stop hauling to it. */
+/** How many of each resource the store holds before the keepers stop making more of it. */
 export function storeCapacity(state: HearthState): number {
   const store = firstBuilt(state, 'storeShelf');
   return STORE_CAP * (store ? BUILDING_DEFS.storeShelf.levelMult[store.level - 1]! : 1);
@@ -234,25 +233,11 @@ export function levelMult(b: BuildingState): number {
   return BUILDING_DEFS[b.kind].levelMult[b.level - 1] ?? 1;
 }
 
-export function waitingTotal(b: BuildingState): number {
-  const waiting = b.waiting;
-  let n = 0;
-  for (let i = 0; i < RESOURCES.length; i++) n += waiting[RESOURCES[i]!];
-  return n;
-}
-
-export function siteCap(b: BuildingState): number {
-  return Math.round(BUILDING_DEFS[b.kind].siteCap * levelMult(b));
-}
-
-export function siteFull(b: BuildingState): boolean {
-  return waitingTotal(b) >= siteCap(b);
-}
-
-/** Leave one made thing waiting at the site. */
-export function leaveAtSite(state: HearthState, b: BuildingState, res: ResourceId): void {
-  b.waiting[res] += 1;
-  state.tally.made[res] += 1;
+/** A Hollow left this building cold: the next goods it makes are lost (`BuildingState.cold`). */
+export function isCold(b: BuildingState): boolean {
+  const cold = b.cold;
+  for (let i = 0; i < cold.length; i++) if (cold[i]! > 0) return true;
+  return false;
 }
 
 // ── The grid and the light ───────────────────────────────────────────────────────────

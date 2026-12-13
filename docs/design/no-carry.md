@@ -1,5 +1,11 @@
 # No carrying, and nothing shown before it works
 
+> **Status.** D-055 amends this design: goods count in the store as they are made, and the
+> supper load is not built. The rules are built that way (`docs/workstreams/econ-r8.md`); the
+> section "As built" below is the truth, and every part of the older text that D-055 replaces is
+> marked "superseded". Sections 1, the pack, the opening, "nothing before it works" and the
+> lines still stand, read without the supper walk and the "+n" chips.
+
 Round 8, items 1 and 2 (`docs/workstreams/_round8.md`). A design and a build plan; no game code
 changed here. Line numbers are from `pm/merge-hearth` at `bf6f784`; where `ws/craft-r7` differs
 it is said. The build lane sits on top of craft-r7 once it is merged.
@@ -17,11 +23,58 @@ task pets are good for and makes interactions more confusing."
   the picking prompt flips to "Pack full", and the store's one button means three things.
 - Tonics: the store panel has a tonics row with two dead buttons from the first minute. The first
   tonic cannot exist before day 6.6 of the ideal story.
-- The design: gathered goods count in the store at once. The road sign packs the pack. Building
-  output waits at the building and only keepers move it: Twigjack all day, and **every maker
-  brings one load of its own home at supper**. Nothing that cannot be used yet is on screen.
-- Measured: every milestone of the ideal story stays within 0.03 day. No test floor moves. The
-  one starving case of today (hauler set to another job) goes from 4 missed suppers to 0.
+- The design, as amended by D-055: gathered goods count in the store at once, and so does
+  everything a building makes. Nobody carries: there is no hauling job and no load at supper.
+  The road sign packs the pack. Nothing that cannot be used yet is on screen.
+- Measured as built: 35 of the ideal story's 37 milestones stay within 0.02 day. The first tonic
+  is 0.19 day sooner (it no longer waits to be carried) and the mending bench 1.95 days sooner
+  (wood is no longer what the late hearth is short of). No supper is missed. The most the store
+  ever holds is 126 goods against 113 (431 was measured with the rates unchanged).
+
+## As built (D-055)
+
+Rules only; the scenes follow. Numbers are from `playStory('ideal')`, seeds 1, 7, 42, 2024 and
+99991 (all the same).
+
+1. **Goods count in the store as they are made.** A building has no stock of its own. Each unit
+   made is one `hauled` event (`by` the keeper, `from` the building, one good): a cue for the
+   picture of a creature walking a bundle in, read by no rule.
+2. **A full store idles the building, and nothing is lost.** When the store has no room for
+   anything a job makes, the keeper's reason is `storeFull` (one reason, shown by `fix.storeFull`
+   and `home.idle.storeFull`). A job with two outputs (the quarry) keeps making the one that
+   fits; the other holds its part-made unit.
+3. **Plenty.** The saw rests at 40 wood (`HEARTH.woodTarget`) and the still at 6 tonics
+   (`tonicTarget`), with the reason `plenty`. Resting beside a full pile counts as the day's
+   work: it never costs a skill day. This, with lumber at 11 a day, is what keeps wood from
+   piling up.
+4. **Every keeper's day is making, eating and resting.** Twigjack's job is the sawmill's alone.
+   No keeper fetches loose wood or stone; those are the traveller's to gather.
+5. **The Hollow leaves a building cold.** A making building outside the light when the Hollow
+   comes loses the next goods it makes: a quarter of a day's output at its level, at least one
+   (sawmill 3 wood, bed 1 berry, still 1 tonic, quarry 2 stone and 1 ore, forge 2 ingots). A
+   cold tonic or ingot takes no inputs. The cost is set, not added, so two nights do not stack.
+   `isCold(building)` is there for the frost.
+6. **The traveller holds no goods at the hearth.** Hands put everything in the store.
+   `roadPack(state)` says what the sign will pack (tonics up to half the pack, berries for the
+   rest, supper left in the store), `packForRoad` packs exactly that, the homecoming unpacks what
+   was not eaten, and a bite at home is one from the store by the same count (`eatFromStore`).
+7. **Rates.** Lumber 16 to 11 a day. Planting 4, gathering 7, stone 7, ore 4, ingots 8 and
+   tonics 4 are unchanged.
+8. **Old saves** (save version 2). Goods waiting at buildings, a load in a keeper's arms and
+   food in the pack at home move to the store on load; a keeper pinned to hauling is unpinned.
+9. **Nothing before it works.** `shown(state, thing)` answers for each good's counter, the Plans
+   and Ledger buttons, each blessing slot, the pack chip, the bite hint and each gear row.
+
+| | before | as built |
+|---|---|---|
+| Milestones (37) | — | 25 equal; 8 are 0.01 later, 2 are 0.02 later; first tonic 6.6 to 6.41; mending bench 14.23 to 12.28 |
+| End day, warmth | 15, 738 | 15, 758 |
+| Most in the store at once | 113 | 126 |
+| Goods made at buildings | 269 | 330 (wood 60 to 112: the old count left out 50 or so that Twigjack fetched loose) |
+| Suppers missed, goods lost to the Hollow | 0, 0 | 0, 0 |
+| Daylight idle | Glimmoth 31%, others 0% | Twigjack 9% (resting at a full woodpile), Glimmoth 31%, others 0% |
+
+The full table, by milestone, is in `docs/workstreams/econ-r8.md`.
 
 ## 1. How it is now
 
@@ -187,7 +240,8 @@ shut slot (it mirrors the HUD bar, so it should follow the bar). The build lane 
 2. **The traveller holds no goods at the hearth.** The pack is packed at the road sign, by the
    rule that exists (`topUpPack`: tonics up to half the pack, berries for the rest, supper left in
    the store). What comes home uneaten goes back to the store. At home `state.pack` is empty.
-3. **What a building makes waits at the building, and only keepers move it.** Twigjack hauls all
+3. *(Superseded by D-055: see "As built". What a building makes counts in the store at once.)*
+   ~~**What a building makes waits at the building, and only keepers move it.**~~ Twigjack hauls all
    day, as now. New: **at dusk every keeper brings one load (up to 12) of the goods of its own
    making jobs to the store, before anyone eats.** This is the replacement for the hand carry.
 4. **A place has one verb and it does not change with what waits there.** A building's Use verb
@@ -196,7 +250,11 @@ shut slot (it mirrors the HUD bar, so it should follow the bar). The build lane 
    appears when the player can use it, and it arrives as a `showMoment` (D-050) that says what it
    does and how. Words may promise ("tonics can be brewed" on the map); controls may not.
 
-### Why goods wait at the building, and are not counted at once
+### Why goods wait at the building, and are not counted at once (superseded by D-055)
+
+The player asked a second time, and the PM decided for "counts at once" with the rates retuned.
+The pile-up measured below is answered by the plenty rule and lumber at 11 a day; the Hollow
+has the cold rule. The text is kept for the record.
 
 "Counts where it stands" was tried in the sim (the "at once" column in section 3). It makes 44%
 more goods over the story (431 against 300), because sites never fill and Twigjack never leaves
@@ -213,6 +271,8 @@ empties its own site once a day, hauler or not), and it is a thing to see.
 
 ### What the creatures visibly do
 
+- As built, the walk is a picture only: each `hauled` event is one good made, and the scene may
+  draw its keeper walking a bundle to the store. The two bullets below are superseded.
 - Twigjack trots loads from buildings to the store all day. Unchanged.
 - **The supper walk.** At dusk each maker picks up its own goods (wood on Twigjack's back, a
   basket for Tumblemoss, a pail for Pailican) and walks to the store before going to eat. Every
@@ -360,7 +420,7 @@ the build lane's screenshots.
 
 Five commits, in this order. Each leaves `pnpm check` green.
 
-### Commit 1: makers bring a load home at supper (rules only)
+### Commit 1: makers bring a load home at supper (rules only) (superseded by D-055, not built)
 
 - `rules/hearth/keepers.ts`: add `bringHome(state, keeper)`. For each job of the keeper with a
   `site` and outputs, for each built building of that kind, move
@@ -459,11 +519,12 @@ Five commits, in this order. Each leaves `pnpm check` green.
 - **Goods in the pack at home.** On entering the hearth scene from a save that is at home, call
   `unpack(state)`. Nothing is lost; the berries chip rises by what was in the pack. A save made
   on the road keeps its pack: the homecoming unpacks it.
-- **Goods waiting at buildings.** No change needed; keepers bring them in.
+- **Goods waiting at buildings.** As built: moved to the store on load, with any load a keeper
+  was carrying (`carryToStore`, save version 1 to 2).
 - **A save in the opening with berries in the pack.** After `unpack` the `pickBerries` count
   reads the store, so the step is still done.
 - **Moments.** A save that already has tonics, keepers or plans is marked as told on load, so
-  nothing replays. The save version stays 1.
+  nothing replays. The save version is 2 (the migration above).
 
 ### Lines
 
@@ -533,7 +594,8 @@ supper left in the store); what comes home uneaten goes back to the store. There
 verb, no pack buttons, no feeding from the pack. This replaces the part of D-042 that sends
 picked berries to the pack and feeds a hungry keeper from it; the supper reserve itself stands.
 
-**D-053 Makers bring a load home at supper.** What a building makes waits at the building and
+**D-053 Makers bring a load home at supper.** *(Amended by D-055: goods count in the store as
+they are made; there is no load at supper.)* What a building makes waits at the building and
 only keepers move it. The hauler hauls all day; at dusk every keeper carries up to one load of
 its own goods to the store before anyone eats. Goods do not count where they stand: measured,
 that makes 44% more goods and leaves hauling and the Hollow's snuffing with nothing to do.
@@ -555,12 +617,15 @@ Each has a recommendation; the PM decides.
 2. **The player can no longer choose the mix of berries and tonics.** **Recommend accept.** The
    sign's rule (tonics up to half) is what the one-press fill already did, and the e2e player
    uses only that one-press fill. If players ask, add one toggle at the sign, not at the store.
-3. **"+n to come in" on the stock chips, or nothing?** **Recommend keep it**, reworded. It tells
+3. *(Superseded by D-055: nothing waits, so there is no "+n".)*
+   **"+n to come in" on the stock chips, or nothing?** **Recommend keep it**, reworded. It tells
    the truth about why a plan cannot be paid yet, and the wait is short (median 29 to 40 s).
-4. **Should Twigjack haul sooner when a plan the player has set down is short of a good that is
+4. *(Superseded by D-055: there is no hauling.)*
+   **Should Twigjack haul sooner when a plan the player has set down is short of a good that is
    waiting?** **Recommend not now.** The longest wait measured is 74 s. Revisit if a screenshot
    shows a player stuck beside a full sawmill.
-5. **Does the supper load take the teeth from the Hollow's snuffing?** Less waits outside the
+5. *(Superseded by D-055: the Hollow now leaves a making building cold; see "As built".)*
+   **Does the supper load take the teeth from the Hollow's snuffing?** Less waits outside the
    light at night. In the ideal story nothing is snuffed today either. **Recommend accept**, and
    let the round that next touches the Hollow decide whether night work should be the risk.
 6. **Cloak 3's cost names tonics about 0.4 day before the first tonic.** **Recommend keep.** A
