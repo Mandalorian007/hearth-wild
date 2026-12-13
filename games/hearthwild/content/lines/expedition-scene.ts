@@ -15,6 +15,7 @@ export const LINES = {
   'expedition.warden.shell': 'Stone shell: land all three swings',
   'expedition.warden.wick': 'Lit by a cold wick: snuff it',
   'expedition.warden.open': 'Your hits count. The Hollow beside it is no shield',
+  'expedition.warden.hits': 'Your hits count',
   'expedition.companion.down': 'Out of the fight',
   'expedition.flame.gain': '+{n}',
 
@@ -28,6 +29,10 @@ export const LINES = {
   'expedition.slots': 'Blessings',
   'expedition.slots.none': 'Blessings · lent by keepers at your hearth',
   'expedition.slot.active': 'Shield up',
+  // A blessing press the rules let pass, or drop, says what happened.
+  'expedition.slot.cooling': '{blessing} is not ready yet',
+  'expedition.slot.dimmed':
+    '{blessing} is dimmed: a tier lower (never below I) until {keeper} is cared for',
   'expedition.pack.berries': 'Berries',
   'expedition.pack.tonics': 'Tonics',
   'expedition.pack.eat': 'Eat a berry',
@@ -44,6 +49,13 @@ export const LINES = {
   'expedition.status.slowed': 'Slowed',
   'expedition.status.bramble': 'In brambles',
   'expedition.status.shield': 'Stone skin',
+  'expedition.hint.bramble.none':
+    'Brambles slow you to a crawl. Go round them, or bring Gale Step.',
+  // The first time a Warden's blow lands: what hit you, and how not to be there next time.
+  'expedition.hurt.wardenDash':
+    'Its dash hit you. When a frost lane points at you, step out ({key}).',
+  'expedition.hurt.wardenBlow':
+    'A Warden hits hard. Step out of its frost before it lands ({key}).',
 
   // The way on.
   'expedition.exit.notYet': 'The way on opens when the Hollows are broken',

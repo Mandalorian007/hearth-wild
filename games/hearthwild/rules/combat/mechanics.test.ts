@@ -12,7 +12,8 @@ import {
 import { GATHER } from '../../content/gather';
 import { STAGES } from '../../content/regions';
 import { MOVE_RULES, WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
-import { addTelegraph, damageHollow, damageTraveller, spawnWarden } from './core';
+import { addHazard, addTelegraph, damageHollow, damageTraveller, spawnWarden } from './core';
+import { isHarm, wardenRoundLeft } from './facts';
 import { pointInShape } from './geom';
 import { createCombat, NO_INPUT, stepCombat } from './sim';
 import { arena, carry, DT, dummy, foe, kit, ofType, run, runUntil, setup } from './testkit';
@@ -326,6 +327,22 @@ describe('the traveller', () => {
     run(s, 1, { moveX: 1 });
     expect(s.traveller.x - x).toBeCloseTo(TRAVELLER.speed * STATUS.brambleSlow, 0);
     expect(ofType(run(s, 1, { moveX: -1 }), 'hint')).toHaveLength(0); // shown once
+  });
+
+  it('brambles and puddles only slow: they are terrain, not harm, so they are never frost', () => {
+    const stage = arena('ringworks', {
+      brambles: [{ x: 1100, y: 0, w: 400, h: 1700 }],
+      puddles: [{ x: 300, y: 850, r: 80 }],
+    });
+    const s = createCombat(stage, kit(), 1);
+    for (const hz of s.hazards) expect(isHarm(hz)).toBe(false);
+    const flame = s.traveller.flame;
+    run(s, 3, { moveX: 1 });
+    expect(s.traveller.inBramble).toBe(true);
+    expect(s.traveller.flame).toBe(flame);
+    addHazard(s, 'thorns', { kind: 'circle', x: 0, y: 0, r: 40 }, 4);
+    addHazard(s, 'burning', { kind: 'circle', x: 0, y: 0, r: 40 }, 4, 0, 3);
+    expect(s.hazards.filter(isHarm).map((h) => h.kind)).toEqual(['thorns', 'burning']);
   });
 });
 
@@ -680,6 +697,67 @@ describe('Wardens', () => {
     expect(t.target).toBe(w.id);
     const ev = run(s, 0.2, { strike: true });
     expect(ofType(ev, 'hit')[0]!.id).toBe(w.id);
+  });
+
+  it('each round has a bar of its own: full when it starts, empty when it ends', () => {
+    const { s, w } = withWarden('gale', []);
+    expect(wardenRoundLeft(s)).toBe(1);
+    // Round 1 of Gale runs from the full guard down to half of it.
+    damageHollow(s, w, w.maxHp * 0.25, 'strike');
+    expect(wardenRoundLeft(s)).toBeCloseTo(0.5, 5);
+    damageHollow(s, w, w.maxHp, 'strike');
+    expect(w.boss!.phase).toBe(1);
+    // Round 2 opens on a full bar, though the Warden's guard is half spent.
+    expect(w.hp / w.maxHp).toBeCloseTo(0.5, 5);
+    expect(wardenRoundLeft(s)).toBe(1);
+    damageHollow(s, w, w.maxHp * 0.125, 'strike');
+    expect(wardenRoundLeft(s)).toBeCloseTo(0.75, 5);
+  });
+
+  it('the strike takes the Warden over a flit in its path, whenever it can be hurt', () => {
+    const { s, w, comp } = withWarden('gale');
+    const t = s.traveller;
+    w.state = 'stagger';
+    w.stateDuration = 99;
+    comp.x = t.x + 900;
+    comp.speed = 0;
+    comp.pause = 1e9;
+    // Walking at the Warden, at the edge of a swing and its step-in, with a flit in between.
+    const flit = dummy(s, -30, 0, 'flit');
+    w.x = t.x - (TRAVELLER.strikeReach + TRAVELLER.stepIn.distance - 40) - w.radius;
+    w.y = t.y;
+    run(s, DT, { moveX: -1 });
+    expect(t.target).toBe(w.id);
+    // Lit by a cold wick, it cannot be hurt: the flit is the better swing.
+    w.shielded = true;
+    run(s, DT, { moveX: -1 });
+    expect(t.target).toBe(flit.id);
+    // Unlit again, but the player walks the other way: they mean the flit, not the Warden.
+    w.shielded = false;
+    flit.x = t.x + 40;
+    run(s, DT, { moveX: 1 });
+    expect(t.target).toBe(flit.id);
+  });
+
+  it('never aims at the companion once it is out of the fight, and turns to the Warden instead', () => {
+    const { s, w, comp } = withWarden('gale');
+    const t = s.traveller;
+    w.state = 'stagger';
+    w.stateDuration = 99;
+    comp.state = 'still';
+    comp.speed = 0;
+    // The stilled companion is right in front; the Warden is out of reach behind.
+    comp.x = t.x + 90;
+    comp.y = t.y;
+    t.fx = 1;
+    t.fy = 0;
+    w.x = t.x - 600;
+    w.y = t.y;
+    run(s, DT);
+    expect(t.target).not.toBe(comp.id);
+    const ev = run(s, 0.3, { strike: true });
+    expect(ofType(ev, 'hit').filter((e) => e.id === comp.id)).toHaveLength(0);
+    expect(t.fx).toBeLessThan(-0.9);
   });
 
   it("Cairn's shell turns plain strikes; a full combo cracks a layer", () => {

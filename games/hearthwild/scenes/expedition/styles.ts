@@ -10,6 +10,17 @@ const CSS = `
 .tc-overlay .hwx-tc { position: absolute; left: 460px; right: 460px; top: 36px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .tc-overlay .hwx-tr { position: absolute; right: 44px; top: 36px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }
 .tc-overlay .hwx-bottom { position: absolute; left: 0; right: 0; bottom: 30px; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+/* The blessing row carries its own label above it: room for it under the prompt. */
+.tc-overlay .hwx-bottom > .hwx-bar { margin-top: 22px; }
+/* On touch the prompt and the caption keep out of the thumbs' corners (either hand): the touch
+   layer says how far its controls reach, in client px, on the overlay root. */
+.tc-overlay[data-input="touch"] .hwx-bottom {
+  left: calc(var(--hw-touch-left-w, 0px) + 12px); right: calc(var(--hw-touch-right-w, 0px) + 12px);
+}
+.tc-overlay[data-input="touch"] .hwx-bottom > *,
+.tc-overlay[data-input="touch"] .hwx-prompt .hw-chip { max-width: 100%; box-sizing: border-box; }
+/* The Eat button is the key on touch: no keyboard badge in the pack. */
+.tc-overlay[data-input="touch"] .hwx-pack .hw-keys { display: none; }
 .tc-overlay .hwx-row { display: flex; gap: 12px; align-items: center; }
 .tc-overlay [data-hide] { display: none !important; }
 
@@ -31,17 +42,24 @@ const CSS = `
 .tc-overlay .hwx-status { padding: 4px 16px; font-size: 22px; background: var(--hw-dusk); color: var(--hw-text); }
 .tc-overlay .hwx-status[data-harm] { border-color: ${PALETTE.frost}; color: ${PALETTE.frost}; box-shadow: none; }
 
-.tc-overlay .hwx-warden { display: flex; flex-direction: row; align-items: center; gap: 14px; }
-.tc-overlay .hwx-warden-name { font-family: var(--tc-font-display); font-style: italic; font-size: 26px; color: var(--hw-glow); text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; }
+.tc-overlay .hwx-warden {
+  display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px 22px 14px;
+  background: rgba(31, 26, 40, 0.84); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  box-shadow: 3px 4px 0 var(--hw-ink-soft);
+}
+.tc-overlay .hwx-warden-head { display: flex; flex-direction: row; align-items: center; gap: 16px; }
+.tc-overlay .hwx-warden-name { font-family: var(--tc-font-display); font-style: italic; font-size: 30px; line-height: 1; color: var(--hw-glow); text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; margin-right: auto; }
 .tc-overlay .hwx-guard[data-chip] { transform: scale(1.03, 1.35); filter: brightness(1.5); }
-.tc-overlay .hwx-guard { position: relative; width: 420px; height: 22px; transition: transform 90ms ease-out, filter 90ms ease-out; background: #1f1a28; border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble); overflow: hidden; --v: 1; }
+.tc-overlay .hwx-guard { position: relative; width: 560px; height: 30px; transition: transform 90ms ease-out, filter 90ms ease-out; background: #1f1a28; border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble); overflow: hidden; --v: 1; }
 .tc-overlay .hwx-guard > span { position: absolute; left: 0; top: 0; bottom: 0; width: calc(100% * var(--v)); background: ${PALETTE.frost}; transition: width 160ms ease-out; }
 .tc-overlay .hwx-pips { display: flex; gap: 10px; }
 .tc-overlay .hwx-pip { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--hw-ink); background: ${PALETTE.frost}; }
 .tc-overlay .hwx-pip[data-broken] { background: var(--hw-glow); }
 .tc-overlay .hwx-pip[data-now] { outline: 3px solid ${PALETTE.frost}; outline-offset: 3px; }
-.tc-overlay .hwx-phase { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.tc-overlay .hwx-round { font-size: 21px; font-weight: 700; line-height: 1; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; }
+.tc-overlay .hwx-round { font-size: 28px; font-weight: 700; line-height: 1; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; }
+/* A new round: the words light up for a moment, so a full bar again is plainly a new bar. */
+.tc-overlay .hwx-round[data-new] { color: var(--hw-glow); animation: hwx-new-round 0.6s ease-out 3; }
+@keyframes hwx-new-round { 0% { opacity: 0.35; } 100% { opacity: 1; } }
 /* A guard that cannot be hurt is barred over in ink: plainly shut, and a blow on it shudders. */
 .tc-overlay .hwx-guard[data-shut]::after {
   content: ''; position: absolute; inset: 0;
@@ -51,11 +69,19 @@ const CSS = `
 .tc-overlay .hwx-guard[data-block] { animation: hwx-block 0.3s linear; }
 @keyframes hwx-block { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 50% { transform: translateX(8px); } 80% { transform: translateX(-4px); } }
 .tc-overlay .hwx-guard-note {
-  font-size: 22px; font-weight: 700; line-height: 1.2; padding: 5px 18px; text-align: center; white-space: nowrap;
+  align-self: center; font-size: 24px; font-weight: 700; line-height: 1.2; padding: 5px 18px; text-align: center; white-space: nowrap;
   color: var(--hw-ink); background: var(--hw-paper); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
   transition: transform 90ms ease-out;
 }
-.tc-overlay .hwx-guard-note[data-guard="open"] { font-size: 19px; font-weight: 500; color: var(--hw-text); background: rgba(31, 26, 40, 0.6); border-color: transparent; }
+.tc-overlay .hwx-guard-note:is([data-guard="open"], [data-guard="hits"]) { padding: 0 6px; font-size: 24px; font-weight: 700; color: var(--hw-glow); background: none; border-color: transparent; }
+/* On a phone the strip is the one thing at the top that must be read mid-fight: it grows. */
+.tc-overlay[data-form-factor^="phone"] .hwx-tc { left: 420px; right: 540px; top: 16px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-warden { padding: 10px 16px 12px; gap: 8px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-warden-name { font-size: 34px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-round { font-size: 32px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-pip { width: 26px; height: 26px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-guard { width: 600px; height: 34px; }
+.tc-overlay[data-form-factor^="phone"] .hwx-guard-note { font-size: 32px; }
 .tc-overlay .hwx-guard-note[data-block] { transform: scale(1.12); }
 .tc-overlay .hwx-pack-note { font-size: 20px; font-weight: 700; white-space: nowrap; }
 .tc-overlay .hwx-flame-gain { font-size: 24px; font-weight: 700; color: var(--hw-glow); text-shadow: 0 2px 0 rgba(0,0,0,0.6); animation: hwx-gain 1.1s ease-out; }
@@ -116,7 +142,7 @@ const CSS = `
   background: conic-gradient(rgba(42, 33, 48, 0.72) calc(360deg * var(--cd)), rgba(42, 33, 48, 0) 0);
 }
 .tc-overlay .hwx-slot[data-state="ready"] { box-shadow: 3px 4px 0 var(--hw-ink-soft), 0 0 22px rgba(255, 217, 131, 0.55); }
-.tc-overlay .hwx-slot[data-state="dimmed"] img { opacity: 0.4; filter: grayscale(1); }
+.tc-overlay .hwx-slot[data-dimmed] img { opacity: 0.6; filter: grayscale(0.7); }
 .tc-overlay .hwx-slot[data-state="empty"] { border-style: dashed; box-shadow: none; opacity: 0.8; }
 .tc-overlay .hwx-slot[data-state="shut"] { background: var(--hw-dusk); border-style: dashed; box-shadow: none; opacity: 0.8; }
 .tc-overlay .hwx-slot[data-state="shut"] .hwx-slot-word { color: var(--hw-text); padding-bottom: 0; font-weight: 600; font-size: 18px; }

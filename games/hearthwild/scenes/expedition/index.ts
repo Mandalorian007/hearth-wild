@@ -32,11 +32,12 @@ import {
   MAX_STEP,
   stepCombat,
 } from '../../rules/combat';
-import type { BlessingId, ResourceId } from '../../rules/types';
-import { StageDraw, spriteOf, type View } from './draw';
+import { type BlessingId, KEEPER_OF_BLESSING, type ResourceId } from '../../rules/types';
+import { drawnTall, StageDraw, spriteOf, type View } from './draw';
 import { FX, FxPool } from './fx';
 import { Hud, keyText } from './hud';
-import { fall, openRun, resultOf, stageCleared } from './run-seam';
+import { blessingPressNote, hurtLesson } from './lessons';
+import { bankedSoFar, fall, openRun, resultOf, stageCleared } from './run-seam';
 
 /** The screen root, carrying the pick hook the touch layer may call. */
 type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
@@ -81,6 +82,18 @@ const VIEW_W = 1920;
 const VIEW_H = 1080;
 /** Room the camera keeps above the stage, so a fight at its top edge is clear of the HUD. */
 const TOP_ROOM = 300;
+/** Screen room kept above a Warden's head: the HUD strip and its gold name, design px. */
+const WARDEN_HEAD_ROOM = 290;
+/** How high up the screen the traveller may be pushed to keep a Warden in view, from the bottom. */
+const HERO_FLOOR = 330;
+/** How far down the screen the traveller may be pushed to frame a Hollow, from the top. */
+const HERO_CEILING = 400;
+/** Screen room above an ordinary Hollow's head (the top chips) and below its feet (the prompt
+ * stack and the hands), design px. */
+const FOE_HEAD_ROOM = 200;
+const FOE_FOOT_ROOM = 330;
+/** Only a Hollow this near the traveller moves the camera, world px. */
+const FOE_FRAME_REACH = 640;
 
 let runs = 0;
 
@@ -216,7 +229,8 @@ class ExpeditionScene implements GameScene {
     this.s = createCombat(stage, run.kit, seed, run.carry ?? {});
     if (bot) this.bot = createBot(seed);
     this.draw = new StageDraw(this.s);
-    this.hud = new Hud(ctx, this.s);
+    this.hud = new Hud(ctx, this.s, bankedSoFar(ctx, this.params.destination));
+    this.hud.gathered(this.s.traveller.loot, false);
     this.hud.fact('bot', bot ? '1' : '0');
     this.hud.fact('stage', index + 1);
     this.hud.fact('destination', this.params.destination);
@@ -263,7 +277,7 @@ class ExpeditionScene implements GameScene {
       if (h.broken || h.state === 'still' || h.state === 'kneel' || h.state === 'warmed') continue;
       const scale = h.scale || 1;
       // The body, feet to head: a tall oval a thumb can find.
-      const ry = (h.boss ? 130 : 80) * scale + 30;
+      const ry = h.boss ? drawnTall(h) * 0.6 + 30 : 80 * scale + 30;
       const rx = h.radius + (h.boss ? 70 : 44) * scale;
       const dx = (wx - h.x) / rx;
       const dy = (wy - (h.y - ry * 0.7)) / ry;
@@ -456,6 +470,8 @@ class ExpeditionScene implements GameScene {
       else if (!t.nextEat) this.packNote('expedition.pack.empty');
       else if (t.flame >= t.maxFlame) this.packNote('expedition.pack.flameFull');
     }
+    if (input.blessing >= 0 && !this.bot && s.status === 'active')
+      this.blessingPress(input.blessing);
     stepCombat(s, input, step);
     for (const e of s.events) this.on(e);
     // The eat lesson, once a berry would do some good.
@@ -482,6 +498,27 @@ class ExpeditionScene implements GameScene {
     }
     // The low flame has its own sound; the audio layer spaces it out (once every 6 s).
     if (low) this.ctx.sfx('flameLow');
+  }
+
+  /**
+   * A blessing key never goes silent: a press on a cooling slot says it is not ready (with a soft
+   * "no"); the first cast of a dimmed one says what dimmed means and how to undo it.
+   */
+  private blessingPress(i: number): void {
+    const t = this.s.traveller;
+    const slot = t.slots[i];
+    if (!slot || t.dashT > 0 || t.sidestepT > 0) return;
+    const note = blessingPressNote(slot, this.taught.includes('expedition.slot.dimmed'));
+    if (!note) return;
+    const blessing = line(`blessing.${slot.blessing}.name`);
+    if (note === 'expedition.slot.cooling') {
+      this.hint(note, line(note, { blessing }), 1.6);
+      this.ctx.sfx('deny', { gain: 0.3, rate: 1.3 });
+      return;
+    }
+    this.taught += `${note} `;
+    const keeper = line(`ui.keeper.${KEEPER_OF_BLESSING[slot.blessing]}.name`);
+    this.hint(note, line(note, { blessing, keeper }), HINT_SECONDS);
   }
 
   /** A word beside the pack, with a soft "no" (the key did nothing, and this is why). */
@@ -710,6 +747,8 @@ class ExpeditionScene implements GameScene {
         this.shake(e.source === 'burning' ? 0.15 : 0.55);
         this.hurtFlash = e.source === 'burning' ? 0.4 : 1;
         if (this.low) this.lowT = Math.max(this.lowT, 4);
+        // A Warden's blow costs a lot at once: say once what it was and how to keep clear.
+        if (hurtLesson(e.source)) this.teachOnce(hurtLesson(e.source)!);
         break;
       case 'evaded':
         fx.add(FX.warm, t.x, t.y - 44, 0.3, 60);
@@ -979,18 +1018,24 @@ class ExpeditionScene implements GameScene {
 
   private hintLine(id: string): string {
     let action: Action = 'interact';
-    if (id === 'hint.sidestep') action = 'sidestep';
+    if (id === 'hint.sidestep' || id.startsWith('expedition.hurt.')) action = 'sidestep';
     else if (id === 'hint.eat') action = 'eat';
-    else if (id === 'hint.bramble') action = this.slotAction('galeStep');
+    else if (id === 'hint.bramble') {
+      // Only name a key that holds Gale Step: without it, say how to get past instead.
+      const gale = this.slotAction('galeStep');
+      if (!gale) return line('expedition.hint.bramble.none');
+      action = gale;
+    }
     return line(id, { key: keyText(this.ctx, action) });
   }
 
-  private slotAction(blessing: BlessingId): Action {
+  /** The key that casts `blessing`, or null when it is not carried. */
+  private slotAction(blessing: BlessingId): Action | null {
     const slots = this.s.traveller.slots;
     for (let i = 0; i < slots.length; i++) {
-      if (slots[i]?.blessing === blessing) return SLOT_ACTIONS[i] ?? 'blessing1';
+      if (slots[i]?.blessing === blessing) return SLOT_ACTIONS[i] ?? null;
     }
-    return 'blessing1';
+    return null;
   }
 
   // ---- camera ----
@@ -1005,6 +1050,28 @@ class ExpeditionScene implements GameScene {
       x = (x + this.focusX) / 2;
       y = (y + this.focusY) / 2;
     }
+    // A Warden above the traveller is never lost under the top of the HUD: the camera rises to
+    // keep its head and name in view, as far as it can while the traveller stays clear of the
+    // bottom bar.
+    const w = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
+    if (w?.boss && w.state !== 'kneel') {
+      const head = w.y - drawnTall(w) - WARDEN_HEAD_ROOM;
+      const lowest = t.y - VIEW_H / 2 + HERO_FLOOR;
+      y = Math.min(y, Math.max(lowest, head + VIEW_H / 2));
+    } else {
+      // The nearest Hollow in the fight stays clear of the HUD too: its head under the top
+      // chips, its feet over the prompt and the hands at the bottom (as far as the traveller
+      // allows: the traveller always stays in the clear band itself).
+      const near = this.nearestFoe();
+      if (near) {
+        const head = near.y - drawnTall(near) - FOE_HEAD_ROOM;
+        const foot = near.y + FOE_FOOT_ROOM;
+        const lowest = t.y - VIEW_H / 2 + HERO_FLOOR;
+        const highest = t.y + VIEW_H / 2 - HERO_CEILING;
+        if (head < y - VIEW_H / 2) y = Math.max(lowest, head + VIEW_H / 2);
+        else if (foot > y + VIEW_H / 2) y = Math.min(highest, foot - VIEW_H / 2);
+      }
+    }
     const maxX = Math.max(-160, s.stage.width - VIEW_W + 160);
     const maxY = Math.max(-TOP_ROOM, s.stage.height - VIEW_H + 150);
     this.focusX2 = Math.max(-160, Math.min(maxX, x - VIEW_W / 2));
@@ -1012,6 +1079,22 @@ class ExpeditionScene implements GameScene {
   }
   private focusX2 = 0;
   private focusY2 = 0;
+
+  /** The nearest Hollow still in the fight within a screen's reach of the traveller, or null. */
+  private nearestFoe(): Hollow | null {
+    const t = this.s.traveller;
+    let best: Hollow | null = null;
+    let bestD = FOE_FRAME_REACH * FOE_FRAME_REACH;
+    for (const h of this.s.hollows) {
+      if (h.broken || h.state === 'still' || h.state === 'warmed' || h.state === 'kneel') continue;
+      const d = (h.x - t.x) * (h.x - t.x) + (h.y - t.y) * (h.y - t.y);
+      if (d < bestD) {
+        bestD = d;
+        best = h;
+      }
+    }
+    return best;
+  }
 
   private snap(): void {
     this.target();
@@ -1034,6 +1117,7 @@ class ExpeditionScene implements GameScene {
     const hud = this.hud;
     const boss = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
     hud.sync(s, boss, dt);
+    hud.touchKeep(dt);
     // The ring on the ground is on the prompt too: the bar under the words fills with the hold.
     hud.hold(
       this.phase === 'choice'
@@ -1054,11 +1138,18 @@ class ExpeditionScene implements GameScene {
       hud.fact('hollows', live);
     }
     let shown = 0;
-    for (const tg of s.telegraphs) if (tg.t >= 0) shown++;
+    let attack = '';
+    for (const tg of s.telegraphs) {
+      if (tg.t < 0) continue;
+      shown++;
+      if (!attack) attack = tg.attack;
+    }
     if (shown !== this.tgShown) {
       this.tgShown = shown;
       hud.fact('telegraphs', shown);
     }
+    // What the first wind-up on the ground is (a test reads it; `fact` writes only on change).
+    hud.fact('attack', attack);
     const flame = Math.ceil(t.flame);
     if (flame !== this.flameShown) {
       this.flameShown = flame;
@@ -1106,7 +1197,14 @@ class ExpeditionScene implements GameScene {
     if (mark && this.phase === 'play') {
       const sx = mark.x - this.camX;
       const sy = mark.y - this.camY;
-      if (sx < 40 || sx > VIEW_W - 40 || sy < 150 || sy > VIEW_H - 220) {
+      // Under a thumb (the touch controls in a bottom corner) counts as off the page.
+      if (
+        sx < 40 ||
+        sx > VIEW_W - 40 ||
+        sy < 150 ||
+        sy > VIEW_H - 220 ||
+        this.underThumb(sx, sy, 60)
+      ) {
         const cx = VIEW_W / 2;
         const cy = VIEW_H / 2 - 30;
         const a = Math.atan2(sy - cy, sx - cx);
@@ -1114,7 +1212,8 @@ class ExpeditionScene implements GameScene {
           (VIEW_W / 2 - 110) / Math.max(0.001, Math.abs(Math.cos(a))),
           (VIEW_H / 2 - 250) / Math.max(0.001, Math.abs(Math.sin(a))),
         );
-        hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a);
+        const px = cx + Math.cos(a) * k;
+        hud.point(true, px, this.overThumb(px, cy + Math.sin(a) * k), a);
         arrow = true;
       } else if (s.objective.id === 'followPath' || s.objective.id === 'wayOpen') {
         // On the page but a walk away: the arrow stands by the traveller and points the way.
@@ -1123,12 +1222,8 @@ class ExpeditionScene implements GameScene {
         const d = Math.hypot(dx, dy);
         if (d > ARROW_FAR) {
           const a = Math.atan2(dy, dx);
-          hud.point(
-            true,
-            t.x - this.camX + (dx / d) * 130,
-            t.y - this.camY - 50 + (dy / d) * 130,
-            a,
-          );
+          const px = t.x - this.camX + (dx / d) * 130;
+          hud.point(true, px, this.overThumb(px, t.y - this.camY - 50 + (dy / d) * 130), a);
           arrow = true;
         }
       }
@@ -1137,7 +1232,7 @@ class ExpeditionScene implements GameScene {
 
     // The Warden wears its name in gold while its ring holds: that one is the goal.
     if (boss?.boss && boss.state !== 'kneel' && s.status === 'active' && this.phase === 'play') {
-      const tall = 150 * (boss.scale || 1);
+      const tall = drawnTall(boss);
       hud.goal(
         true,
         Math.max(150, Math.min(VIEW_W - 150, boss.x - this.camX)),
@@ -1175,7 +1270,11 @@ class ExpeditionScene implements GameScene {
       this.pChoice = line('expedition.choice.prompt', { key });
       this.pRing = line('prompt.returnRing', { key });
       for (const id of Object.keys(RESOURCE_NAMES) as ResourceId[]) {
-        this.pGather[id] = line('expedition.prompt.gather', { key, what: RESOURCE_NAMES[id][1] });
+        // The key stays a slot: the prompt puts the key's own glyph there.
+        this.pGather[id] = line('expedition.prompt.gather', {
+          key: '{key}',
+          what: RESOURCE_NAMES[id][1],
+        });
       }
       this.pRingTaken = line('expedition.ring.taken');
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
@@ -1189,7 +1288,10 @@ class ExpeditionScene implements GameScene {
       this.pLowDrink = line('expedition.low.drink', { key: keyText(this.ctx, 'eat') });
       this.pLowHome = line('expedition.low.home', { key: keyText(this.ctx, 'pause') });
       // A lesson on the page names a key too.
-      if (this.hintT > 0 && this.hintId.startsWith('hint.')) {
+      if (
+        this.hintT > 0 &&
+        (this.hintId.startsWith('hint.') || this.hintId.startsWith('expedition.hurt.'))
+      ) {
         this.hintText = this.hintLine(this.hintId);
       }
     }
@@ -1225,7 +1327,7 @@ class ExpeditionScene implements GameScene {
     const reach = GATHER.reach;
     for (const n of s.nodes) {
       if (n.taken || Math.hypot(n.x - t.x, n.y - t.y) > reach) continue;
-      hud.prompt('gather', null, this.pGather[n.resource] ?? '', 'lantern');
+      hud.prompt('gather', 'interact', this.pGather[n.resource] ?? '', 'lantern');
       return;
     }
     if (dExit < 200) {
@@ -1244,6 +1346,21 @@ class ExpeditionScene implements GameScene {
       hud.prompt('lesson.strike', 'strike', this.pStrike, 'lantern');
     } else if (this.hintT > 0) hud.prompt(this.hintId, null, this.hintText);
     else hud.prompt(null);
+  }
+
+  /** A frame point lies under the touch controls in a bottom corner (within `margin`). */
+  private underThumb(x: number, y: number, margin: number): boolean {
+    const k = this.hud.keep;
+    if (k.lw > 0 && x < k.lw + margin && y > VIEW_H - k.lh - margin) return true;
+    return k.rw > 0 && x > VIEW_W - k.rw - margin && y > VIEW_H - k.rh - margin;
+  }
+
+  /** The arrow's height at `x`, lifted clear of the touch controls when it would sit on them. */
+  private overThumb(x: number, y: number): number {
+    const k = this.hud.keep;
+    if (k.lw > 0 && x < k.lw + 50) return Math.min(y, VIEW_H - k.lh - 50);
+    if (k.rw > 0 && x > VIEW_W - k.rw - 50) return Math.min(y, VIEW_H - k.rh - 50);
+    return y;
   }
 
   private get hasWarden(): boolean {
