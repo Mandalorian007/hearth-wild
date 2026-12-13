@@ -31,3 +31,9 @@ The player's words, whole:
 - `design-r8c` (docs only): the menu system, place cards, and has/can-make, with wireframes. → `docs/design/menus.md`
 - `hearth-r8` (build, after craft-r7 merges): D-053 as amended, D-054, place cards.
 - `menus-r8` (build, after design-r8c and craft-r7).
+
+## Also (same day)
+
+> when a new piece of gear gets made should pop up with some kind of animation for you and ideally upgrade visual look for impact.
+
+Sent to craft-r7: the reveal is an animation that pops up by itself, and each level of staff, cloak and pack is drawn differently on the traveller everywhere.
