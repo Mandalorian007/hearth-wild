@@ -30,7 +30,8 @@ export function tallyLines(f: TallyFacts): string[] {
   const n = f.berriesSpent;
   const w = Math.min(f.wasted, n);
   if (n === 0) out.push(line('befriend.tally.none'));
-  else if (w === 0) out.push(line(n === 1 ? 'befriend.tally.berry' : 'befriend.tally.berries', { n }));
+  else if (w === 0)
+    out.push(line(n === 1 ? 'befriend.tally.berry' : 'befriend.tally.berries', { n }));
   else if (n === 1) out.push(line('befriend.tally.berryWasted'));
   else if (w === n) out.push(line('befriend.tally.allWasted', { n }));
   else if (w === 1) out.push(line('befriend.tally.oneWasted', { n }));

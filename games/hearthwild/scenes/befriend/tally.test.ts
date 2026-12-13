@@ -82,7 +82,11 @@ describe('the plate tells the truth', () => {
       if (s.mood === 'wary' && s.looks > 0 && !pushed && since > 1 && !s.turning) {
         inp.offer = true;
         pushed = true;
-      } else if (s.mood === 'curious' && since > ATTENTIVE.reaction && since < ATTENTIVE.reaction + dt) {
+      } else if (
+        s.mood === 'curious' &&
+        since > ATTENTIVE.reaction &&
+        since < ATTENTIVE.reaction + dt
+      ) {
         inp.offer = true;
       }
       stepBefriend(s, inp, dt);

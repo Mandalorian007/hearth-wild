@@ -10,9 +10,9 @@
  * - startled: it hops back and trust slips a little. It settles by itself; offering again
  *   while it is startled only makes it worse.
  *
- * It cannot be failed. With no berries an open hand is worth about a third of a berry, standing
- * still through the wary looks is always worth something, and whatever the traveller does the
- * creature gets used to them: trust never sits below a line that rises to full
+ * It cannot be failed. With no berries an open hand is worth about a third of a berry (and does
+ * not grow with the streak, as berries do), standing still through the wary looks is always
+ * worth a little, and whatever the traveller does the creature gets used to them: trust never sits below a line that rises to full
  * (`BEFRIEND_RULES.usedFrom`..`usedFull`). Trust reads full only once they are friends.
  *
  * One look, one truth. `mood` is the look, and everything shown is read from it through
@@ -242,7 +242,8 @@ function spend(s: BefriendState): boolean {
 
 function glad(s: BefriendState, t: Temperament, hand: boolean): void {
   const r = BEFRIEND_RULES;
-  const gain = (t.good + t.streak * Math.min(r.streakCap, s.streak)) * (hand ? r.openHand : 1);
+  // A berry grows with the streak; an open hand is a third of a first berry, every time.
+  const gain = hand ? t.good * r.openHand : t.good + t.streak * Math.min(r.streakCap, s.streak);
   s.trust += gain;
   s.streak += 1;
   s.wellTimed += 1;
@@ -280,7 +281,10 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
 
   // The press is read before the look turns: a berry offered on the last beat still lands.
   if (input.offer) {
-    if (!near) s.events.push({ type: 'tooFar' });
+    // Before it has ever looked at the traveller, a press is only "not yet", near or far.
+    if (s.looks === 0 && s.mood === 'wary' && !takes(s)) {
+      s.events.push({ type: 'early', why: 'arriving' });
+    } else if (!near) s.events.push({ type: 'tooFar' });
     else if (s.mood === 'glad' || s.laid) s.events.push({ type: 'busy' });
     else if (takes(s)) {
       // Grace: a press a moment early turns it; a press a moment late catches it turning away.

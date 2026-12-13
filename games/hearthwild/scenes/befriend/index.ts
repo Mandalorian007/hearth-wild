@@ -1,10 +1,12 @@
 /**
  * Making a friend: the freed keeper in its meadow, and reading it. The rules (`rules/befriend`)
  * own the looks and what an offer is worth; this scene is the traveller's feet and hand, and
- * the picture of what the creature is doing: which way it faces, the thought over its head,
- * the arc at its feet that runs down as the look runs out.
+ * the picture of what the creature is doing. Everything shown (which way it faces, the thought
+ * over its head, the word on the chip, the prompt and the ring) is read from one view of the
+ * look (`viewBefriend`), filled once per step, so none of it can lag the rest.
  *
- * - Curious (gold): it faces you, a berry in its thought. Tap Use inside the gold ring.
+ * - Curious (gold): it perks up with a chime, faces you, a berry in its thought. One gold ring
+ *   on the ground: stand inside it and tap Use. The ring's solid part runs down with the look.
  * - Looking away (paper and ink): three dots count down. Stand still.
  * - Startled (paper and ink): an ink "!" and a hop back. Stand still; it settles.
  * - Glad (gold): hearts. It chews.
@@ -12,6 +14,8 @@
  * One prompt at a time says the same thing in words, the trust bar moves on every beat with
  * the reason beside it, and it cannot be failed. The berries are the ones in the pack
  * (`flow.berries()`): each one offered leaves it; with none left the hand is held out empty.
+ *
+ * Anything held on arrival (a stick, the Use key) is ignored until it is let go.
  *
  * When the keeper trusts you the naming plate and the hearts stay until the traveller says
  * "Walk home together" (interact, confirm, or a click); nothing leaves the page on a timer.
@@ -31,15 +35,19 @@ import {
   type BefriendInput,
   type BefriendState,
   createBefriend,
+  createBefriendView,
   inReach,
   stepBefriend,
+  takes,
   trustPercent,
   usedTo,
+  viewBefriend,
 } from '../../rules/befriend';
 import type { KeeperId } from '../../rules/types';
 import { button, chip, keyGlyph, mountScreen } from '../../ui/kit';
 import { finishBefriend } from '../expedition/run-seam';
 import { ensureSceneStyles } from '../expedition/styles';
+import { tallyLines } from './tally';
 
 const VIEW_W = 1920;
 const HORIZON = 330;
@@ -59,8 +67,9 @@ const WHY_SECONDS = 2.6;
 /** The hand stays out this long after an offer. */
 const OFFER_SECONDS = 0.45;
 const FLY_SECONDS = 0.28;
-/** The arc at the creature's feet that runs down with the look. */
-const ARC_R = 104;
+/** How long the creature perks up when it turns to look, and how long a berry's glow lasts. */
+const PERK_SECONDS = 0.55;
+const GIFT_SECONDS = 1.4;
 /** How far over the feet the thought sits: just clear of each one's head. */
 const THOUGHT_Y: Record<KeeperId, number> = {
   twigjack: 292,
@@ -85,6 +94,8 @@ const CSS = /* css */ `
 .tc-overlay .hwm-pct { min-width: 78px; font-size: 26px; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.55); text-align: right; }
 .tc-overlay .hwm-trust[data-beat="up"] .hwm-bar { animation: hwm-up 420ms ease-out; }
 .tc-overlay .hwm-trust[data-beat="down"] .hwm-bar { animation: hwm-down 420ms ease-out; }
+.tc-overlay .hwm-trust[data-beat="big"] .hwm-bar { animation: hwm-big 760ms ease-out; }
+@keyframes hwm-big { 0% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 217, 131, 0); } 30% { transform: scale(1.12, 1.6); box-shadow: 0 0 46px 8px rgba(255, 217, 131, 1); } 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 217, 131, 0); } }
 @keyframes hwm-up { 0% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 217, 131, 0); } 35% { transform: scale(1.06, 1.3); box-shadow: 0 0 26px rgba(255, 217, 131, 0.95); } 100% { transform: scale(1); box-shadow: 0 0 0 rgba(255, 217, 131, 0); } }
 @keyframes hwm-down { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-9px); } 45% { transform: translateX(8px); } 70% { transform: translateX(-5px); } }
 .tc-overlay .hwm-mood { min-width: 170px; text-align: center; }
@@ -92,6 +103,7 @@ const CSS = /* css */ `
 .tc-overlay .hwm-why { min-height: 36px; padding: 3px 22px; border-radius: 18px; background: rgba(31, 26, 40, 0.62); font-size: 25px; color: var(--hw-text); text-align: center; }
 .tc-overlay .hwm-why:empty { background: none; }
 .tc-overlay .hwm-why[data-tone="up"] { color: var(--hw-glow); }
+.tc-overlay .hwm-why[data-big] { font-size: 30px; background: rgba(74, 52, 22, 0.78); box-shadow: 0 0 22px rgba(255, 217, 131, 0.55); }
 .tc-overlay .hwm-streak { display: flex; gap: 8px; align-items: center; min-width: 78px; }
 .tc-overlay .hwm-streak i { width: 16px; height: 16px; border-radius: 50%; border: 3px solid var(--hw-ink); background: rgba(31, 26, 40, 0.6); }
 .tc-overlay .hwm-streak i[data-on] { background: var(--hw-glow); box-shadow: 0 0 10px rgba(255, 217, 131, 0.9); }
@@ -139,6 +151,10 @@ class BefriendScene implements GameScene {
   private readonly heroOpts: SpriteOpts = { pose: 'idle', flip: false };
   private readonly keeperOpts: SpriteOpts = { pose: 'idle', flip: true, hop: 0, scale: 1 };
   private readonly markOpts: SpriteOpts = { scale: 1, alpha: 1 };
+  /** What the creature shows, filled once per step: the one source for picture and page. */
+  private readonly view = createBefriendView();
+  /** Something was held as the meadow opened: ignore it until it is let go. */
+  private hold = true;
   private bot = false;
   private botSince = 0;
   private botPress = 9;
@@ -163,6 +179,10 @@ class BefriendScene implements GameScene {
   private lunge = 0;
   private offerT = 0;
   private flyT = 0;
+  /** It has just turned to look (1 → 0). */
+  private perk = 0;
+  /** A berry was just taken gladly (1 → 0): the warm burst. */
+  private gift = 0;
   /** Where a berry set down lies. */
   private lx = 0;
   private ly = 0;
@@ -200,6 +220,8 @@ class BefriendScene implements GameScene {
     const keeper = this.params.keeper;
     this.s = createBefriend(keeper, seed, berries);
     this.t = BEFRIEND[keeper];
+    viewBefriend(this.s, this.view);
+    this.hold = !this.bot;
     ensureSceneStyles();
     ensureSceneCss('befriend', CSS);
     const screen = mountScreen(ctx, 'befriend');
@@ -297,6 +319,8 @@ class BefriendScene implements GameScene {
     if (this.lunge > 0) this.lunge = Math.max(0, this.lunge - dt * 1.4);
     if (this.offerT > 0) this.offerT -= dt;
     if (this.flyT > 0) this.flyT -= dt;
+    if (this.perk > 0) this.perk = Math.max(0, this.perk - dt / PERK_SECONDS);
+    if (this.gift > 0) this.gift = Math.max(0, this.gift - dt / GIFT_SECONDS);
 
     if (this.doneT >= 0) {
       this.doneT += dt;
@@ -338,6 +362,13 @@ class BefriendScene implements GameScene {
       mx = this.stick[0];
       my = this.stick[1];
       offer = ctx.input.pressed('interact');
+      // A stick or a key still held from the road does nothing here until it is let go.
+      if (this.hold) {
+        if (mx === 0 && my === 0 && !ctx.input.held('interact')) this.hold = false;
+        mx = 0;
+        my = 0;
+        offer = false;
+      }
     }
     this.moving = mx !== 0 || my !== 0;
     if (this.moving) {
@@ -371,8 +402,15 @@ class BefriendScene implements GameScene {
     for (const e of stepBefriend(s, input, step)) {
       switch (e.type) {
         case 'mood':
-          // A small tick when it looks at you: the moment has come.
-          if (e.mood === 'curious') ctx.sfx('chip', { gain: 0.3, rate: 1.5 });
+          // It perks up and chimes when it looks at you: the moment has come.
+          if (e.mood === 'curious') {
+            this.perk = 1;
+            ctx.sfx('berryTimed', { gain: 0.7, rate: 0.84 });
+          }
+          break;
+        case 'early':
+          ctx.sfx('deny', { gain: 0.15 });
+          this.say(e.why === 'arriving' ? 'befriend.why.early' : 'befriend.why.notYet', 'flat', 0);
           break;
         case 'tell':
           break;
@@ -380,14 +418,26 @@ class BefriendScene implements GameScene {
           const n = Math.round(e.gain * 100);
           if (wasLaid) this.lunge = 1;
           else if (!e.hand) this.flyT = FLY_SECONDS;
-          this.squash = 1;
-          // The chime climbs with each one in a row.
-          ctx.sfx('eat', { gain: e.hand ? 0.25 : 0.5, rate: 1.2 });
-          ctx.sfx('trustUp', { gain: 0.7, rate: 1 + 0.12 * Math.min(4, e.streak - 1) });
-          if (e.hand) this.say('befriend.why.hand', 'up', n);
-          else if (e.streak > 1) this.say('befriend.why.streak', 'up', n, e.streak);
-          else this.say('befriend.why.glad', 'up', n);
-          this.beat('up');
+          this.root.dataset.gift = e.hand ? 'hand' : 'berry';
+          if (e.hand) {
+            // An open hand: a sniff, a small nod, one heart.
+            this.squash = 0.5;
+            ctx.sfx('eat', { gain: 0.18, rate: 1.3 });
+            ctx.sfx('trustUp', { gain: 0.35, rate: 0.9 });
+            this.say('befriend.why.hand', 'up', n);
+            this.beat('up');
+          } else {
+            // A berry: it gobbles it, glows, hearts rise, and the chime climbs with the streak.
+            this.squash = 1;
+            this.gift = 1;
+            ctx.sfx('eat', { gain: 0.6, rate: 1.2 });
+            ctx.sfx('trustUp', { gain: 0.9, rate: 1 + 0.12 * Math.min(4, e.streak - 1) });
+            ctx.sfx('befriended', { gain: 0.25, rate: 1.5, delay: 0.12 });
+            if (e.streak > 1) this.say('befriend.why.streak', 'up', n, e.streak);
+            else this.say('befriend.why.glad', 'up', n);
+            setAttr(this.why, 'data-big', true);
+            this.beat('big');
+          }
           break;
         }
         case 'grudging': {
@@ -437,6 +487,7 @@ class BefriendScene implements GameScene {
       if (this.hum && s.mood !== 'startled') this.hum.set(s.trust);
     }
     this.near = inReach(s, this.gap);
+    viewBefriend(s, this.view);
     this.place(step);
     this.sync();
   }
@@ -469,21 +520,11 @@ class BefriendScene implements GameScene {
     this.hum = null;
     this.doneT = 0;
     this.squash = 1;
-    const startles =
-      s.startles === 0
-        ? line('befriend.tally.clean')
-        : s.startles === 1
-          ? line('befriend.tally.startle')
-          : line('befriend.tally.startles', { n: s.startles });
-    const berries =
-      s.berriesSpent === 0
-        ? line('befriend.tally.none')
-        : s.berriesSpent === 1
-          ? line('befriend.tally.berry')
-          : line('befriend.tally.berries', { n: s.berriesSpent });
+    viewBefriend(s, this.view);
+    // How it went, every word true: startles, berries (and any wasted), hands, the time.
     this.bannerEl.replaceChildren(
       h('h2', null, line('befriend.done')),
-      h('p', null, `${startles} ${berries}`),
+      h('p', null, tallyLines(s).join(' ')),
     );
     setAttr(this.bannerEl, 'data-hide', false);
     this.caption(line(keeperName(s.keeper)), line(`befriend.plate.${s.keeper}`));
@@ -531,13 +572,14 @@ class BefriendScene implements GameScene {
     if (tone === 'down' && n === 0) id = 'befriend.why.noLoss';
     this.whyT = WHY_SECONDS;
     this.whyShown = id;
+    setAttr(this.why, 'data-big', false);
     this.why.textContent = line(id, { n, streak });
     this.why.dataset.tone = tone;
     this.root.dataset.why = id;
   }
 
-  /** The bar jumps (up) or shakes (down). */
-  private beat(kind: 'up' | 'down'): void {
+  /** The bar jumps (up), leaps and glows (big: a berry), or shakes (down). */
+  private beat(kind: 'up' | 'down' | 'big'): void {
     const row = this.trustRow;
     delete row.dataset.beat;
     // Reading a layout value restarts the animation.
@@ -579,8 +621,10 @@ class BefriendScene implements GameScene {
     const t = this.t;
     if (s.done) return '';
     if (s.mood === 'startled') return 'befriend.prompt.startled';
-    if (s.mood === 'glad') return 'befriend.prompt.glad';
+    if (s.mood === 'glad') return s.gladHand ? 'befriend.prompt.gladHand' : 'befriend.prompt.glad';
     if (s.laid) return 'befriend.prompt.stepBack';
+    // It has not looked at the traveller yet: watch first.
+    if (s.mood === 'wary' && s.looks === 0) return 'befriend.prompt.arriving';
     if (!this.near) {
       if (t.come > 0) return 'befriend.prompt.drawn';
       if (s.mood === 'wary') return 'befriend.prompt.wait';
@@ -607,7 +651,8 @@ class BefriendScene implements GameScene {
       this.pct.textContent = `${pct}%`;
       root.dataset.trust = String(pct);
     }
-    const mood = s.done ? 'friends' : s.mood;
+    const v = this.view;
+    const mood = v.look;
     if (mood !== this.moodShown) {
       this.moodShown = mood;
       root.dataset.mood = mood;
@@ -631,6 +676,10 @@ class BefriendScene implements GameScene {
     }
     setAttr(root, 'data-near', this.near && !s.done);
     setAttr(root, 'data-turning', s.turning);
+    setAttr(root, 'data-open', v.open);
+    // An offer now would really be taken: the open look plus its grace at each edge.
+    setAttr(root, 'data-takes', this.near && takes(s));
+    setAttr(root, 'data-hold', this.hold);
     setAttr(root, 'data-laid', s.laid);
 
     // With nothing just said, the bar's reason is what standing here is doing.
@@ -644,6 +693,7 @@ class BefriendScene implements GameScene {
       if (id !== this.whyShown) {
         this.whyShown = id;
         this.why.textContent = id ? line(id) : '';
+        setAttr(this.why, 'data-big', false);
         this.why.dataset.tone = id === 'befriend.why.steps' ? 'flat' : 'up';
         if (id) root.dataset.why = id;
         else delete root.dataset.why;
@@ -689,56 +739,42 @@ class BefriendScene implements GameScene {
     stage.field(`${this.params.region}:gold`, HORIZON);
     effects.pollen(stage, time, 22, 0, 0, VIEW_W, 1080);
 
-    const curious = s.mood === 'curious' && !s.done;
-    const left = s.moodLen > 0 ? Math.max(0, Math.min(1, s.moodFor / s.moodLen)) : 0;
-    // How far through the tell, 0..1 (0 while there is none).
-    const tell = s.turning ? Math.max(0.01, Math.min(1, 1 - s.moodFor / t.tell)) : 0;
+    // Everything below reads the one view of the look, filled in `update`.
+    const v = this.view;
+    const curious = v.look === 'curious';
+    const left = v.left;
+    const tell = v.tell;
 
     if (!s.done) {
-      // How close is close enough. Gold and turning while it would take a berry; paper while
-      // it would not.
-      if (curious) {
-        stage.ground.ring(
-          kx,
-          ky,
-          t.reach,
-          t.reach * SQ,
-          PALETTE.glow,
-          this.near ? 7 : 5,
-          18,
-          14,
-          calm ? 0 : time * 14,
-          this.near ? 0.9 : 0.6,
-        );
+      // The one ring: how close is close enough. Gold while an offer would be taken, its solid
+      // part running down with the look; faint paper while it would not.
+      if (v.open) {
+        const w = this.near ? 7 : 5;
+        stage.ground.ring(kx, ky, t.reach, t.reach * SQ, PALETTE.glow, 3, 18, 14, 0, 0.35);
+        stage.ground.ring(kx, ky, t.reach, t.reach * SQ, PALETTE.glow, w, 0, 0, 0, 0.95, left);
       } else {
         stage.ground.ring(kx, ky, t.reach, t.reach * SQ, PALETTE.cream, 4, 10, 22, 0, 0.3);
-      }
-      // The look running out, at its feet.
-      if (curious) {
-        stage.ground.ring(kx, ky + 3, ARC_R, ARC_R * SQ, PALETTE.lantern, 11, 0, 0, 0, 0.95, left);
-      } else if (s.mood === 'wary') {
-        stage.ground.ring(kx, ky + 3, ARC_R, ARC_R * SQ, PALETTE.cream, 7, 0, 0, 0, 0.7, left);
-      } else if (s.mood === 'startled') {
-        stage.ground.ring(kx, ky + 3, ARC_R, ARC_R * SQ, PALETTE.ink, 7, 0, 0, 0, 0.55, left);
       }
     }
     if (s.laid) {
       stage.ground.dab(this.lx, this.ly + 4, 16, 6, PALETTE.ink, 0.3, 0.5);
     }
 
-    // The creature: toward you when curious, startled or glad; away when wary; a glance the
-    // other way and back is the tell.
+    // The creature faces the traveller exactly while the look says so. The tell never turns
+    // it: it blinks and its thought shrinks or fades, and the prompt says "not yet".
     const toward = kx > tx;
     const glance = tell > 0 && ((tell > 0.2 && tell < 0.45) || tell > 0.7);
-    const faces = s.done || s.mood !== 'wary' ? !glance : glance;
+    const faces = v.faces;
     const ko = this.keeperOpts;
     // Which way its nose points: left when it faces a traveller on its left.
     const noseLeft = faces ? toward : !toward;
     ko.flip = DRAWN_LEFT[s.keeper] ? !noseLeft : noseLeft;
     let lift = calm ? 0 : Math.sin(Math.min(1, this.hop) * Math.PI) * 34;
+    // It perks up when it turns to look: a little jump.
+    if (!calm && this.perk > 0) lift += bell(1 - this.perk) * 26;
     if (curious && !calm && tell === 0) lift += Math.abs(Math.sin(time * 5)) * 7;
     ko.hop = lift;
-    ko.scale = calm ? 1 : 1 + bell(this.squash) * 0.12;
+    ko.scale = calm ? 1 : 1 + bell(this.squash) * (this.gift > 0 ? 0.18 : 0.12);
     if (s.done) ko.pose = 'happy';
     else if (s.mood === 'startled') ko.pose = 'startled';
     else if (s.mood === 'glad') ko.pose = 'eat';
@@ -752,8 +788,11 @@ class BefriendScene implements GameScene {
     stage.sprite('hero', tx, ty, ho);
     stage.light(tx + (this.faceLeft ? -18 : 18), ty - 58, 420, 'warm', 0.8);
     if (s.done) stage.light(kx, ky - 50, 300, 'warm', 0.7);
-    else if (curious) stage.light(kx, ky - 60, 260, 'warm', 0.45);
-    else if (s.mood === 'glad') stage.light(kx, ky - 60, 300, 'warm', 0.7);
+    else if (this.gift > 0)
+      stage.light(kx, ky - 60, 300 + 220 * this.gift, 'warm', 0.7 + 0.7 * this.gift);
+    else if (curious)
+      stage.light(kx, ky - 60, 260 + 80 * this.perk, 'warm', 0.45 + 0.4 * this.perk);
+    else if (s.mood === 'glad') stage.light(kx, ky - 60, 260, 'warm', 0.55);
 
     // Marks over the picture.
     const fx = stage.fx;
@@ -770,6 +809,23 @@ class BefriendScene implements GameScene {
       mo.scale = 2;
       fx.sprite('fx.berry', hx + (kx - hx) * u, hy + (ky - 60 - hy) * u - bell(u) * 40, mo);
     }
+    const headY = ky - THOUGHT_Y[s.keeper] * 0.62 - lift;
+    if (this.perk > 0 && !s.done) {
+      // The picture tell for "it is looking at you now": gold lines spring out round its head.
+      const a = this.perk;
+      const r0 = 70 + (1 - a) * 30;
+      const r1 = r0 + 26 + (1 - a) * 18;
+      for (let i = 0; i < 5; i++) {
+        const ang = -Math.PI / 2 + (i - 2) * 0.5;
+        const c = Math.cos(ang);
+        const sn = Math.sin(ang);
+        fx.streak(kx + c * r0, headY + sn * r0, kx + c * r1, headY + sn * r1, 7, PALETTE.glow, a);
+      }
+    }
+    if (this.gift > 0 && !s.done) {
+      // A berry taken gladly: warm motes rise round it.
+      effects.lanternMotes(stage, kx, ky - 90, time, 9);
+    }
 
     if (s.done) {
       effects.hearts(stage, kx, ky - 130, time, s.startles === 0 ? 6 : 4);
@@ -778,8 +834,8 @@ class BefriendScene implements GameScene {
       const side = noseLeft ? -1 : 1;
       const bx = kx + side * 78;
       const by = ky - THOUGHT_Y[s.keeper] - lift + (calm ? 0 : Math.sin(time * 2.2) * 4);
-      const warm = curious || s.mood === 'glad';
-      const size = curious && tell > 0 ? 1 - tell * 0.3 : 1;
+      const warm = v.thought === 'berry' || v.thought === 'heart';
+      const size = tell > 0 ? 1 - tell * 0.3 : 1;
       const rx = 50 * size;
       const ry = 42 * size;
       const edge = warm ? PALETTE.lantern : PALETTE.ink;
@@ -788,33 +844,26 @@ class BefriendScene implements GameScene {
       fx.dab(bx - side * 22, by + ry + 14, 10, 9, edge, 1);
       fx.dab(bx, by, rx, ry, paper, 1);
       fx.dab(bx - side * 22, by + ry + 14, 6.5, 5.5, paper, 1);
-      if (curious) {
+      if (v.thought === 'berry') {
         // A berry: it would like one now. Blinking as the look runs out.
         mo.scale = (calm ? 3.2 : 3.2 + Math.sin(time * 6) * 0.25) * size;
         mo.alpha = glance ? 0.35 : 1;
         fx.sprite('fx.berry', bx, by + 9 * mo.scale, mo);
-      } else if (s.mood === 'glad') {
-        mo.scale = 2.4;
-        fx.sprite('fx.heart', bx, by + 28, mo);
-        effects.hearts(stage, kx, ky - 150, time, Math.min(4, Math.max(1, s.streak)));
-      } else if (s.mood === 'startled') {
-        fx.streak(bx, by - 22, bx, by + 4, 10, PALETTE.ink, 1);
-        fx.dab(bx, by + 22, 6, 6, PALETTE.ink, 1);
-      } else {
-        // Wary: dots that count down. Footsteps put an ink "!" in their place.
-        const nerve = Math.min(1, s.walked / Math.max(0.01, t.nerve));
-        if (nerve > 0.05) {
-          fx.streak(bx, by - 22, bx, by + 4, 10, PALETTE.ink, 0.25 + nerve * 0.75);
-          fx.dab(bx, by + 22, 6, 6, PALETTE.ink, 0.25 + nerve * 0.75);
-        } else if (glance) {
-          mo.scale = 2.2;
-          mo.alpha = 0.6;
-          fx.sprite('fx.berry', bx, by + 20, mo);
-        } else {
-          const dots = Math.max(1, Math.ceil(left * 3));
-          for (let i = 0; i < 3; i++) {
-            fx.dab(bx - 22 + i * 22, by, 7, 7, PALETTE.ink, i < dots ? 1 : 0.18);
-          }
+      } else if (v.thought === 'heart') {
+        const berry = !s.gladHand;
+        mo.scale = berry ? 2.4 : 1.7;
+        fx.sprite('fx.heart', bx, by + (berry ? 28 : 20), mo);
+        if (berry) effects.hearts(stage, kx, ky - 150, time, Math.min(5, 1 + s.streak));
+      } else if (v.thought === 'mark') {
+        // Startled, or footsteps it hears: an ink "!" (fading in as its nerve runs out).
+        const a = s.mood === 'startled' ? 1 : 0.25 + 0.75 * Math.min(1, s.walked / t.nerve);
+        fx.streak(bx, by - 22, bx, by + 4, 10, PALETTE.ink, a);
+        fx.dab(bx, by + 22, 6, 6, PALETTE.ink, a);
+      } else if (v.thought === 'dots') {
+        // Looking away: dots that count down.
+        const dots = Math.max(1, Math.ceil(left * 3));
+        for (let i = 0; i < 3; i++) {
+          fx.dab(bx - 22 * size + i * 22 * size, by, 7, 7, PALETTE.ink, i < dots ? 1 : 0.18);
         }
       }
     }

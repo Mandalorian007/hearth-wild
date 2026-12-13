@@ -36,11 +36,11 @@ export interface Temperament {
   reach: number;
   /** Trust for a berry offered while it is curious. */
   good: number;
-  /** Extra trust for each well-timed berry before this one, in a row. */
+  /** Extra trust for each well-timed offer before this one, in a row (berries only). */
   streak: number;
   /** Trust for a berry pushed at it while it is wary. */
   grudging: number;
-  /** Trust per second for standing still while it is wary. */
+  /** Trust per second for standing still while it is wary: a little, never the main way. */
   patience: number;
   /** Trust lost when it startles. */
   slip: number;
@@ -60,9 +60,10 @@ export const BEFRIEND_RULES = {
   /** Well-timed berries in a row that still add to the next one. */
   streakCap: 3,
   /**
-   * An open hand (no berries left) is worth this much of a berry: a well-timed berry is worth
-   * about three open hands. Berries are the quick way; the hand is the slow one that never
-   * runs out.
+   * An open hand (no berries left) is worth this much of a first berry, and does not grow with
+   * the streak: a well-timed berry is worth about three open hands, more in a row. Berries are
+   * the quick way (about 30 s); the hand is the slow one that never runs out (about 85-90 s,
+   * just ahead of the creature getting used to you at 100 s).
    */
   openHand: 0.34,
   /**
@@ -101,10 +102,10 @@ export const BEFRIEND: Record<KeeperId, Temperament> = {
     settle: 1.6,
     nerve: 0.9,
     reach: 260,
-    good: 0.14,
+    good: 0.16,
     streak: 0.03,
     grudging: 0.04,
-    patience: 0.0125,
+    patience: 0.005,
     slip: 0.05,
     come: 0,
   },
@@ -117,10 +118,10 @@ export const BEFRIEND: Record<KeeperId, Temperament> = {
     settle: 2.2,
     nerve: 1.2,
     reach: 200,
-    good: 0.15,
-    streak: 0.03,
+    good: 0.17,
+    streak: 0.035,
     grudging: 0.05,
-    patience: 0.012,
+    patience: 0.0045,
     slip: 0.05,
     come: 0,
   },
@@ -133,10 +134,10 @@ export const BEFRIEND: Record<KeeperId, Temperament> = {
     settle: 1.6,
     nerve: 0.6,
     reach: 260,
-    good: 0.11,
-    streak: 0.04,
+    good: 0.14,
+    streak: 0.045,
     grudging: 0.03,
-    patience: 0.012,
+    patience: 0.005,
     slip: 0.06,
     come: 0,
   },
@@ -149,10 +150,10 @@ export const BEFRIEND: Record<KeeperId, Temperament> = {
     settle: 1.8,
     nerve: 0.5,
     reach: 260,
-    good: 0.16,
+    good: 0.17,
     streak: 0.03,
     grudging: 0.04,
-    patience: 0.012,
+    patience: 0.0045,
     slip: 0.06,
     come: 0,
   },
@@ -165,10 +166,10 @@ export const BEFRIEND: Record<KeeperId, Temperament> = {
     settle: 2.4,
     nerve: 0.4,
     reach: 260,
-    good: 0.15,
-    streak: 0.03,
+    good: 0.17,
+    streak: 0.035,
     grudging: 0.03,
-    patience: 0.018,
+    patience: 0.0065,
     slip: 0.06,
     come: 0,
   },
@@ -181,10 +182,10 @@ export const BEFRIEND: Record<KeeperId, Temperament> = {
     settle: 1.2,
     nerve: 0.3,
     reach: 260,
-    good: 0.1,
-    streak: 0.03,
+    good: 0.13,
+    streak: 0.035,
     grudging: 0.03,
-    patience: 0.014,
+    patience: 0.005,
     slip: 0.06,
     come: 90,
   },

@@ -286,7 +286,7 @@ describe('offering', () => {
     expect(s.gladHand).toBe(true);
   });
 
-  it('a well-timed berry is worth about three open hands, at every step of a streak', () => {
+  it('a well-timed berry is worth about three open hands, and only a berry grows with the streak', () => {
     for (const keeper of KEEPERS) {
       // The same looks, the same presses: one pack full, one empty.
       const gains = (berries: number): number[] => {
@@ -309,12 +309,15 @@ describe('offering', () => {
       const berry = gains(9);
       const hand = gains(0);
       expect(berry.length, keeper).toBeGreaterThanOrEqual(3);
-      for (let i = 0; i < Math.min(berry.length, hand.length); i++) {
-        const ratio = berry[i]! / hand[i]!;
-        expect(ratio, `${keeper} ${i}`).toBeGreaterThanOrEqual(2.7);
-        expect(ratio, `${keeper} ${i}`).toBeLessThanOrEqual(3.3);
-        // The difference is one a player can read off the bar: at least 6 points.
-        expect(Math.round(berry[i]! * 100) - Math.round(hand[i]! * 100)).toBeGreaterThanOrEqual(6);
+      // The first is worth about three hands, and a player can read the difference off the bar.
+      const first = berry[0]! / hand[0]!;
+      expect(first, keeper).toBeGreaterThanOrEqual(2.7);
+      expect(first, keeper).toBeLessThanOrEqual(3.3);
+      expect(Math.round(berry[0]! * 100) - Math.round(hand[0]! * 100)).toBeGreaterThanOrEqual(8);
+      for (let i = 1; i < Math.min(berry.length, hand.length); i++) {
+        // Berries in a row are worth more each time; the open hand stays what it was.
+        expect(berry[i]!, `${keeper} ${i}`).toBeGreaterThan(berry[i - 1]!);
+        expect(hand[i]!, `${keeper} ${i}`).toBeCloseTo(hand[0]!, 6);
       }
     }
   });
@@ -400,7 +403,10 @@ describe('one look, one truth', () => {
       expect(takes(s)).toBe(true);
       const ev = offer(s);
       expect(ev).toContainEqual({ type: 'mood', mood: 'curious' });
-      expect(ev.some((e) => e.type === 'glad' || e.type === 'laid'), keeper).toBe(true);
+      expect(
+        ev.some((e) => e.type === 'glad' || e.type === 'laid'),
+        keeper,
+      ).toBe(true);
       expect(s.wasted).toBe(0);
       expect(s.startles).toBe(0);
     }
@@ -416,7 +422,10 @@ describe('one look, one truth', () => {
       stepBefriend(s, input(), DT);
       stepBefriend(s, input(), DT);
       const ev = offer(s);
-      expect(ev.some((e) => e.type === 'glad' || e.type === 'laid'), keeper).toBe(true);
+      expect(
+        ev.some((e) => e.type === 'glad' || e.type === 'laid'),
+        keeper,
+      ).toBe(true);
       expect(s.wasted).toBe(0);
       expect(s.berriesSpent).toBe(1);
     }
@@ -463,6 +472,14 @@ describe('before it is time', () => {
       toMood(s, 'curious');
       expect(s.looks).toBe(1);
     }
+  });
+
+  it('on arrival, far off, a press is still "not yet" rather than "too far"', () => {
+    const s = createBefriend('twigjack', 6, 4);
+    expect(offer(s, BEFRIEND_RULES.startGap)).toEqual([{ type: 'early', why: 'arriving' }]);
+    toMood(s, 'curious');
+    expect(offer(s, BEFRIEND_RULES.startGap)).toEqual([{ type: 'tooFar' }]);
+    expect(s.berries).toBe(4);
   });
 
   it('while it is turning back ("not yet") a press is free, however many', () => {
@@ -731,26 +748,30 @@ describe('whole meadows', () => {
     }
   });
 
-  it('no berries at all: an open hand and good timing still make a friend in under a minute', () => {
+  it('no berries at all: an open hand and good timing still make a friend, in well over a minute', () => {
     for (const keeper of KEEPERS) {
       const a = stats(keeper, ATTENTIVE, 0);
       expect(a.runs.every((r) => r.done && r.berriesSpent === 0)).toBe(true);
-      expect(a.max, keeper).toBeLessThanOrEqual(60);
+      // About 100 s, a little under the creature simply getting used to you.
+      expect(a.mean, keeper).toBeGreaterThanOrEqual(78);
+      expect(a.max, keeper).toBeLessThanOrEqual(BEFRIEND_RULES.usedFull);
       expect(a.min, keeper).toBeGreaterThan(stats(keeper, ATTENTIVE, 4).max);
     }
   });
 
   it('berries are the quick way: a full pack beats an empty hand by a wide margin', () => {
     for (const keeper of KEEPERS) {
-      const full = stats(keeper, ATTENTIVE, 4);
+      const full = stats(keeper, ATTENTIVE, 99);
+      const four = stats(keeper, ATTENTIVE, 4);
       const two = stats(keeper, ATTENTIVE, 2);
       const none = stats(keeper, ATTENTIVE, 0);
-      // About 30 s with berries; at least a quarter of a minute slower with none.
-      expect(full.mean, keeper).toBeGreaterThanOrEqual(24);
+      // About 30 s with berries; about three times as long with none.
+      expect(full.mean, keeper).toBeGreaterThanOrEqual(22);
       expect(full.mean, keeper).toBeLessThanOrEqual(36);
-      expect(none.mean - full.mean, keeper).toBeGreaterThanOrEqual(15);
+      expect(four.mean, keeper).toBeLessThanOrEqual(42);
+      expect(none.mean / full.mean, keeper).toBeGreaterThanOrEqual(2.5);
       // Every berry carried in shortens it.
-      expect(two.mean, keeper).toBeGreaterThan(full.mean);
+      expect(two.mean, keeper).toBeGreaterThan(four.mean);
       expect(two.mean, keeper).toBeLessThan(none.mean);
       // The open hand takes about twice as many offers.
       const offers = (x: typeof full) => x.runs.reduce((n, r) => n + r.offers, 0);
