@@ -40,7 +40,10 @@ import {
   queueUpgrade,
   setLoadout,
   setPin,
+  spareBerries,
   stockChips,
+  supperNeed,
+  topUpRoom,
   underWork,
   upgradeBuilding,
   warmthProgress,
@@ -893,6 +896,18 @@ export class HomePanels {
           );
         }
         root.append(stock);
+        // What the keepers eat at dusk, said where the food is: the pack never takes it.
+        const supper = supperNeed(state);
+        if (supper > 0) {
+          root.append(
+            p(
+              'hw-supper',
+              supper === 1
+                ? line('hearthScene.store.supperOne')
+                : line('hearthScene.store.supper', { n: supper }),
+            ),
+          );
+        }
 
         root.append(
           h(
@@ -914,6 +929,8 @@ export class HomePanels {
           const have = state.pack[res];
           const inStore = state.stock[res];
           const full = packed >= size;
+          // Berries beyond supper only: the rest is the keepers'.
+          const kept = res === 'berries' && inStore >= 1 && spareBerries(state) < 1;
           const take = this.act(
             `pack-${res}-take`,
             line('ui.store.take'),
@@ -924,7 +941,7 @@ export class HomePanels {
                 s.pack.tonics + (res === 'tonics' ? 1 : 0),
               );
             },
-            { disabled: full || inStore < 1 },
+            { disabled: full || inStore < 1 || kept },
           );
           const back = this.act(
             `pack-${res}-back`,
@@ -938,7 +955,14 @@ export class HomePanels {
             },
             { disabled: have < 1 },
           );
-          const why = inStore < 1 ? line('ui.store.none') : full ? line('ui.store.packFull') : '';
+          const why =
+            inStore < 1
+              ? line('ui.store.none')
+              : full
+                ? line('ui.store.packFull')
+                : kept
+                  ? line('hearthScene.store.supperKept')
+                  : '';
           const text = h('div', null, p(null, line(`hearthScene.store.${res}`)));
           if (why) text.append(p('hw-why', why));
           return h(
@@ -966,7 +990,7 @@ export class HomePanels {
           },
           {
             primary: true,
-            disabled: state.stock.berries + state.stock.tonics < 1 || packed >= size,
+            disabled: topUpRoom(state) < 1,
           },
         );
         root.append(this.closeRow(fill));

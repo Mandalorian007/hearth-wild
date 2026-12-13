@@ -12,6 +12,7 @@ import {
   craftAt,
   gearRows,
   type HearthState,
+  hungerShort,
   type LedgerRow,
   ledgerRows,
   nestOf,
@@ -21,6 +22,7 @@ import {
   planCost,
   planLock,
   suggest,
+  topUpRoom,
   underWork,
   waitingTotal,
 } from '../../rules/hearth';
@@ -55,6 +57,7 @@ export type Goal =
   | { step: 'chooseBlessing' }
   | { step: 'carryBlessing'; blessing: BlessingId }
   | { step: 'fillPack' }
+  | { step: 'feed'; keeper: KeeperId; from: 'pack' | 'bush' }
   | { step: 'pickForPack' }
   | { step: 'openLedger' }
   | { step: 'buildWork'; building: BuildingId; keeper: KeeperId }
@@ -116,14 +119,32 @@ export function blessingToCarry(state: HearthState): BlessingId | null {
   return null;
 }
 
-/** A plan nobody is raising: the traveller's hands are wanted. */
+/** The first keeper that went hungry and has not eaten since, or null. */
+export function hungryKeeper(state: HearthState): KeeperId | null {
+  for (const k of state.keepers) if (!k.fed) return k.id;
+  return null;
+}
+
+/**
+ * A plan only the traveller's hands will finish: a nest (short, and a keeper waits on it), or
+ * any plan no keeper will raise. Keepers raise by day whatever else they do, so a plan one of
+ * them will raise is not asked for: the chip names something else, and the site says how long.
+ */
 function planWantingHands(state: HearthState): { kind: BuildingId; uid: number } | null {
   for (const b of state.buildings) {
     if (b.built || !underWork(b)) continue;
-    const tended = state.keepers.some((k) => k.activity === 'raise' && k.site === b.uid);
-    if (!tended || state.keepers.length <= 1) return { kind: b.kind, uid: b.uid };
+    if (b.kind === 'nest' || !someoneRaises(state, b.uid)) return { kind: b.kind, uid: b.uid };
   }
   return null;
+}
+
+/** A keeper is raising this plan, or is free to (unpinned; Grubble only on its building job). */
+function someoneRaises(state: HearthState, uid: number): boolean {
+  for (const k of state.keepers) {
+    if (k.site === uid && (k.activity === 'raise' || k.job === 'building')) return true;
+    if (!k.pin && k.id !== 'grubble') return true;
+  }
+  return false;
 }
 
 /** A plan a keeper is already raising: hands still make it go faster. */
@@ -216,6 +237,16 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     }
   }
 
+  // A keeper that went hungry eats the moment the store holds its supper: say how.
+  const hungry = hungryKeeper(state);
+  if (hungry) {
+    const lack = hungerShort(state);
+    if (lack > 0 && state.pack.berries > 0) return { step: 'feed', keeper: hungry, from: 'pack' };
+    if (state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
+      return { step: 'feed', keeper: hungry, from: 'bush' };
+    }
+  }
+
   const blessing = blessingToCarry(state);
   if (blessing) {
     return view.atHearthstone ? { step: 'carryBlessing', blessing } : { step: 'chooseBlessing' };
@@ -235,21 +266,23 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     if (a.kind === 'makeGear') return { step: 'makeGear', gear: a.gear, level: a.level, at: a.at };
   }
 
-  // Something to do while work is under way: lend a hand, carry, gather for the next plan.
-  const raising = planBeingRaised(state);
-  if (raising) return { step: 'helpRaise', building: raising.kind, uid: raising.uid };
-  const making = gearBeingMade(state);
-  if (making) return { step: 'helpGear', ...making };
-
+  // Something to do while work is under way, which finishes without the traveller: carry,
+  // fill the pack, gather for the next plan; only then lend a hand.
   for (const b of state.buildings) {
-    if (b.built && b.kind !== 'storeShelf' && waitingTotal(b) >= HAUL_WORTH) {
+    // Not from a bench making gear: there E helps the gear along (scenes/hearth/world.ts).
+    if (
+      b.built &&
+      b.kind !== 'storeShelf' &&
+      waitingTotal(b) >= HAUL_WORTH &&
+      !craftAt(state, b.uid)
+    ) {
       return { step: 'haul', uid: b.uid };
     }
   }
 
   // A fuller pack before setting out: from the store while it has food, else a few by hand.
   if (view.roadAhead && packRoom(state) > 0) {
-    if (state.stock.berries + state.stock.tonics > 0) return { step: 'fillPack' };
+    if (topUpRoom(state) > 0) return { step: 'fillPack' };
     if (packLight(state) && state.nodes.some((n) => n.res === 'berries' && n.amount >= 1)) {
       return { step: 'pickForPack' };
     }
@@ -265,6 +298,11 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     }
     return { step: 'gatherForGear', gear: a.gear, level: a.level, ...lack };
   }
+
+  const raising = planBeingRaised(state);
+  if (raising) return { step: 'helpRaise', building: raising.kind, uid: raising.uid };
+  const making = gearBeingMade(state);
+  if (making) return { step: 'helpGear', ...making };
 
   const working = workUnderWay(state);
   if (view.roadAhead) return { step: 'takeRoad', working };

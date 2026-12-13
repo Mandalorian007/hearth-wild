@@ -29,7 +29,7 @@ export const HEARTH = {
   hollowChance: 0.65,
 
   /** Warm circle around the hearthstone, in world px. */
-  warmBase: 560,
+  warmBase: 640,
   warmPerRank: 60,
   /** Extra radius at full kindling (Kilnback). */
   warmKindle: 280,
@@ -46,7 +46,7 @@ export const HEARTH = {
   /** Effort per second the traveller adds while holding E at a building site. */
   travellerBuildRate: 2,
   /** Effort per second the traveller adds while holding E at a bench where gear is being made. */
-  travellerCraftRate: 1,
+  travellerCraftRate: 2,
   /** Fewer berries than this in the pack and the hearth says so before the road. */
   fewBerries: 3,
   /** Grubble on the building job raises plans this many times faster. */
@@ -78,6 +78,11 @@ export const GRID = {
 
 /** Cells kept clear around the hearthstone (top-left cell + size). */
 export const HEARTHSTONE_CLEARING = { x: -2, y: -2, w: 4, h: 4 } as const;
+/**
+ * The road south, worn pale from the hearthstone to the sign (scenes/hearth drawGround): the
+ * cell columns it runs through, from row `y0` down. Nothing is built on it.
+ */
+export const ROAD_CELLS = { x0: -1, x1: 0, y0: 1 } as const;
 /** Where the store that comes with the hearth stands. */
 export const STORE_SPOT = { x: 2, y: -1 } as const;
 

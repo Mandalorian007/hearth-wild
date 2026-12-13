@@ -9,6 +9,7 @@ import { addKeeper, addLoot, placePlan, setPin } from './actions';
 import { createHearth, keeperOf, nestOf, WORK_DAY } from './core';
 import { simulateAway } from './report';
 import { blessingStatus, expeditionKit, keeperTargetPos, ledgerRows } from './selectors';
+import { stepHearth } from './sim';
 import { auditBooks, build, clear, days, home, nestAll, run, runTo, waitingAll } from './testkit';
 import type { HearthEvent, HearthState } from './types';
 
@@ -96,7 +97,7 @@ describe('hunger', () => {
     expect(keeperOf(state, 'tumblemoss')?.fed).toBe(false);
   });
 
-  it('dims a hungry keeper’s blessing with the reason, and food mends it at the next supper', () => {
+  it('dims a hungry keeper’s blessing with the reason, and a late supper mends it at once', () => {
     const state = home(['twigjack']);
     nestAll(state);
     runTo(state, HEARTH.duskAt);
@@ -104,13 +105,32 @@ describe('hunger', () => {
     const row = ledgerRows(state)[0]!;
     expect(row.state.id).toBe('state.hungry');
     expect(row.fix?.id).toBe('fix.food');
-    addLoot(state, { berries: 5 });
-    // Still hungry until supper comes round.
-    runTo(state, 0.3);
+    // With nothing to eat it stays hungry through the night.
+    runTo(state, HEARTH.nightAt);
     expect(blessingStatus(state, 'twigjack')?.dimmed).toBe(true);
-    runTo(state, HEARTH.duskAt);
+    // Berries reach the store the same night: it eats on the next tick, not at the next dusk.
+    addLoot(state, { berries: 5 });
+    const events = stepHearth(state, 1);
+    expect(events).toContainEqual({ type: 'ate', keeper: 'twigjack', berries: 1, late: true });
     expect(blessingStatus(state, 'twigjack')).toMatchObject({ dimmed: false, reason: null });
     expect(state.stock.berries).toBe(4);
+    // The late supper was last night's: tonight's is eaten at dusk as always.
+    runTo(state, 0.3);
+    runTo(state, HEARTH.duskAt);
+    expect(keeperOf(state, 'twigjack')?.fed).toBe(true);
+    expect(state.stock.berries).toBe(3);
+  });
+
+  it('a late supper waits for a whole one: a big eater does not nibble', () => {
+    const state = home(['kilnback'], { berries: 1 });
+    runTo(state, HEARTH.duskAt);
+    expect(keeperOf(state, 'kilnback')?.fed).toBe(false);
+    stepHearth(state, 5);
+    expect(state.stock.berries).toBe(1);
+    addLoot(state, { berries: 1 });
+    stepHearth(state, 1);
+    expect(keeperOf(state, 'kilnback')?.fed).toBe(true);
+    expect(state.stock.berries).toBe(0);
   });
 
   it('never takes the store below zero when there is not enough for a big eater', () => {

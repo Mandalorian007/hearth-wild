@@ -7,6 +7,7 @@
  */
 import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
+import { HOLLOW_DEFS } from '../../content/enemies';
 import { GATHER } from '../../content/gather';
 import { GRID, HEARTH } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
@@ -225,12 +226,14 @@ const newSpot = (): Spot => ({
 export const STONE_BOX = { y: 10, hw: 60, hh: 40 } as const;
 export const SIGN_BOX = { up: 60, hw: 50, hh: 70 } as const;
 
-const REACH = {
+export const REACH = {
   hearthstone: 180,
-  building: 95,
+  /** From the drawn box's edge: a step short of the walls, as the picture promises. */
+  building: 115,
   /** From the node's box, so standing beside it anywhere is near enough. */
   node: GATHER.reach - NODE_BOX.hw,
-  keeper: 105,
+  /** From the keeper's middle: a keeper's body is ~70 px across, so ~90 px from its fur. */
+  keeper: 125,
   sign: 120,
 } as const;
 
@@ -286,7 +289,14 @@ export function collectSpots(state: HearthState, keeperPos: readonly Vec[], out:
     let kind = spotKindOf(b);
     if (!kind) continue;
     // Gear in the making here: hands can help, as with a building going up.
-    if (kind === 'bench' && craftAt(state, b.uid)) kind = 'craft';
+    // Gear in the making holds the spot even with goods waiting: E keeps one job at a time,
+    // and the goods wait (or a keeper carries them) till the gear is done.
+    if (
+      (kind === 'bench' || (kind === 'haul' && BENCHES.includes(b.kind))) &&
+      craftAt(state, b.uid)
+    ) {
+      kind = 'craft';
+    }
     const def = BUILDING_DEFS[b.kind];
     const s = put(out, n++, kind, b.uid, (b.x + def.w / 2) * CELL, (b.y + def.h / 2) * CELL);
     s.hw = (def.w * CELL) / 2 - SOLID.side;
@@ -435,7 +445,8 @@ export function keeperPose(k: KeeperState): 'idle' | 'work' | 'eat' | 'sleep' {
     case 'craft':
       return k.haul ? 'idle' : 'work';
     case 'supper':
-      return 'eat';
+      // A keeper that went hungry is not drawn eating: the picture tells the truth.
+      return k.fed ? 'eat' : 'idle';
     case 'sleep':
       return 'sleep';
     default:
@@ -549,6 +560,40 @@ export function firstHollowSpot(state: HearthState, heroX: number, heroY: number
   return out;
 }
 
+// ── Striking the hearth's Hollow ─────────────────────────────────────────────────────────
+
+/** The hearth's Hollow is drawn wider than its body: the traveller stops this far from it. */
+export const FOE_BODY = HOLLOW_DEFS.stalker.radius + TRAVELLER.radius + 62;
+/** How far a swing reaches the Hollow, centre to centre: the staff plus its body. */
+export const FOE_REACH = TRAVELLER.strikeReach + HOLLOW_DEFS.stalker.radius;
+/**
+ * A strike turns to the Hollow from this far (centre to centre), like the road's turn but
+ * further: it is the only one about, and a swing that turns away from it teaches the wrong fight.
+ */
+export const FOE_TURN = 520;
+
+/**
+ * Does a swing facing (fx, fy) land on a Hollow at (dx, dy) from the traveller? In reach and in
+ * the arc, with the arc widened by the Hollow's width; one standing against the traveller is hit
+ * whichever way the swing faces (as on the road).
+ */
+export function swingLands(dx: number, dy: number, fx: number, fy: number): boolean {
+  const d = Math.hypot(dx, dy);
+  if (d > FOE_REACH) return false;
+  if (d <= FOE_BODY + 12) return true;
+  const slack = Math.asin(Math.min(1, HOLLOW_DEFS.stalker.radius / d));
+  return (dx * fx + dy * fy) / d >= Math.cos(TRAVELLER.strikeHalfArc + slack);
+}
+
+/** How far a swing steps in toward a Hollow `d` away (centre to centre), as on the road. */
+export function stepInToward(d: number): number {
+  const gap = d - HOLLOW_DEFS.stalker.radius;
+  if (gap >= TRAVELLER.autoAim.range) return 0;
+  const si = TRAVELLER.stepIn;
+  // Never into its body: the step ends where walking would stop.
+  return Math.max(0, Math.min(si.distance, gap - (TRAVELLER.strikeReach - si.stop), d - FOE_BODY));
+}
+
 /** Where to stand to strike a Hollow at (x, y): a step toward the hearthstone, in the warm. */
 export function strikeStand(x: number, y: number, out: Vec): Vec {
   const d = Math.hypot(x, y);
@@ -607,4 +652,27 @@ export function isHearthState(v: unknown): v is HearthState {
     typeof s.stock === 'object' &&
     s.stock !== null
   );
+}
+
+/** How full the Warmth bar is: warmth of the next level's need, as its words say it. */
+export function warmthFill(warmth: number, next: number | null): number {
+  if (next === null) return 1;
+  return Math.max(0, Math.min(1, warmth / Math.max(1, next)));
+}
+
+/** How near the road sign the camera starts to lean toward it, world px. */
+export const SIGN_LEAN = 750;
+
+/**
+ * Where the camera looks near the road sign: drawn toward the sign, so the sign sits in the
+ * middle of the page and never in a bottom corner, under the Plans and Ledger buttons or a
+ * thumb's controls. Writes into `out`; returns it.
+ */
+export function signLean(x: number, y: number, out: Vec): Vec {
+  const dx = SIGN.x - x;
+  const dy = SIGN.y - 40 - y;
+  const w = Math.max(0, 1 - Math.hypot(dx, dy) / SIGN_LEAN) * 0.85;
+  out.x = x + dx * w;
+  out.y = y + dy * w;
+  return out;
 }

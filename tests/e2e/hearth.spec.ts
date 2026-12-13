@@ -141,6 +141,10 @@ async function laterDay(page: Page): Promise<void> {
   await boot(page, `${DEV_URL}?scene=hearth`);
   await expect(hud(page)).toBeVisible();
   await expect(hud(page)).toHaveAttribute('data-lit', '1');
+  await page.evaluate(() => {
+    const w = window as unknown as { hook: () => unknown; __hwHearth: unknown };
+    w.hook = () => w.__hwHearth;
+  });
 }
 
 interface HearthPeek {
@@ -174,6 +178,8 @@ interface HearthHook {
     nodes: { res: string; amount: number }[];
     buildings: { kind: string; built: boolean }[];
     loadout: (string | null)[];
+    keepers: { fed: boolean }[];
+    hollow: { outcome: string; target: number } | null;
   };
   changed(): void;
   scene: {
@@ -181,8 +187,14 @@ interface HearthHook {
     spotN: number;
     hero: { x: number; y: number };
     bodies: { x: number; y: number }[];
+    foe: { x: number; y: number; on: boolean; broken: number };
+    faceX: number;
+    faceY: number;
   };
 }
+
+/** The dev hook, inside page.evaluate (`laterDay` puts it on the page). */
+declare function hook(): HearthHook;
 
 /** Set the pack and the store (dev build only), the way a morning might find them. */
 async function stockUp(
@@ -658,13 +670,24 @@ test.describe('the hearth', () => {
     await expect(hud(page)).toHaveAttribute('data-cold', '');
     expect((await peek(page)).buildings.some((b) => b.kind === 'sawmill')).toBe(true);
 
-    // The sawmill is going up: lend a hand, and the hands show.
-    await expect.poll(() => data(page, 'step'), { timeout: 10_000 }).toMatch(/raisePlan|helpRaise/);
-    await walk(page, 'goal', promptIs(page, 'site'), 20);
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Hold');
+    // The sawmill is going up and Twigjack raises it: the chip is never "help raise", it names
+    // another errand or offers a hand. At the site: how long, and that it finishes without you.
+    await expect.poll(() => data(page, 'step'), { timeout: 10_000 }).not.toBe('raisePlan');
+    await expect(hud(page).locator('.hw-objective')).not.toContainText('Help raise');
+    const siteAt = (): Promise<[number, number]> =>
+      page.evaluate(() => {
+        const sc = hook().scene;
+        const spot = sc.spots.slice(0, sc.spotN).find((s) => s.kind === 'site');
+        return spot ? [spot.x, spot.y] : [0, 0];
+      });
+    await walk(page, siteAt, promptIs(page, 'site'), 20);
+    const prompt = hud(page).locator('.hw-hearth-prompt');
+    await expect(prompt).toContainText('Hold');
+    await expect(prompt).toContainText(
+      /Twigjack is on it: about \d+ s left\. It finishes without you/,
+    );
     await page.keyboard.down('e');
-    await page.waitForTimeout(700);
-    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('faster');
+    await expect(prompt).toContainText(/About \d+ s left with your hands on it/);
     await shot(page, 'hearth-help-raise');
     await page.keyboard.up('e');
 
@@ -802,5 +825,87 @@ test.describe('the hearth', () => {
     await action(page, 'open-plans').click();
     await action(page, 'plan-nest').click();
     await expect(page.locator('.tc-panel')).toHaveCount(0);
+  });
+  test("the store keeps the keepers' supper, and a hungry keeper eats from the pack", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+    await stockUp(page, 0, { berries: 3 });
+
+    // The store says what supper takes, and a top-up leaves it there.
+    await walk(page, () => storeAt(page), promptIs(page, 'store'), 20);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(
+      'Supper stays in the store: 1 berry',
+    );
+    await tap(page, 'e');
+    await expect(packChip(page)).toHaveAttribute('data-berries', '2');
+    expect(await page.evaluate(() => hook().state().stock.berries)).toBe(1);
+
+    // Twigjack went hungry: berries in the pack are its supper, given at the store.
+    await page.evaluate(() => {
+      const h = hook();
+      const s = h.state();
+      s.stock.berries = 0;
+      s.keepers[0]!.fed = false;
+      h.changed();
+    });
+    await expect(hud(page)).toHaveAttribute('data-prompt', 'store-feed');
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('give Twigjack supper');
+    await shot(page, 'hearth-feed-from-pack');
+    await tap(page, 'e');
+    await expect(packChip(page)).toHaveAttribute('data-berries', '1');
+    await expect.poll(() => page.evaluate(() => hook().state().keepers[0]!.fed)).toBe(true);
+    await expect(page.locator('body')).toContainText('Twigjack ate its supper');
+  });
+
+  test('held Strike turns to the Hollow and keeps swinging till it breaks', async ({ page }) => {
+    test.setTimeout(60_000);
+    await laterDay(page);
+    // Night, with a Hollow at the edge of the light.
+    await page.evaluate(() => {
+      const s = hook().state();
+      s.time = 300 * 0.83;
+      s.hollow = { outcome: 'light', target: -1 };
+    });
+    await expect.poll(() => page.evaluate(() => hook().scene.foe.on)).toBe(true);
+    const foe = await page.evaluate(() => ({ x: hook().scene.foe.x, y: hook().scene.foe.y }));
+    const standAt = async (dist: number): Promise<void> => {
+      await page.evaluate(
+        ([fx, fy, dist]) => {
+          const sc = hook().scene;
+          const d = Math.hypot(fx, fy);
+          sc.hero.x = fx - (fx / d) * dist;
+          sc.hero.y = fy - (fy / d) * dist;
+        },
+        [foe.x, foe.y, dist] as const,
+      );
+    };
+    const facesFoe = (): Promise<number> =>
+      page.evaluate(() => {
+        const sc = hook().scene;
+        const dx = sc.foe.x - sc.hero.x;
+        const dy = sc.foe.y - sc.hero.y;
+        return (dx * sc.faceX + dy * sc.faceY) / Math.hypot(dx, dy);
+      });
+
+    // Well out of reach, walking away: a strike still turns to it, and says to step closer.
+    await standAt(430);
+    await page.keyboard.down('s');
+    await page.waitForTimeout(150);
+    await page.keyboard.up('s');
+    await tap(page, 'j');
+    await expect.poll(facesFoe).toBeGreaterThan(0.95);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Too far');
+
+    // Beside it: "too far" is gone, and Strike held down breaks it, as on the road.
+    await standAt(130);
+    await expect(hud(page).locator('.hw-hearth-prompt')).not.toContainText('Too far');
+    await page.keyboard.down('j');
+    await expect
+      .poll(() => page.evaluate(() => hook().scene.foe.broken >= 0), { timeout: 3500 })
+      .toBe(true);
+    await page.keyboard.up('j');
+    await shot(page, 'hearth-hollow-broken');
   });
 });

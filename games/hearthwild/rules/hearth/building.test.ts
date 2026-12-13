@@ -30,6 +30,8 @@ import {
   availablePlans,
   buildingsOutsideLight,
   ledgerRows,
+  siteHelpers,
+  siteSecondsLeft,
   stockChips,
   suggestSpot,
   warmthProgress,
@@ -156,6 +158,33 @@ describe('raising buildings', () => {
     expect(run(state, 1)).toContainEqual({ type: 'built', uid: res.uid, kind: 'sawmill' });
     expect(helpBuild(state, res.uid, 1)).toMatchObject({ ok: false, reason: 'no.alreadyBuilt' });
     expect(helpBuild(state, 99, 1)).toMatchObject({ ok: false, reason: 'no.unknown' });
+  });
+
+  it('says how long a site has left: with hands, with a keeper on it, or never', () => {
+    const state = home(['twigjack'], { wood: 20, stone: 10 });
+    const res = placePlan(state, 'sawmill', 4, 4);
+    if (!res.ok) throw new Error('setup');
+    const effort = BUILDING_DEFS.sawmill.effort;
+    const k = state.keepers[0]!;
+    k.fed = true;
+    k.rested = true;
+    k.activity = 'idle';
+    // Nobody at it: it would never finish, unless the traveller holds.
+    expect(siteSecondsLeft(state, res.uid, false)).toBe(-1);
+    expect(siteSecondsLeft(state, res.uid, true)).toBe(effort / HEARTH.travellerBuildRate);
+    // A keeper raising it finishes it alone; hands make it sooner.
+    k.activity = 'raise';
+    k.site = res.uid;
+    expect(siteHelpers(state, res.uid)).toBe(1);
+    expect(siteSecondsLeft(state, res.uid, false)).toBe(effort);
+    expect(siteSecondsLeft(state, res.uid, true)).toBe(
+      Math.ceil(effort / (1 + HEARTH.travellerBuildRate)),
+    );
+    // A hungry keeper works at half pace, and the time says so.
+    k.fed = false;
+    expect(siteSecondsLeft(state, res.uid, false)).toBe(effort / HEARTH.uncaredPace);
+    helpBuild(state, res.uid, 9999);
+    expect(siteSecondsLeft(state, res.uid, true)).toBe(0);
   });
 
   it('does no work until it is raised', () => {

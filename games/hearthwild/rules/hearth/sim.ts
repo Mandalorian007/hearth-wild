@@ -167,6 +167,17 @@ export function tick(state: HearthState): void {
     onDawn(state);
   }
 
+  // A late supper: a keeper that went hungry eats as soon as the store holds its supper, and
+  // its blessing is whole again at once.
+  for (const k of state.keepers) {
+    if (k.fed) continue;
+    const appetite = KEEPER_DEFS[k.id].appetite;
+    if (state.stock.berries < appetite) continue;
+    takeOut(state, 'berries', appetite);
+    k.fed = true;
+    state.events.push({ type: 'ate', keeper: k.id, berries: appetite, late: true });
+  }
+
   const phase = phaseOf(state);
   for (const k of state.keepers) chooseTask(state, k, phase);
   const pailican = keeperOf(state, 'pailican');

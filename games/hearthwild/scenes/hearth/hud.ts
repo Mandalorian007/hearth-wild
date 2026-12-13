@@ -21,7 +21,7 @@ import {
 } from '../../ui/kit';
 import { dpx } from '../../ui/styles';
 import { ensureHearthStyles } from './styles';
-import type { ClockPhase } from './world';
+import { type ClockPhase, warmthFill } from './world';
 
 /** An art icon as an `<img>`, or null without the art module. */
 export function iconImg(ctx: GameCtx, id: string, size: number): HTMLElement | null {
@@ -293,13 +293,14 @@ export class HearthHud {
   }
 
   /** The hearth's rank, how far to the next, and the light brought home. */
-  setRank(rank: number, warmth: number, from: number, next: number | null, light: number): void {
+  setRank(rank: number, warmth: number, next: number | null, light: number): void {
     const key = `${rank}/${warmth}/${next}/${light}`;
     if (key === this.rankKey) return;
     const rose = this.rankKey !== '' && !this.rankKey.startsWith(`${rank}/`);
     this.rankKey = key;
     this.rankTitle.textContent = line('hearthScene.hud.level', { rank });
-    this.rankMeter.set(next === null ? 1 : (warmth - from) / Math.max(1, next - from));
+    // The bar says what the words say: "60 of 150" is 40% full.
+    this.rankMeter.set(warmthFill(warmth, next));
     this.rankSub.textContent =
       next === null
         ? line('hearthScene.hud.warmthTop')

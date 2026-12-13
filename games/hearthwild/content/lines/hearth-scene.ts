@@ -4,13 +4,14 @@
  * named in `HEARTH_SCENE_KEYS`. Chips and prompts do not end in a full stop; notes do.
  */
 export const HEARTH_SCENE = {
-  // ── Things in the meadow ───────────────────────────────────────────────────────────
+  // ── Things around the hearth ───────────────────────────────────────────────────────────
   'hearthScene.thing.reeds': 'Reeds',
 
   // ── Prompts beside the thing they are about ────────────────────────────────────────
   'hearthScene.prompt.gather': 'Hold {key} to gather {what}',
   'hearthScene.prompt.packFull': 'Pack full. Hold {key} to pick for the store',
   'hearthScene.prompt.topUp': 'Press {key} to fill your pack from the store',
+  'hearthScene.prompt.feed': 'Press {key} to give {keeper} supper from your pack',
   'hearthScene.prompt.craft': 'Hold {key} to help {keeper} make your gear',
   'hearthScene.prompt.haul': 'Press {key} to carry {goods} to the store',
   'hearthScene.prompt.keeper': 'Hold {key} to greet {keeper}, or press for its card',
@@ -26,10 +27,15 @@ export const HEARTH_SCENE = {
   'hearthScene.hint.away': 'Work at the hearth carries on while you are away',
   'hearthScene.hint.few': 'Only {goods} in your pack. Berries heal you out there',
   'hearthScene.hint.none': 'Your pack is empty. Berries heal you out there',
-  'hearthScene.hint.helping': 'Your hands make the work go faster',
+  'hearthScene.hint.leftHelping': 'About {n} s left with your hands on it',
+  'hearthScene.hint.leftKeeper': '{keeper} is on it: about {n} s left. It finishes without you',
+  'hearthScene.hint.leftAlone': 'About {n} s of holding. No keeper is on it now',
   'hearthScene.hint.store': 'The store is the shelf by the hearthstone. It feeds the keepers',
   'hearthScene.hint.thenGear': 'With the goods carried, press again to ask for gear',
   'hearthScene.hint.miss': 'Too far. Step closer to the Hollow',
+  'hearthScene.hint.supper': 'Supper stays in the store: {n} berries for the keepers',
+  'hearthScene.hint.supperOne': 'Supper stays in the store: 1 berry for the keepers',
+  'hearthScene.hint.hold': 'Keep {key} held down',
 
   // ── Leaving with a light pack ──────────────────────────────────────────────────────
   'hearthScene.few.title': 'A light pack',
@@ -51,6 +57,8 @@ export const HEARTH_SCENE = {
   'hearthScene.objective.rest': 'Rest at the hearthstone until morning',
   'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
   'hearthScene.objective.told': 'The story is told. The hearth is yours',
+  'hearthScene.objective.feedPack': '{keeper} went hungry. Give it supper at the store',
+  'hearthScene.objective.feedBush': '{keeper} went hungry. Pick berries, then give them at the store',
   'hearthScene.objective.nightHollow': 'Strike the Hollow for {light} light',
   'hearthScene.objective.nightHollowAt': 'Strike the Hollow at the {building} for {light} light',
 
@@ -70,6 +78,9 @@ export const HEARTH_SCENE = {
   'hearthScene.toast.toppedUp': '{goods} from the store into your pack',
   'hearthScene.toast.light': 'The hearth took back {light} light. Light makes the hearth warmer.',
   'hearthScene.toast.dusk': 'Dusk. The keepers come in for supper.',
+  'hearthScene.toast.hungry':
+    '{keeper} went hungry: the store was short. Its blessing is dim until it eats.',
+  'hearthScene.toast.lateSupper': '{keeper} ate its supper. Its blessing is whole again.',
   'hearthScene.toast.duskAlone': 'Dusk. Night comes next.',
   'hearthScene.toast.night': 'Night. The keepers sleep.',
   'hearthScene.toast.hollowNear':
@@ -101,7 +112,8 @@ export const HEARTH_SCENE = {
   // ── Panels ─────────────────────────────────────────────────────────────────────────
   'hearthScene.note.keeper':
     '{keeper} is a keeper now. It lives and works here, and lends you a blessing.',
-  'hearthScene.plans.where': 'Gather it in the meadow by hand, or bring it home from the glades.',
+  'hearthScene.plans.where':
+    'Gather it around the hearth by hand, or bring it home from the glades.',
   'hearthScene.keeper.jobNeeds':
     '{job} needs a {building}. Until one stands, there is none of that work.',
   'hearthScene.keeper.hauling':
@@ -138,7 +150,10 @@ export const HEARTH_SCENE = {
   'hearthScene.store.berries': 'A berry mends a little flame on the road.',
   'hearthScene.store.tonics': 'A tonic mends more, and your strikes land harder.',
   'hearthScene.store.room': 'Room for {cap} of each',
-  'hearthScene.store.empty': 'The store is empty. Pick berries in the meadow.',
+  'hearthScene.store.empty': 'The store is empty. Pick berries around the hearth.',
+  'hearthScene.store.supper': 'Supper at dusk: {n} berries. They stay in the store.',
+  'hearthScene.store.supperOne': 'Supper at dusk: 1 berry. It stays in the store.',
+  'hearthScene.store.supperKept': "The rest is the keepers' supper",
   'hearthScene.gear.title': 'Gear from the hearth',
   'hearthScene.gear.maker': '{keeper} makes it at the {building}',
   'hearthScene.gear.wait': '{keeper} is not home yet',
@@ -153,6 +168,8 @@ export const HEARTH_SCENE_KEYS = {
   'hearthScene.prompt.gather': 'interact',
   'hearthScene.prompt.packFull': 'interact',
   'hearthScene.prompt.topUp': 'interact',
+  'hearthScene.prompt.feed': 'interact',
+  'hearthScene.hint.hold': 'interact',
   'hearthScene.prompt.craft': 'interact',
   'hearthScene.prompt.haul': 'interact',
   'hearthScene.prompt.keeper': 'interact',
