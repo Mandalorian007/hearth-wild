@@ -7,6 +7,11 @@
 // `__hwAudio`) are all behind `import.meta.env.DEV`, so the bundler drops them. A marker found
 // here means some code reads a dev route or sets a dev handle outside that guard.
 //
+// Must not: any address off the game's own origin (CLAUDE.md rule 6: no runtime network calls).
+// The one exception is Stormwatch (D-058, docs/stormwatch.md): when `STORMWATCH_HUB_URL` in
+// games/hearthwild/stormwatch/config.ts is set, that one https origin is allowed, and the last
+// line says so. While it is null the bundle must hold no hub URL at all.
+//
 // Must: the app version (`__APP_VERSION__`, vite.config.ts) is baked in, and no placeholder of a
 // build-time global is left unreplaced.
 //
@@ -22,7 +27,7 @@ const dist = join(root, process.argv[2] ?? 'dist');
 const FORBIDDEN_TEXT = [
   [/__hw(?!Overflows\b)\w*/g, 'a dev handle on window'],
   [
-    /\.(?:get|has)\(\s*["'`](?:scene|nogpu|bot|seed|kit|dest|stage|region|chapter|woke)["'`]\s*\)/g,
+    /\.(?:get|has)\(\s*["'`](?:scene|nogpu|bot|seed|kit|dest|stage|region|chapter|woke|sw_hub)["'`]\s*\)/g,
     'a dev route query read',
   ],
   [
@@ -31,7 +36,33 @@ const FORBIDDEN_TEXT = [
   ],
   [/data-kit\b|gallery-labels|gallery-ref|moment-room/g, 'dev scene markup'],
   [/__APP_(?:VERSION|COMMIT)__/g, 'a build-time global left unreplaced'],
+  [/\bsw_hub\b/g, 'the dev-only Stormwatch hub override'],
 ];
+
+/** Absolute addresses in the bundle. XML namespaces are names, never fetched. */
+const ADDRESS = /\b(?:https?|wss?):\/\/[A-Za-z0-9.-]+(?::\d+)?/g;
+const NAMESPACES = new Set(['http://www.w3.org']);
+
+/** The hub in the committed config: `null`, or the URL string. Anything else is a problem. */
+function readHubUrl() {
+  const file = join(root, 'games/hearthwild/stormwatch/config.ts');
+  const m = readFileSync(file, 'utf8').match(
+    /export const STORMWATCH_HUB_URL: string \| null =\s*(null|'[^']*'|"[^"]*");/,
+  );
+  if (!m) return { problem: 'STORMWATCH_HUB_URL must be null or one string literal' };
+  if (m[1] === 'null') return { url: null };
+  const url = m[1].slice(1, -1);
+  let origin = null;
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'https:' && !u.username && !u.password) origin = u.origin;
+  } catch {
+    // Not a URL: reported below.
+  }
+  return origin
+    ? { url, origin }
+    : { problem: `STORMWATCH_HUB_URL must be an https:// address, not ${m[1]}` };
+}
 const FORBIDDEN_FILE = /gallery|audio-scene|ui-kit|moment-scene/i;
 const TEXT_FILE = /\.(?:js|mjs|css|html|json|map|txt|svg)$/;
 
@@ -55,6 +86,8 @@ const versionText = new RegExp(
 );
 
 const problems = [];
+const hub = readHubUrl();
+if (hub.problem) problems.push(`stormwatch/config.ts: ${hub.problem}`);
 const files = walk(dist);
 let scripts = 0;
 let hasVersion = false;
@@ -71,6 +104,10 @@ for (const file of files) {
     const found = new Set(text.match(re) ?? []);
     for (const hit of found) problems.push(`${rel}: ${what} (${hit})`);
   }
+  for (const hit of new Set(text.match(ADDRESS) ?? [])) {
+    if (NAMESPACES.has(hit) || (hub.origin && hit === hub.origin)) continue;
+    problems.push(`${rel}: an address off the game's origin (${hit})`);
+  }
 }
 if (scripts === 0) problems.push('no script in the build');
 else if (!hasVersion) problems.push(`no script holds the app version (${version}+<commit>)`);
@@ -82,4 +119,9 @@ if (problems.length > 0) {
 }
 console.log(
   `check-dist: ok (${files.length} files, ${scripts} scripts; no dev routes, scenes or handles; version ${version}+<commit> baked in)`,
+);
+console.log(
+  hub.origin
+    ? `check-dist: Stormwatch is ON: the build reports to ${hub.origin} (docs/stormwatch.md)`
+    : 'check-dist: Stormwatch is off: no hub URL and no address off the game origin in the bundle',
 );

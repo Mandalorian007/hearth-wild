@@ -11,6 +11,7 @@ import { applyTextScale } from '@thunderclap-engine/engine/ui';
 import type { Art } from '../art';
 import type { GameAudio, Mood, SfxName, SfxOptions } from '../audio';
 import { line } from '../content/lines';
+import { installStormwatch, type StormwatchUi } from '../stormwatch';
 import { createPanels, type Panels } from '../ui/panels';
 import { ensureGameStyles } from '../ui/styles';
 import { THEME } from '../ui/theme';
@@ -46,6 +47,8 @@ export interface GameCtx extends HwEngine {
   readonly settings: SettingsController;
   /** Pause, settings, how to play. */
   readonly panels: Panels;
+  /** Stormwatch's settings section and toasts (D-058); null while it is switched off. */
+  stormwatch: StormwatchUi | null;
   /** Set by boot when the art module is present; null until then (and without it). */
   art: ArtLike | null;
   /**
@@ -103,6 +106,7 @@ export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
     settings,
     art: null,
     sound: null,
+    stormwatch: null,
     sfx(name: SfxName, opts?: SfxOptions) {
       ctx.sound?.sfx(name, opts);
     },
@@ -114,6 +118,7 @@ export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
   const flow = new GameFlow<GameScene>(stack, save, (name, params) => scenes[name](ctx, params));
   const panels = createPanels(ctx);
   Object.assign(ctx, { flow, panels });
+  ctx.stormwatch = installStormwatch(ctx);
 
   // The key that closed the pause panel (Esc) is still down on the next step, and would open it
   // again. Swallow that one press: nothing is read until the key has been let go. (A timer here
@@ -154,4 +159,5 @@ export function startGame(ctx: GameCtx): void {
   ctx.surface.canvas.focus();
   ctx.flow.start();
   ctx.loop.start();
+  void ctx.stormwatch?.boot();
 }
