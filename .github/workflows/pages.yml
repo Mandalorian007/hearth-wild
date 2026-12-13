@@ -1,5 +1,6 @@
 # Deploy the production build to GitHub Pages.
-# Runs on every push to main (user direction), and manually to stamp a release label.
+# Runs on every push to main (user direction), and manually to put a release name on a build.
+# Every build is labelled with the package.json version and the short commit.
 # No secrets; uses the built-in Pages OIDC deploy.
 name: Pages
 
@@ -9,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       label:
-        description: "Release label shown in the build (e.g. alpha-1, v1.0.0)"
-        required: true
-        default: alpha-1
+        description: "Optional release name put before the version (e.g. alpha-1)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -35,9 +36,21 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # The release label: "v<package.json version>+<short commit>", after the optional name.
+      # The title prints its edition number; the whole label is on the title's `data-release`.
+      # (The build also bakes `__APP_VERSION__`, "<version>+<short commit>", from vite.config.ts.)
+      - id: release
+        env:
+          RELEASE_NAME: ${{ inputs.label }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          label="v${version}+${GITHUB_SHA::7}"
+          if [ -n "${RELEASE_NAME}" ]; then label="${RELEASE_NAME} ${label}"; fi
+          echo "label=${label}" >> "$GITHUB_OUTPUT"
+          echo "Release \`${label}\`" >> "$GITHUB_STEP_SUMMARY"
       - run: pnpm build
         env:
-          VITE_RELEASE_LABEL: ${{ inputs.label || format('main-{0}', github.sha) }}
+          VITE_RELEASE_LABEL: ${{ steps.release.outputs.label }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

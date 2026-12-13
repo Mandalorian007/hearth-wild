@@ -1,25 +1,44 @@
-# Playwright WebGPU tests (tests/e2e). Manual for now, and NOT a merge gate.
+# Playwright WebGPU tests (tests/e2e). NOT a merge gate, and Pages does not wait for it.
 #
-# Why manual: headless WebGPU on Linux runs on SwiftShader (the flags in playwright.config.ts).
-# The suite is verified locally on macOS (Metal); it has not yet been run on GitHub's runners.
-# Promote to push/pull_request triggers after a few green manual runs.
+#   push to main      the quick suite: every spec but the whole-story run (pnpm test:e2e:fast)
+#   run by hand       choose: fast, full (the whole-story run alone, pnpm test:e2e:full), or all
 #
+# Headless WebGPU on Linux runs on SwiftShader (the flags in playwright.config.ts). The suite is
+# verified locally on macOS (Metal); it has not yet been seen green on GitHub's runners, which is
+# why nothing depends on this workflow. The time limits below are guesses until it has.
+#
+# No secrets are used or needed.
 # Keep the container tag in lockstep with the @playwright/test version in pnpm-lock.yaml.
 name: E2E (WebGPU)
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which specs to run"
+        type: choice
+        options: [fast, full, all]
+        default: fast
 
 permissions:
   contents: read
 
+concurrency:
+  group: e2e-${{ github.ref }}-${{ inputs.suite || 'fast' }}
+  cancel-in-progress: true
+
 jobs:
   e2e:
+    name: e2e (${{ inputs.suite || 'fast' }})
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: ${{ (inputs.suite == 'full' || inputs.suite == 'all') && 75 || 30 }}
     container:
       image: mcr.microsoft.com/playwright:v1.66.0-noble
       options: --ipc=host
+    env:
+      SUITE: ${{ inputs.suite || 'fast' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -28,12 +47,19 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # GitHub sets CI=true, which turns on retries and the HTML report in playwright.config.ts.
-      - run: pnpm test:e2e
+      - name: Run the ${{ env.SUITE }} suite
+        run: |
+          case "$SUITE" in
+            fast) pnpm test:e2e:fast ;;
+            full) pnpm test:e2e:full ;;
+            all) pnpm test:e2e ;;
+            *) echo "unknown suite: $SUITE" >&2; exit 2 ;;
+          esac
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ env.SUITE }}
           path: |
             playwright-report/
             test-results/
