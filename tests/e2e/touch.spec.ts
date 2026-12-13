@@ -628,6 +628,12 @@ test.describe('touch', () => {
 
     await action(page, 'plans').tap();
     await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    // The plan sits where the traveller faces. The road south is kept clear (no.road), so walk
+    // east with it until the ghost fits.
+    const from = (await point(hearth(page), 'hero')) ?? [0, 0];
+    await walk(page, await Fingers.on(page), [from[0] + 400, from[1]], async () => {
+      return (await data(hearth(page), 'prompt')) === 'place';
+    });
     await expect(hearth(page)).toHaveAttribute('data-prompt', 'place');
     await expect(hand(page, 'interact')).toHaveAttribute('data-live', '');
     await shot(page, 'touch-844-plan-in-hand');

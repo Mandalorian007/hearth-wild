@@ -58,7 +58,8 @@ export const HEARTH_SCENE = {
   'hearthScene.objective.stay': 'The hearth is yours. Stay as long as you like',
   'hearthScene.objective.told': 'The story is told. The hearth is yours',
   'hearthScene.objective.feedPack': '{keeper} went hungry. Give it supper at the store',
-  'hearthScene.objective.feedBush': '{keeper} went hungry. Pick berries, then give them at the store',
+  'hearthScene.objective.feedBush':
+    '{keeper} went hungry. Pick berries, then give them at the store',
   'hearthScene.objective.nightHollow': 'Strike the Hollow for {light} light',
   'hearthScene.objective.nightHollowAt': 'Strike the Hollow at the {building} for {light} light',
 
