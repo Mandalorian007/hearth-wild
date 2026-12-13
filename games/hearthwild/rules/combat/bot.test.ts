@@ -27,7 +27,7 @@ const WARDEN_STAGE_SECONDS = 140;
 const WORST_FLAME = 0.4;
 const MEAN_FLAME = 0.6;
 /** Stages that begin behind a shut gate: a traveller who stands at the start is never reached. */
-const SHUT_IN: readonly string[] = ['greenwake-1'];
+const SHUT_IN: readonly string[] = ['greenwake-1', 'cinderSteps-2'];
 
 const mean = (values: number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const sum = (rs: StageResult[], f: (r: StageResult) => number) => rs.reduce((a, r) => a + f(r), 0);

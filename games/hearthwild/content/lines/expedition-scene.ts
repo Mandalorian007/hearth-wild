@@ -159,6 +159,14 @@ export const LINES = {
   'expedition.lesson.moth': 'A moth follows your lamps. Light the way and it comes with you.',
   'expedition.order.wrong': 'They went out. Light them in order: one pip, then two, then three.',
   'expedition.exit.door': 'The door opens when its lamps are lit',
+
+  // Shalefall and the Cinder Steps (slice B).
+  'expedition.lesson.stone': 'A stone falls where the frost ring fills. Step out before it closes.',
+  'expedition.lesson.slide':
+    'The slope is coming down behind you. Keep ahead of the frost line, or step through a gold doorway.',
+  'expedition.lesson.vent': 'The vent burns on a beat. Cross while it rests.',
+  'expedition.lesson.kiln':
+    'The kiln breath turns one way. Walk round behind it and hold {key} at the lamp by its foot.',
 } as const;
 
 export type ExpeditionSceneLineId = keyof typeof LINES;

@@ -22,11 +22,22 @@ What a player would have felt: nothing from these five. The one thing worth a de
 
 (b) Stick modes: a finger that lands on a Hollow strikes it wherever it is on the glass, the thumb's half included; the thumb still takes the stick. One moved line in the pad's `pointerdown`.
 
+## Second piece (after the merge at d9221b6)
+
+- The whole `touch.spec.ts` once: 38 passed, 1 failed. The one red, "the free stick: starts under the thumb, follows it, walks and runs", was the wind again: its "the right side of the field does not start a stick" check stood in the High Draught 1 wind lane (expected 900, got 940). Test, stale. The check is now asked at the start, same `toBe`, and also asserts the stick stays at rest. None of the book/pause tests (menus-r8's) were red in that run.
+- New e2e, describe "touch, round 8: the road's seams":
+  - "tap to walk on the road: no way through a shut hedge, and round a corner to a place" (Greenwake 1): before the lamp the road answers no way, the tap shows "No way there" and the traveller stays short of the hedge; a tap on the lamp walks there, a hold of Use lights it; then a place low in the first bed, whose straight line leaves the lane through its hedge wall, is answered with a way round, and the traveller arrives within 60 px with no "No way" word.
+  - "a stick: a finger on a Hollow in the thumb's half of the glass strikes it" (High Draught 1): `hits` rises from taps at glass x under 45% of the width. Checked that it fails with the fix taken out (ran 1.1 min, no hit) and passes with it.
+- Found while writing the first: for about a quarter of a second after a lamp lights the hedge is still shut, so a tap beyond it in that moment still says "No way there". True to the world; the test waits for the way to open.
+- Decision (PM): a tap walk that has arrived stands like any traveller and the wind carries it. Left as designed.
+- Screenshots, read cold, in `docs/design/screens/local/road-seams-r8/`: `844-tap-no-way.png` (the word sits by the traveller, the mark beyond the hedge, the objective says the hedge opens when its lamps are lit) and `844-tap-round-the-corner.png` (the traveller heads for the lane's mouth, the mark round the corner below).
+- Counts: the two new tests and the free stick ×3: 9 passed. "The fixed stick" and both "a tap on a Hollow strikes it" ×3 passed in the run before. `pnpm check` green, 1579.
+
 ## Not done
 
-- No e2e yet for (a) or (b). (a) has three unit tests in `ui/touch.test.ts` on `TapWalk` (takes the way round, same wall is "blocked" without it, gives up when the way round is shut); the scene's `wayTo` hook is typechecked only. (b) is untested.
-- `befriend.spec.ts:68` and `expedition.spec.ts:70` were not run ×5.
-- No screenshots taken. `pnpm build` and the three-spec run were not repeated after the changes (round 8 rule: only the five by `-g`).
+- `befriend.spec.ts:68` and `expedition.spec.ts:70` were not run ×5 (not asked for in the second piece).
+- No `pnpm build`, no whole suite (round 8 rule). The whole touch spec was not re-run after the free-stick fix and the two new tests.
+- The comment in "a tap on a Hollow strikes it (stick)" still says the thumb's half cannot take such a tap; the test passes and is not one of mine, so it is left.
 
 ## Hunks outside the named tests
 
