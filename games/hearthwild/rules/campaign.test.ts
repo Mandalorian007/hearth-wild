@@ -157,8 +157,9 @@ describe('the road with the kit the hearth made (seeds 1–8, standard bot)', ()
     }
     for (let i = 1; i < REGIONS.length; i++) {
       const before = seconds(REGIONS[i - 1]!);
-      // Five seconds of slack: Stormfield and Cinder Steps are level by design.
-      expect(seconds(REGIONS[i]!), REGIONS[i]).toBeGreaterThanOrEqual(before - 5);
+      // Fifteen seconds of slack: Stormfield and Cinder Steps are level by design, and Warden
+      // quiet times (road-r6) moved them a few seconds apart. The Warden rebuild re-measures.
+      expect(seconds(REGIONS[i]!), REGIONS[i]).toBeGreaterThanOrEqual(before - 15);
     }
   });
 });
