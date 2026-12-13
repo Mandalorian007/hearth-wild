@@ -88,6 +88,27 @@ the one-minute load is over half the core count. `--anyway` overrides it, and th
 says the result is a list of suspects and not a verdict. Every Playwright run, gate or not,
 prints the same reading at its start and end.
 
+## One browser run at a time
+
+Every Playwright run on this machine, from any checkout, waits its turn (`tests/e2e/kit/queue.ts`):
+a lock file in the system temp folder (`hearthwild-e2e.lock`) holds the running run's pid and
+checkout. A second run prints who it is waiting for every 30 s, takes over a dead run's lock,
+and gives up after 30 minutes (`E2E_QUEUE_MINUTES`) with the holder's pid. `E2E_NO_QUEUE=1`
+skips it and is for CI only. The reason, measured on ten cores: three runs at once made load 20
+and 62 browser processes, and a whole suite had done 62 of 290 tests in 4 minutes; slow clocks
+failed tests, failed tests were re-run, the re-runs made load.
+
+Rules that go with it:
+
+- **Never wait for a run with a `pgrep -f` loop.** The pattern matches the waiting shell
+  itself, so the loop never ends (two were found four hours old). The queue does the waiting.
+- **Never leave a server running.** Stop dev servers, previews and screenshot servers by pid
+  before hand-back; Playwright stops the ones it starts.
+- **`--repeat-each` above 3** only for a test already seen to fail, and only through the
+  queue (which is every run, unless you turned it off).
+- Not measured yet: the whole `chromium-webgpu` project alone on a quiet machine at 5 and at 8
+  workers. Until it is, workers stay at Playwright's default (half the cores).
+
 ## You touched X, run these specs
 
 A lane runs `pnpm check`, then the specs for what it changed, once, in the foreground

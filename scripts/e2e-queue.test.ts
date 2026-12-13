@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { release, tryTake } from '../e2e/kit/queue';
+import { release, tryTake } from '../tests/e2e/kit/queue';
 
 const file = (): string => join(mkdtempSync(join(tmpdir(), 'hw-queue-')), 'lock');
 

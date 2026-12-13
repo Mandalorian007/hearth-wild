@@ -1,5 +1,27 @@
 # tests-r8: the suite's make
 
+## Interim: the first whole run on the merged road work (pm/merge-hearth at 95058b5)
+
+`chromium-webgpu`, new make, 5 workers, load 4.9 before and 4.0 after: **296 passed, 2 failed of
+298 in 15.8 min.** Median game speed 0.96x, slowest 0.66x. Neither failure is a fault in the game.
+
+| Test | Line | Alone | Sorted as | Cause and fix |
+|---|---|---|---|---|
+| `expedition.spec.ts` "lighting the lamp on a rod earths that pair for good" | 1326, prompt never `light` | 1 fail in 10 | stale choreography (the test's) | The lamp is at (760, 1216), offered within 150. The test walked to 110 west of it "to within 40", so it could stop 152 away. Now to within 20. |
+| `hearth.spec.ts` "held Strike turns to the Hollow and keeps swinging till it breaks" | 923, faces away | 4 in 10; 0 in 15 on plain sleeps, 9 in 15 on game-time sleeps | harness (mine) | The fixture's game-time `waitForTimeout` stretched a 150 ms key hold to about 300 ms, and the traveller walked out of the Hollow's 520 px turn range. Waits under half a second are plain sleeps again; longer ones count play to within a frame. |
+
+After both fixes: the two tests and `kit.spec.ts`, three times each, 33 passed of 33 (at load 14,
+beside the PM's own run). No second whole run yet.
+
+Also found by repeating `kit.spec.ts`: `walkTo` could stop inside its 45 px slack while the
+fact it walks for wanted it nearer (2 in 10 on the toy). It now keeps closing on the longer axis.
+
+## Since: the queue
+
+One browser run at a time across all checkouts (`tests/e2e/kit/queue.ts`, taken in the global
+setup, unit-tested in `scripts/e2e-queue.test.ts`). Still owed: the whole project alone at 5
+and 8 workers, for the worker count and the known wall time.
+
 Branch `ws/tests-r8`, cut from `pm/merge-hearth`, with `pm/merge-hearth` merged in again at
 "D-062 Wardens as built, D-063 how lanes test". Phase 1 of two: the make of the browser suite
 (config, fixture, shared helpers, reporter, gate, docs). No spec body another lane holds was
@@ -105,9 +127,8 @@ checkouts' runs. The gate has not yet been run end to end (it needs a quiet mach
 
 ## Still red, and whose
 
-Nothing is known red on this branch: the specs run here passed. Not run here, so not known:
-`touch.spec.ts`, `gamepad.spec.ts` and `expedition.spec.ts` after road-seams-r8's fixes
-(theirs), and `full-run.spec.ts` (hearth-r8's).
+Nothing is known red: the two failures of the one whole run are fixed and passed three times
+each, but the whole project has not been run again since. `full-run.spec.ts` was not run.
 
 ## The whole-story walker: a design for hearth-r8
 
