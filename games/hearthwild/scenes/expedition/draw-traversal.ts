@@ -17,7 +17,7 @@ import { STONE_HOLD, stoneInReach, TRAVERSAL } from '../../rules/combat/traversa
 import { inWall } from '../../rules/combat/walls';
 import { GATHER_RING, holdRing } from '../hold-ring';
 import { STONE_FIRE_DRAW } from './draw-stone-fire';
-import { STORM_DRAW } from './draw-storm';
+import { drawStorm, STORM_DRAW } from './draw-storm';
 
 const GOLD = PALETTE.glow;
 const INK = PALETTE.ink;
@@ -275,6 +275,7 @@ export class TraversalDraw {
     }
     for (let i = 0; i < s.gates.length; i++) this.gate(stage, i, k, time, calm);
     for (let i = 0; i < s.stones.length; i++) this.stone(stage, i, time);
+    drawStorm(stage, s, time, calm);
   }
 
   /** Slow marks in the air below a ledge, or on deep water: it is not ground. */

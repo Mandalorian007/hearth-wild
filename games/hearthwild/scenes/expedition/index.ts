@@ -919,6 +919,8 @@ class ExpeditionScene implements GameScene {
           ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.5, gain: 0.35 });
         else if (e.kind === 'wave')
           ctx.sfx('gather', { pan: this.pan(p.shape.x), rate: 0.6, gain: 0.5 });
+        else if (e.kind === 'bolt')
+          ctx.sfx('telegraph', { pan: this.pan(p.shape.x), rate: 1.8, gain: 0.4 });
         break;
       }
       case 'pulseLand': {
@@ -930,9 +932,19 @@ class ExpeditionScene implements GameScene {
         } else if (e.kind === 'wave') {
           ctx.sfx('tideWall', { pan: this.pan(p.shape.x), rate: 0.8, gain: e.hit ? 0.7 : 0.4 });
           if (e.hit) this.teachOnce('expedition.lesson.wave');
+        } else if (e.kind === 'bolt') {
+          ctx.sfx('telegraphLand', { pan: this.pan(p.shape.x), rate: 1.7, gain: e.hit ? 1 : 0.55 });
+          if (e.hit) this.teachOnce('expedition.lesson.bolt');
         }
         break;
       }
+      case 'stray':
+        // The moth: two rising notes when it takes wing after you, one low one when it hides.
+        this.hud.fact('stray', e.what);
+        if (e.what === 'hide') ctx.sfx('curious', { pan: this.pan(e.x), rate: 0.6, gain: 0.5 });
+        else ctx.sfx(e.what === 'home' ? 'trustUp' : 'curious', { pan: this.pan(e.x), gain: 0.6 });
+        if (e.what === 'follow') this.teachOnce('expedition.lesson.moth');
+        break;
       case 'chilled':
         ctx.sfx('flameLow', { rate: 0.8, gain: 0.7 });
         this.teachOnce('expedition.lesson.murk');
@@ -1560,7 +1572,9 @@ class ExpeditionScene implements GameScene {
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
       this.pWait = line('expedition.exit.gather');
       this.pLight = line('expedition.prompt.light', { key: '{key}' });
-      this.pGate = line('expedition.exit.lamps');
+      this.pGate = line(
+        this.s.stage.edge === 'works' ? 'expedition.exit.door' : 'expedition.exit.lamps',
+      );
       this.pNextMeadow = line('expedition.next.meadow');
       this.pNextOn = line('expedition.next.on');
       this.pStrike = line(
@@ -1624,6 +1638,8 @@ class ExpeditionScene implements GameScene {
       for (let i = 0; i < lamps.length; i++) {
         const st = lamps[i]!;
         if (s.stones[i]?.lit || Math.hypot(st.x - t.x, st.y - t.y) > GATHER.reach) continue;
+        // Lit out of turn, they have just gone out: the rule stands here before the offer.
+        if (this.hintT > 0 && this.hintId === 'expedition.order.wrong') break;
         hud.prompt('light', 'interact', this.pLight, 'lantern');
         return;
       }

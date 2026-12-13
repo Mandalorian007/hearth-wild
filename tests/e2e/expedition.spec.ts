@@ -1084,4 +1084,189 @@ test.describe('expedition on a small phone', () => {
     });
     expect(hit).toEqual([]);
   });
+  test('a rod lamp is lit under the thumb and its bolt never cracks again', async ({ page }) => {
+    test.setTimeout(120_000);
+    // Each of slice C's glades opens on a phone with its first thing to read in view.
+    for (const [dest, stage] of [
+      ['stormfield', 1],
+      ['ringworks', 1],
+    ] as const) {
+      await boot(page, url(`dest=${dest}&stage=${stage}&seed=3`));
+      await expect(expedition(page)).toHaveAttribute('data-status', 'active');
+      await shot(page, `road-r8c/phone-${dest}-${stage}-start`);
+    }
+    await boot(page, url('dest=stormfield&stage=2&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    await expect(root).toHaveAttribute('data-stones', '0/10');
+    const full = await fact(page, 'flame');
+    // Down to the lamp at the foot of the first pair: it stands clear of the bolt's line.
+    await thumbWalk(page, [
+      [560, 1000],
+      [650, 1216],
+    ]);
+    const overlay = page.locator('.tc-overlay');
+    const use = overlay.locator('.hw-tb[data-touch="interact"]');
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await expect(use).toBeVisible();
+    await shot(page, 'road-r8c/phone-rod-lamp');
+    const box = await use.boundingBox();
+    if (!box) throw new Error('no Use button');
+    const cdp = await page.context().newCDPSession(page);
+    const at = { id: 3, x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    await expect(root).toHaveAttribute('data-stones', '1/10', { timeout: 8000 });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    // Onto the line between the rods, and stand there past a whole beat: warm, not frost.
+    await thumbWalk(page, [[760, 1000]], 30);
+    await shot(page, 'road-r8c/phone-rod-earthed');
+    await page.waitForTimeout(5000);
+    expect(await fact(page, 'flame')).toBe(full);
+    await expect(root).toHaveAttribute('data-attack', '');
+  });
+});
+
+test.describe('storm and the hall', () => {
+  test.beforeAll(async () => {
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(SCREENS_DIR, 'road-r8c'), { recursive: true });
+  });
+
+  // Each glade, crossed by the bot through the same controls a player holds.
+  const GLADES = [
+    { dest: 'stormfield', stage: 1, lit: 5, goals: 3 },
+    { dest: 'stormfield', stage: 2, lit: 0, goals: 2 },
+    { dest: 'ringworks', stage: 1, lit: 6, goals: 5 },
+  ] as const;
+  for (const g of GLADES) {
+    test(`${g.dest} glade ${g.stage} is crossed and its way leads on`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await hurryBot(page, 3);
+      await boot(page, url(`dest=${g.dest}&stage=${g.stage}&bot=1&seed=7`));
+      const root = expedition(page);
+      await expect(root).toHaveAttribute('data-bot', '1');
+      await shot(page, `road-r8c/${g.dest}-${g.stage}-start`);
+      const note = await watchRoute(page, 200_000);
+      expect(note.status).toBe('cleared');
+      expect(note.goals.length).toBeGreaterThanOrEqual(g.goals);
+      expect(note.lit).toBeGreaterThanOrEqual(g.lit);
+      expect(note.flameLow).toBeGreaterThan(0);
+      await shot(page, `road-r8c/${g.dest}-${g.stage}-cleared`);
+    });
+  }
+
+  test('a bolt shows where it will strike, takes 12 once, and says how to stop it', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=stormfield&stage=2&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const full = await fact(page, 'flame');
+    // Short of the first pair, with nothing awake: the frost shows, cracks, and takes nothing.
+    await walkTo(page, 620, 850);
+    await expect(root).toHaveAttribute('data-attack', 'bolt', { timeout: 15_000 });
+    await shot(page, 'road-r8c/bolt-warn');
+    await expect(root).toHaveAttribute('data-attack', '', { timeout: 15_000 });
+    expect(await fact(page, 'flame')).toBe(full);
+    expect(await fact(page, 'hollows')).toBe(0);
+    // Stand on the line: one crack takes twelve, and the page says what a bolt is.
+    await walkTo(page, 760, 850, 20);
+    await expect.poll(() => fact(page, 'flame'), { timeout: 20_000 }).toBe(full - 12);
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.lesson.bolt');
+    await expect(root.locator('.hwx-prompt')).toContainText('rod lamp');
+    await shot(page, 'road-r8c/bolt-hit');
+  });
+
+  test('lighting the lamp on a rod earths that pair for good', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=stormfield&stage=2&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    expect(await lamps(page)).toBe('0/10');
+    const full = await fact(page, 'flame');
+    // Round to the lamp at the foot of the pair, off the bolt's line.
+    await walkTo(page, 560, 1000);
+    await walkTo(page, 650, 1216);
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await tap(page, 'KeyE');
+    expect(await lamps(page)).toBe('0/10');
+    await page.keyboard.down('KeyE');
+    await expect.poll(() => lamps(page), { timeout: 8000 }).toBe('1/10');
+    await page.keyboard.up('KeyE');
+    await shot(page, 'road-r8c/rod-earthed');
+    // Now the line is only ground: stand on it past a whole beat (4 s) and nothing comes.
+    await walkTo(page, 760, 1000, 20);
+    await page.waitForTimeout(5000);
+    expect(await fact(page, 'flame')).toBe(full);
+    await expect(root).toHaveAttribute('data-attack', '');
+  });
+
+  test('the moth takes wing after you, and a lit lamp keeps the dark off', async ({ page }) => {
+    test.setTimeout(120_000);
+    await boot(page, url('dest=stormfield&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    // The first lamp is lit and the moth is on it: it follows at once, and the page says so.
+    expect(await lamps(page)).toBe('1/8');
+    await expect(root).toHaveAttribute('data-stray', 'follow', { timeout: 15_000 });
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.lesson.moth');
+    await expect(root.locator('.hwx-prompt')).toContainText('moth');
+    await shot(page, 'road-r8c/moth-start');
+    // On to the second lamp through the dark, and light it: the cold lifts there.
+    await walkTo(page, 700, 960);
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await page.keyboard.down('KeyE');
+    await expect.poll(() => lamps(page), { timeout: 8000 }).toBe('2/8');
+    await page.keyboard.up('KeyE');
+    await expect.poll(() => fact(page, 'chill'), { timeout: 15_000 }).toBe(0);
+    expect(await fact(page, 'hollows')).toBe(0);
+    await shot(page, 'road-r8c/moth-second-lamp');
+  });
+
+  test('ring stones lit out of turn go out and say the order; in turn they open the door', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    await boot(page, url('dest=ringworks&stage=1&seed=3'));
+    const root = expedition(page);
+    await expect(root).toHaveAttribute('data-status', 'active');
+    const full = await fact(page, 'flame');
+    // Down the windy passage (it only pushes) and into the second room, along its west wall.
+    await walkTo(page, 640, 850, 40, 60_000);
+    expect(await fact(page, 'flame')).toBe(full);
+    await walkTo(page, 760, 1010);
+    await walkTo(page, 780, 1100);
+    await shot(page, 'road-r8c/ring-stones');
+    // The stone with two pips, first: it will not stay lit, and the page says why.
+    await expect(root).toHaveAttribute('data-prompt', 'light');
+    await page.keyboard.down('KeyE');
+    await expect(root).toHaveAttribute('data-prompt', 'expedition.order.wrong', {
+      timeout: 8000,
+    });
+    await page.keyboard.up('KeyE');
+    await expect(root.locator('.hwx-prompt')).toContainText('in order');
+    expect(await lamps(page)).toBe('0/8');
+    await shot(page, 'road-r8c/ring-wrong');
+    // One pip, two pips, three: round by the walls, clear of the pack asleep in the middle.
+    const light = async (x: number, y: number, want: string) => {
+      await walkTo(page, x, y);
+      await expect(root).toHaveAttribute('data-prompt', 'light');
+      await page.keyboard.down('KeyE');
+      await expect.poll(() => lamps(page), { timeout: 8000 }).toBe(want);
+      await page.keyboard.up('KeyE');
+    };
+    await walkTo(page, 735, 520, 40);
+    await light(1140, 520, '1/8');
+    await walkTo(page, 735, 520, 40);
+    await light(735, 1100, '2/8');
+    await shot(page, 'road-r8c/ring-two-lit');
+    await light(735, 620, '3/8');
+    await shot(page, 'road-r8c/ring-door-open');
+    // The door is open: walk through it, into the dark room beyond.
+    await walkTo(page, 1000, 850);
+    await walkTo(page, 1460, 850, 50);
+    expect(await fact(page, 'tx')).toBeGreaterThan(1400);
+  });
 });

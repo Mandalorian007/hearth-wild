@@ -17,6 +17,7 @@ import { STAGES, type StageDef } from '../../content/regions';
 import { chance, createRng } from '../rng';
 import type { BlessingId, DestinationId, ExpeditionKit, ResourceId, Rng } from '../types';
 import { companionMode, wardenOpen } from './core';
+import { stoneInTurn } from './gates';
 import { type Exit, exitFrom, pointInShape } from './geom';
 import { hasNav, walkDistance, wayToward } from './nav';
 import { PULSE_KINDS, pulseLandsIn } from './pulses';
@@ -445,7 +446,7 @@ function spotOnTheWay(s: CombatState, gx: number, gy: number): number {
   // A lamp close by comes before goods further off; otherwise the goods first.
   if (best !== NONE) bestD = Math.min(bestD, LAMP_NEAR);
   for (let i = 0; i < stones.length; i++) {
-    if (s.stones[i]!.lit) continue;
+    if (s.stones[i]!.lit || !stoneInTurn(s, i)) continue;
     const n = stones[i]!;
     const d = walkDistance(s, t.x, t.y, n.x, n.y);
     if (d >= bestD || d + walkDistance(s, n.x, n.y, gx, gy) - direct > LAMP_DETOUR) continue;
