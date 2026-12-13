@@ -20,6 +20,30 @@ async function curious(root: Locator): Promise<void> {
   await expect(root).not.toHaveAttribute('data-turning', '');
 }
 
+/**
+ * The chip, the prompt and the offer window, read in one go: they must tell the same story in
+ * the same frame (the cold review saw the chip lag the creature).
+ */
+async function agrees(root: Locator): Promise<void> {
+  const [mood, chipText, open, prompt] = await root.evaluate((el) => [
+    el.getAttribute('data-mood'),
+    el.querySelector('.hwm-mood')?.textContent ?? '',
+    el.hasAttribute('data-open'),
+    el.getAttribute('data-prompt') ?? '',
+  ]);
+  const word: Record<string, string> = {
+    curious: 'Curious',
+    wary: 'Looking away',
+    startled: 'Startled',
+    glad: 'Glad',
+    friends: 'Friends',
+  };
+  expect(chipText).toBe(word[mood ?? '']);
+  expect(open).toBe(mood === 'curious' && !prompt.includes('stepBack'));
+  if (/prompt\.(offer|setDown)/.test(prompt)) expect(mood).toBe('curious');
+  if (/prompt\.(wary|turning|wait|arriving)/.test(prompt)) expect(mood).toBe('wary');
+}
+
 /** Walk right, only while it is looking, until the traveller is in the gold ring. */
 async function walkUp(page: Page, root: Locator): Promise<void> {
   for (let i = 0; i < 6; i++) {
@@ -47,11 +71,17 @@ test.describe('befriend', () => {
     const root = meadow(page);
     await expect(root).toBeVisible();
     await expect(root).toHaveAttribute('data-keeper', 'twigjack');
-    // One prompt at a time. It opens looking away: wait.
+    // One prompt at a time. It opens looking away, not yet having seen you: watch.
     await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
-    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.wait');
+    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.arriving');
+    await agrees(root);
     await shot(page, 'befriend-wary');
+    // A press before it has ever looked is ignored, and spends nothing.
+    await tap(page, 'KeyE');
+    await expect(root).toHaveAttribute('data-why', 'befriend.why.early');
+    await expect(root).toHaveAttribute('data-berries', '4');
     await curious(root);
+    await agrees(root);
     await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.walk');
     await walkUp(page, root);
 
@@ -73,15 +103,31 @@ test.describe('befriend', () => {
       expect(await num(root, 'trust')).toBeLessThan(100);
       await expect(root).toHaveAttribute('data-prompt', /^befriend\.prompt\.offer(Hand)?$/);
       await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
+      await agrees(root);
       if (offers === 0) await shot(page, 'befriend');
       const before = await num(root, 'trust');
+      const berry = (await num(root, 'berries')) > 0;
       await tap(page, 'KeyE');
       // It lands: glad, and the bar says why.
       await expect(root).toHaveAttribute('data-mood', /^(glad|friends)$/);
       if ((await root.getAttribute('data-mood')) === 'friends') break;
-      await expect(root).toHaveAttribute('data-why', /^befriend\.why\.(glad|streak|hand)$/);
-      expect(await num(root, 'trust')).toBeGreaterThan(before);
-      if (offers === 1) await shot(page, 'befriend-glad');
+      await agrees(root);
+      const gain = (await num(root, 'trust')) - before;
+      if (berry) {
+        // A berry: the big, warm response, worth well over the open hand's handful.
+        await expect(root).toHaveAttribute('data-why', /^befriend\.why\.(glad|streak)$/);
+        await expect(root).toHaveAttribute('data-gift', 'berry');
+        await expect(root.locator('.hwm-why')).toHaveAttribute('data-big', '');
+        await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.glad');
+        expect(gain).toBeGreaterThanOrEqual(12);
+      } else {
+        // The pack is empty: an open hand, the small response.
+        await expect(root).toHaveAttribute('data-why', 'befriend.why.hand');
+        await expect(root).toHaveAttribute('data-gift', 'hand');
+        await expect(root.locator('.hwm-why')).not.toHaveAttribute('data-big', '');
+        expect(gain).toBeLessThanOrEqual(7);
+      }
+      if (offers === 0) await shot(page, 'befriend-glad');
     }
     await expect(root).toHaveAttribute('data-mood', 'friends');
     // Read well: a handful of berries, no startle, and each berry given left the pack.
@@ -90,7 +136,8 @@ test.describe('befriend', () => {
     expect(await num(root, 'spent')).toBeLessThanOrEqual(4);
     expect((await num(root, 'spent')) + (await num(root, 'berries'))).toBe(4);
     await expect(root.locator('.hwx-banner')).toBeVisible();
-    await expect(root.locator('.hwx-banner')).toContainText('Not one startle');
+    await expect(root.locator('.hwx-banner')).toContainText('You read it well. Not one startle.');
+    await expect(root.locator('.hwx-banner')).toContainText(/Friends in \d+ seconds\./);
     await expect(root).toHaveAttribute('data-trust', '100');
     await shot(page, 'befriend-friends');
     // The plate stays until the traveller says so: nothing leaves on a timer.
@@ -115,9 +162,10 @@ test.describe('befriend', () => {
     await boot(page, route('highDraught', '&berries=4'));
     const root = meadow(page);
     await walkUp(page, root);
-    // Let the look go by, then push a berry at its back.
+    // Let the look go by (and its moment of grace), then push a berry at its back.
     await expect(root).toHaveAttribute('data-mood', 'wary', { timeout: 20_000 });
     await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.wary');
+    await expect(root).not.toHaveAttribute('data-takes', '');
     // The first time ever, the rule is taught before it costs anything: the berry is kept and
     // the page says why.
     await tap(page, 'KeyE');
@@ -128,6 +176,7 @@ test.describe('befriend', () => {
     await shot(page, 'befriend-taught');
     // Only once. The next push at its back is the real thing: the berry is gone.
     await expect(root).toHaveAttribute('data-mood', 'wary');
+    await expect(root).not.toHaveAttribute('data-takes', '');
     await tap(page, 'KeyE');
     await expect(root).toHaveAttribute('data-why', 'befriend.why.grudging');
     await expect(root).toHaveAttribute('data-berries', '3');
@@ -182,8 +231,67 @@ test.describe('befriend', () => {
     const before = await num(root, 'trust');
     await tap(page, 'KeyE');
     await expect(root).toHaveAttribute('data-why', 'befriend.why.hand');
-    expect(await num(root, 'trust')).toBeGreaterThan(before);
+    // The open hand gets the small response, and says a berry is worth three.
+    await expect(root).toHaveAttribute('data-gift', 'hand');
+    await expect(root.locator('.hwm-why')).not.toHaveAttribute('data-big', '');
+    await expect(root.locator('.hwm-why')).toContainText('A berry is worth three');
+    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.gladHand');
+    const gain = (await num(root, 'trust')) - before;
+    expect(gain).toBeGreaterThan(0);
+    expect(gain).toBeLessThanOrEqual(7);
     await expect(root).toHaveAttribute('data-spent', '1');
+  });
+
+  test('"not yet": a press while it turns back spends nothing', async ({ page }) => {
+    test.setTimeout(90_000);
+    await boot(page, route('highDraught', '&berries=4'));
+    const root = meadow(page);
+    await walkUp(page, root);
+    // Stand through the look away until the tell: it is turning back.
+    await expect(root).toHaveAttribute('data-mood', 'wary', { timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-turning', '', { timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.turning');
+    await expect(root.locator('.hwx-prompt')).toContainText('Not yet');
+    await agrees(root);
+    await shot(page, 'befriend-not-yet');
+    await tap(page, 'KeyE');
+    await expect(root).toHaveAttribute('data-why', /^befriend\.why\.(notYet|glad)$/);
+    // Pressed in the last moment of the turn, the berry is taken gladly; otherwise it waits.
+    if ((await root.getAttribute('data-why')) === 'befriend.why.notYet') {
+      await expect(root).toHaveAttribute('data-berries', '4');
+    }
+    await expect(root).toHaveAttribute('data-startles', '0');
+    expect(await root.locator('.hwx-banner').isVisible()).toBe(false);
+  });
+
+  test('a key held as the meadow opens does nothing until it is let go', async ({ page }) => {
+    test.setTimeout(90_000);
+    await boot(page, route('highDraught', '&berries=4'));
+    const root = meadow(page);
+    await expect(root).toBeVisible();
+    await expect(root).not.toHaveAttribute('data-hold', '');
+    // Arrive again with walk and Use both held down, as from the road.
+    await page.keyboard.down('KeyA');
+    await page.keyboard.down('KeyE');
+    await page.evaluate(() => {
+      const hw = (window as unknown as { __hw: { flow: { jump(n: string, p: object): void } } })
+        .__hw;
+      hw.flow.jump('befriend', { region: 'highDraught', keeper: 'twigjack' });
+    });
+    await expect(root).toHaveAttribute('data-hold', '');
+    // Its first look away goes by: held feet never startle it, the held key spends nothing.
+    await expect(root).toHaveAttribute('data-mood', 'curious', { timeout: 20_000 });
+    await expect(root).toHaveAttribute('data-startles', '0');
+    await expect(root).toHaveAttribute('data-berries', '4');
+    await expect(root).toHaveAttribute('data-hold', '');
+    await page.keyboard.up('KeyA');
+    await page.keyboard.up('KeyE');
+    await expect(root).not.toHaveAttribute('data-hold', '');
+    // Then it all works as usual.
+    await walkUp(page, root);
+    await curious(root);
+    await tap(page, 'KeyE');
+    await expect(root).toHaveAttribute('data-why', /^befriend\.why\.(glad|streak)$/);
   });
 
   test('grubble will not eat from the hand: set it down and step back', async ({ page }) => {
