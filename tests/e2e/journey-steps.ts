@@ -51,7 +51,7 @@ export async function readChapter(page: Page, chapter: string): Promise<void> {
   await expect(story).toBeVisible();
   for (let i = 0; i < 12; i++) {
     const turn = story.locator('[data-action="turn-page"]');
-    const last = (await turn.textContent()) === 'Close the chapter';
+    const last = (await turn.textContent()) === 'Begin';
     await turn.click();
     if (last) break;
   }

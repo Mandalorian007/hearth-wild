@@ -82,6 +82,48 @@ const CSS = /* css */ `
   border-bottom: 3px dashed rgba(185, 151, 102, 0.85);
 }
 .tc-overlay .hw-panel { min-width: 620px; }
+/*
+ * One shape for every panel (kit openPanel): the title stays at the top, the body scrolls, and
+ * the body's last row of buttons is pinned to its foot (data-hw-foot), so Close and the main
+ * action are always on screen. While there is more below, a fade and an arrow say so.
+ */
+.tc-overlay .tc-panel.hw-panel { display: flex; flex-direction: column; overflow: hidden; }
+.tc-overlay .tc-panel.hw-panel > .tc-panel-title { flex: none; }
+.tc-overlay .hw-panel-frame { position: relative; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.tc-overlay .hw-panel-body {
+  flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  margin: 0 -14px; padding: 4px 14px 0;
+}
+.tc-overlay .tc-panel.hw-panel .hw-panel-body .hw-row[data-hw-foot] {
+  position: sticky; bottom: 0; z-index: 3; margin: 16px -14px 0; padding: 14px 14px 6px;
+  background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
+}
+.tc-overlay .hw-panel-more {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; height: 78px; display: none;
+  align-items: flex-end; justify-content: center; pointer-events: none;
+  background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, rgba(222, 204, 163, 0.94) 62%);
+}
+.tc-overlay .tc-panel.hw-panel[data-more] .hw-panel-more { display: flex; }
+.tc-overlay .hw-panel-more span {
+  pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 10px; padding: 0 14px 4px;
+  font-size: 21px; font-weight: 600; letter-spacing: 0.5px; color: rgba(42, 33, 48, 0.78);
+}
+.tc-overlay .hw-panel-more span::before {
+  content: ''; width: 12px; height: 12px; margin-top: -6px;
+  border-right: 3px solid currentColor; border-bottom: 3px solid currentColor; transform: rotate(45deg);
+}
+/* A panel that grows a nested scroller of its own (the hearth's) lets the body do the scrolling. */
+.tc-overlay .tc-panel.hw-panel .hw-live { max-height: none; overflow: visible; }
+/*
+ * Homecoming and the fall page: "What to do next" comes straight after the headline and the
+ * days, above the fold, before the news and the report (the scene builds it last).
+ */
+.tc-overlay .tc-panel.hw-panel .hw-home > * { order: 2; }
+.tc-overlay .tc-panel.hw-panel .hw-home > .hw-home-head,
+.tc-overlay .tc-panel.hw-panel .hw-home > .hw-home-head + p { order: 0; }
+.tc-overlay .tc-panel.hw-panel .hw-home > [data-role="next"] { order: 1; }
+.tc-overlay .tc-panel.hw-panel .hw-home > .hw-row[data-end] { order: 3; }
+.tc-overlay .tc-panel.hw-panel .hw-settings > .hw-touch-settings:first-child h3:first-child { margin-top: 0; }
 .tc-overlay .hw-panel p { margin: 0 0 18px; }
 .tc-overlay .hw-panel h3 {
   font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 32px;
@@ -144,27 +186,6 @@ const CSS = /* css */ `
   border-radius: 6px 16px 14px 6px; padding: 12px 20px; margin: 0 0 8px;
 }
 .tc-overlay .hw-confirm { width: calc(760px + var(--hw-grow) * 700px); }
-/*
- * A small screen (a phone on its side): text stops shrinking at its smallest readable size, so
- * how to play and settings are taller than the screen and scroll. Close stays in view at the foot of the page.
- */
-@media (max-height: 560px), (max-width: 1000px) {
-  .tc-overlay .hw-how:not([data-big]) > .hw-row[data-end] {
-    position: sticky; bottom: -37px; z-index: 3; margin: 0 -8px -37px; padding: 10px 8px 37px;
-    background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
-  }
-}
-/*
- * Settings ends on Reset story and Close, and that row never leaves: with the touch rows the
- * page is taller than a laptop's screen too, and at the largest text taller than any.
- */
-/* A row brought into view (by Tab, or by a scroll to it) stops above that row, not under it. */
-.tc-overlay .hw-settings-panel { scroll-padding-bottom: 120px; }
-.tc-overlay .hw-settings > .hw-row[data-split] {
-  position: sticky; bottom: -37px; z-index: 3; margin: 0 -8px -37px; padding: 10px 8px 37px;
-  background: linear-gradient(180deg, rgba(222, 204, 163, 0) 0, #decca3 12px);
-}
-
 /* ── Toasts ────────────────────────────────────────────────────────────── */
 .tc-overlay .tc-toasts .tc-toast {
   background: var(--hw-paper); color: var(--hw-ink);
@@ -219,6 +240,8 @@ const CSS = /* css */ `
 .tc-overlay:not([data-input="touch"]) .hw-key[data-for="touch"],
 .tc-overlay[data-input="touch"] .hw-key[data-for="keys"],
 .tc-overlay[data-input="touch"] .hw-key[data-for="pad"] { display: none; }
+/* The page-turn button is the thing to tap: a "Use" chip beside it names nothing on the glass. */
+.tc-overlay[data-input="touch"] .hw-turn .hw-key[data-for="touch"] { display: none; }
 .tc-overlay:not([data-input="touch"]) .hw-controls [data-col="touch"],
 .tc-overlay[data-input="touch"] .hw-controls [data-col="keys"],
 .tc-overlay[data-input="touch"] .hw-controls [data-col="pad"] { display: none; }
@@ -364,6 +387,26 @@ const CSS = /* css */ `
 }
 `;
 
+/*
+ * The finger floor, in real CSS px (not run through toFrameUnits, so a tablet's small frame
+ * unit cannot shrink it): played by touch, or on a coarse pointer, anything pressable in a panel
+ * is at least 44 px tall. A toggle's whole row is its label, so the row is the target.
+ */
+const TOUCH_FLOOR = `
+.tc-overlay[data-input="touch"] .tc-panel.hw-panel .tc-button,
+.tc-overlay[data-input="touch"] .tc-panel.hw-panel .tc-field,
+.tc-overlay[data-input="touch"] .tc-panel.hw-panel input[type="range"] { min-height: 44px; }
+.tc-overlay[data-input="touch"] .tc-panel.hw-panel .tc-button { min-width: 44px; }
+.tc-overlay[data-input="touch"] .tc-panel.hw-panel .tc-field input[type="checkbox"] { width: 28px; height: 28px; }
+@media (pointer: coarse) {
+  .tc-overlay .tc-panel.hw-panel.tc-card .tc-button,
+  .tc-overlay .tc-panel.hw-panel.tc-card .tc-field,
+  .tc-overlay .tc-panel.hw-panel.tc-card input[type="range"] { min-height: 44px; }
+  .tc-overlay .tc-panel.hw-panel.tc-card .tc-button { min-width: 44px; }
+  .tc-overlay .tc-panel.hw-panel.tc-card .tc-field input[type="checkbox"] { width: 28px; height: 28px; }
+}
+`;
+
 let injected: WeakSet<Document> | undefined;
 
 /** Inject the game stylesheet once per document (`createGame({ styles })`). */
@@ -373,7 +416,7 @@ export function ensureGameStyles(doc: Document = document): void {
   injected.add(doc);
   const el = doc.createElement('style');
   el.dataset.hw = 'game';
-  el.textContent = toFrameUnits(scaleFontSizes(CSS));
+  el.textContent = toFrameUnits(scaleFontSizes(CSS)) + TOUCH_FLOOR;
   doc.head.append(el);
 }
 

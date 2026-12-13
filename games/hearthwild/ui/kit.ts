@@ -15,6 +15,7 @@ import {
   type ToastTone,
   button as tcButton,
 } from '@thunderclap-engine/engine/ui';
+import { line } from '../content/lines';
 import type { Action } from '../game/actions';
 import type { GameCtx } from '../game/ctx';
 import { inputMode, touchLabel, touchWords } from './touch';
@@ -68,7 +69,11 @@ export function button(
  * never needs disposing.
  */
 export function keyGlyph(ctx: GameCtx, action: Action): HTMLElement {
-  const el = glyphPair(keyboardLabel(ctx, action), padLabel(ctx, action), touchLabel(action));
+  // On touch there are no key names: a blessing's button is its picture (a "1" badge would read
+  // as a key). Confirm keeps its glyph: the touch layer reads it to light the Use button for a
+  // prompt (placing a plan); the story's page turn hides it in CSS (ui/styles.ts).
+  const tapped = action.startsWith('blessing') ? null : touchLabel(action);
+  const el = glyphPair(keyboardLabel(ctx, action), padLabel(ctx, action), tapped);
   const touch = el.querySelector<HTMLElement>('[data-for="touch"]');
   if (touch) touch.dataset.act = action;
   return el;
@@ -85,7 +90,8 @@ export function keyboardLabel(ctx: GameCtx, action: Action): string | null {
 /**
  * What the hand in use presses for an action when it is not a gamepad, as plain text: the
  * keyboard key ("E"), or on touch the name on the button ("Use"; a blessing is "tap its
- * picture"). Null when there is neither.
+ * picture"). Null when there is neither. The touch layer finds the Use button's prompts by that
+ * word ("Hold Use to gather wood" lights Use as "Gather"), so it stays "Use" here.
  */
 export function keyLabel(ctx: GameCtx, action: Action): string | null {
   if (inputMode(ctx.input.lastDevice) !== 'touch') return keyboardLabel(ctx, action);
@@ -210,6 +216,76 @@ export interface PanelSpec {
   onClose?: () => void;
   initialFocus?: PanelOptions['initialFocus'];
   className?: string;
+  /**
+   * Which arrows walk the controls. Defaults to all four for a two-button question (no sliders
+   * or boxes in it), else up and down only.
+   */
+  arrowNav?: PanelOptions['arrowNav'];
+}
+
+/** The footer a panel pins: its last end or split row that holds a button. */
+const FOOT_ROWS = '.hw-row[data-end], .hw-row[data-split]';
+
+function findFoot(body: HTMLElement): HTMLElement | null {
+  const rows = body.querySelectorAll<HTMLElement>(FOOT_ROWS);
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i] as HTMLElement;
+    if (row.querySelector('button')) return row;
+  }
+  return null;
+}
+
+/**
+ * One shape for every panel: the title stays at the top, the body scrolls, and the body's last
+ * row of buttons (Close and the main action) is pinned at the foot, so nothing a player must press
+ * is ever below the screen. While there is more below, a fade and an arrow say so. Event driven
+ * (scroll, resize, content change): no per-frame work.
+ */
+function fitPanel(panel: HTMLElement, body: HTMLElement, cue: HTMLElement): void {
+  let foot: HTMLElement | null = null;
+  let queued = false;
+  const measure = (): void => {
+    queued = false;
+    if (!panel.isConnected) return;
+    const next = findFoot(body);
+    if (next !== foot) {
+      if (foot) delete foot.dataset.hwFoot;
+      foot = next;
+      if (foot) foot.dataset.hwFoot = '';
+    }
+    const footH = foot ? foot.offsetHeight : 0;
+    const pad = `${footH + 12}px`;
+    if (body.style.scrollPaddingBottom !== pad) body.style.scrollPaddingBottom = pad;
+    const more = body.scrollTop + body.clientHeight < body.scrollHeight - 4;
+    if (more !== 'more' in panel.dataset) panel.toggleAttribute('data-more', more);
+    if (more) {
+      const p = (cue.parentElement ?? panel).getBoundingClientRect();
+      const top = foot ? foot.getBoundingClientRect().top : body.getBoundingClientRect().bottom;
+      const bottom = `${Math.max(0, Math.round(p.bottom - top))}px`;
+      if (cue.style.bottom !== bottom) cue.style.bottom = bottom;
+    }
+  };
+  const queue = (): void => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(measure);
+  };
+  body.addEventListener('scroll', queue, { passive: true });
+  cue.addEventListener('click', () => {
+    body.scrollBy({ top: Math.round(body.clientHeight * 0.7), behavior: 'smooth' });
+  });
+  // Our own writes are to attributes the observer does not watch, so it never feeds itself.
+  new MutationObserver(queue).observe(body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(queue);
+    ro.observe(panel);
+    ro.observe(body);
+  }
+  queue();
 }
 
 /**
@@ -218,16 +294,34 @@ export interface PanelSpec {
  */
 export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
   ctx.sfx('chip');
-  return ctx.ui.stack.push({
+  const body = h('div', { class: 'hw-panel-body' }, spec.content);
+  const cue = h(
+    'div',
+    { class: 'hw-panel-more', 'aria-hidden': 'true' },
+    h('span', null, line('shell.panel.more')),
+  );
+  const handle = ctx.ui.stack.push({
     title: spec.title,
-    content: spec.content,
+    content: h('div', { class: 'hw-panel-frame' }, body, cue),
     modal: true,
     dismissible: true,
     closeOnBackdrop: true,
     className: `hw-panel ${spec.className ?? ''}`.trim(),
     initialFocus: spec.initialFocus,
+    arrowNav: spec.arrowNav ?? (isQuestion(body) ? 'both' : 'vertical'),
     onClose: () => spec.onClose?.(),
   });
+  // A live status line ("Set down.", "Not enough wood.") is pinned under the body with the
+  // footer, so what an action answers with is in view wherever the body is scrolled to.
+  const status = body.querySelector<HTMLElement>(':scope > * > [role="status"]');
+  if (status) cue.after(status);
+  fitPanel(handle.element, body, cue);
+  return handle;
+}
+
+/** Two buttons and nothing else to press: a question, where left and right pick the answer. */
+function isQuestion(body: HTMLElement): boolean {
+  return body.querySelectorAll('button').length === 2 && !body.querySelector('input, select');
 }
 
 export interface ConfirmSpec {
@@ -255,6 +349,7 @@ export function confirmPanel(ctx: GameCtx, spec: ConfirmSpec): PanelHandle {
     ),
     initialFocus: no,
     className: 'hw-confirm',
+    arrowNav: 'both',
   });
   return handle;
 }

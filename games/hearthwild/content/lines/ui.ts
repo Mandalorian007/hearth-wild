@@ -43,39 +43,8 @@ export const UI = {
   'ui.common.press': 'Press {key}',
   'ui.common.saved': 'Saved',
 
-  // ------------------------------------------------------------------ pause and settings
-  'ui.pause.title': 'The book is closed for a moment',
-  'ui.pause.resume': 'Back to the book',
-  'ui.pause.howto': 'How to play',
-  'ui.pause.settings': 'Settings',
-  'ui.pause.toHearth': 'Walk home to the hearth',
-  'ui.pause.toHearth.confirm': 'Leave the blight and walk home? Cleared stages stay cleared.',
-  'ui.pause.toTitle': 'Close the book',
-
-  'ui.settings.title': 'Settings',
-  'ui.settings.sound': 'Sound',
-  'ui.settings.volume.master': 'Everything',
-  'ui.settings.volume.music': 'Music',
-  'ui.settings.volume.sfx': 'Sounds',
-  'ui.settings.volume.ui': 'Page and menu sounds',
-  'ui.settings.mute': 'Mute',
-  'ui.settings.display': 'Page',
-  'ui.settings.textScale': 'Text size',
-  'ui.settings.textScale.small': 'Small',
-  'ui.settings.textScale.normal': 'Normal',
-  'ui.settings.textScale.large': 'Large',
-  'ui.settings.reducedMotion': 'Less motion',
-  'ui.settings.reducedMotion.hint': 'Stills the wobbling ink and softens page turns.',
-  'ui.settings.screenShake': 'Screen shake',
-  'ui.settings.on': 'On',
-  'ui.settings.off': 'Off',
-  'ui.settings.story': 'Story',
-  'ui.settings.reset': 'Reset story',
-  'ui.settings.reset.confirm.title': 'Reset the whole story?',
-  'ui.settings.reset.confirm.body':
-    'Your hearth, your keepers and every page you have read will be gone. This cannot be undone.',
-  'ui.settings.reset.confirm.yes': 'Reset story',
-  'ui.settings.reset.confirm.no': 'Keep my story',
+  // Pause and settings copy is the shell's own (`shell.pause.*`, `shell.settings.*` in
+  // ui/lines.ts): one place, so the two can never drift apart.
 
   // ------------------------------------------------------------------ heads-up chips
   'ui.hud.flame': 'Flame',

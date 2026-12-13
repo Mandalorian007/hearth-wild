@@ -228,9 +228,10 @@ test.describe('settings on a phone', () => {
       expect(fit.right).toBeLessThanOrEqual(844);
       expect(fit.bottom).toBeLessThanOrEqual(390);
       expect(fit.sideways).toBeLessThanOrEqual(1);
-      // Sound, Comfort, Touch, then the row that ends the page; each can be brought into view.
+      // Played by touch, Touch comes first, then Sound and Comfort, then the row that ends the
+      // page; each can be brought into view.
       const heads = await settings.locator('h3').allTextContents();
-      expect(heads).toEqual(['Sound', 'Comfort', 'Touch']);
+      expect(heads).toEqual(['Touch', 'Sound', 'Comfort']);
       const rows = settings.locator('[data-touch-settings]');
       await rows.scrollIntoViewIfNeeded();
       await expect(rows.locator('h3')).toBeInViewport();
