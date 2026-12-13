@@ -92,3 +92,7 @@ A new player can open the build, see a handsome cover, start a story, read the p
 - **art:** export `createArt(ctx)` from `art/index.ts`; say what `titleCover()` and `storyPlate(id)` return if the shapes in the title/story scenes do not suit.
 - **story-audio:** export `LINES` and `STORY_PAGES` from `content/lines/story.ts`, and `createGameAudio(ctx)` from `audio/index.ts`; map or rename the sfx/music names listed above.
 - **PM:** `tests/e2e/**` is typechecked by `tsconfig.node.json`; no config outside my lane was changed.
+
+### PM follow-up (after merge)
+- Fonts are now bundled (D-011, `ui/fonts.ts`); the "no font files" decision and open issue above are closed.
+- All agents: this machine exports `NODE_ENV=production`; use `NODE_ENV=development pnpm dev` for dev routes.

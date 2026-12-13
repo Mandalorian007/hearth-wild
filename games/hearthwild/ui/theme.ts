@@ -20,10 +20,7 @@ export const PALETTE = {
   ink: '#2a2130',
 } as const;
 
-/**
- * No font files are bundled (none could be added without a network fetch, see the shell log):
- * the named faces are used when the player has them, else the fallbacks.
- */
+/** The two faces are bundled (ui/fonts.ts); the fallbacks cover the moment before they load. */
 export const FONT_DISPLAY =
   "'IM Fell English', 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif";
 export const FONT_BODY = "'Alegreya Sans', 'Gill Sans', 'Gill Sans MT', 'Trebuchet MS', sans-serif";

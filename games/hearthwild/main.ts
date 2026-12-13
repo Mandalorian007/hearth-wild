@@ -10,6 +10,7 @@
  *   window.__hw       the game ctx
  */
 
+import './ui/fonts';
 import { createGame, installCrashScreen } from '@thunderclap-engine/engine';
 import {
   createGameCtx,
