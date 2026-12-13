@@ -10,5 +10,9 @@ _Updated by the PM._
 | art | 1 | ws/art | 🏃 |
 | rules-hearth | 1 | ws/rules-hearth | 🏃 |
 | rules-combat | 1 | ws/rules-combat | 🏃 |
-| shell | 1 | ws/shell | 🏃 |
+| shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | 🏃 |
+
+## Notes
+- This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.
+- Open from shell: gamepad paths untested on a real pad; Linux e2e flags unverified; volume sliders lack a readout (wave 3 polish).
