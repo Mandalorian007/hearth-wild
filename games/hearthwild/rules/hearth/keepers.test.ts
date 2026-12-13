@@ -4,6 +4,7 @@ import { JOB_DEFS, KEEPER_DEFS, SKILL } from '../../content/keepers';
 import { BLESSING_OF_KEEPER, JOBS_OF_KEEPER, KEEPERS } from '../types';
 import { addKeeper, addLoot, placePlan, setPin } from './actions';
 import { createHearth, keeperOf, nestOf, WORK_DAY } from './core';
+import { simulateAway } from './report';
 import { blessingStatus, expeditionKit, keeperTargetPos, ledgerRows } from './selectors';
 import { auditBooks, build, clear, days, home, nestAll, run, runTo, waitingAll } from './testkit';
 import type { HearthEvent, HearthState } from './types';
@@ -45,6 +46,7 @@ describe('addKeeper', () => {
       effectiveTier: 1,
       dimmed: false,
       reason: null,
+      mended: false,
     });
     expect(blessingStatus(state, 'grubble')).toBeNull();
   });
@@ -150,6 +152,70 @@ describe('rest', () => {
     const state = home(['twigjack']);
     days(state, 1);
     expect(blessingStatus(state, 'twigjack')?.reason).toBe('hungry');
+  });
+});
+
+describe('the mending bench', () => {
+  it('makes a hungry keeper’s blessing whole at dawn, until it next goes without', () => {
+    const state = home(['twigjack']);
+    nestAll(state);
+    build(state, 'mendingBench');
+    runTo(state, HEARTH.duskAt);
+    // Supper was missed: dim through the night, bench or no bench.
+    expect(blessingStatus(state, 'twigjack')).toMatchObject({ dimmed: true, mended: false });
+    runTo(state, 0);
+    expect(blessingStatus(state, 'twigjack')).toEqual({
+      blessing: 'galeStep',
+      tier: 1,
+      effectiveTier: 1,
+      dimmed: false,
+      reason: 'hungry',
+      mended: true,
+    });
+    // The keeper itself is no better off: still hungry, still slow, and the ledger says so.
+    expect(ledgerRows(state)[0]!.state.id).toBe('state.hungry');
+    runTo(state, HEARTH.duskAt);
+    expect(blessingStatus(state, 'twigjack')).toMatchObject({ dimmed: true, mended: false });
+  });
+
+  it('mends a tired keeper’s blessing too, and carries it whole in the kit', () => {
+    const state = home(['twigjack', 'tumblemoss'], { berries: 30 });
+    keeperOf(state, 'tumblemoss')!.skill = SKILL.tier3;
+    build(state, 'mendingBench');
+    runTo(state, 0);
+    expect(keeperOf(state, 'tumblemoss')).toMatchObject({ rested: false, mended: true });
+    expect(blessingStatus(state, 'tumblemoss')).toMatchObject({
+      tier: 3,
+      effectiveTier: 3,
+      dimmed: false,
+      reason: 'tired',
+      mended: true,
+    });
+  });
+
+  it('does nothing until it is built, and nothing for a keeper who is cared for', () => {
+    const state = home(['twigjack'], { berries: 30 });
+    runTo(state, 0);
+    expect(blessingStatus(state, 'twigjack')).toMatchObject({ dimmed: true, mended: false });
+    nestAll(state);
+    build(state, 'mendingBench');
+    days(state, 1);
+    expect(blessingStatus(state, 'twigjack')).toMatchObject({
+      dimmed: false,
+      reason: null,
+      mended: false,
+    });
+  });
+
+  it('keeps the homecoming report true: no line says a mended blessing is dimmer', () => {
+    const state = home(['twigjack']);
+    build(state, 'mendingBench');
+    const report = simulateAway(state, 2);
+    expect(blessingStatus(state, 'twigjack')).toMatchObject({ dimmed: false, mended: true });
+    expect(report.lines.some((l) => l.id === 'home.hungry' || l.id === 'home.tired')).toBe(false);
+    const bare = home(['twigjack']);
+    const told = simulateAway(bare, 2);
+    expect(told.lines.some((l) => l.id === 'home.hungry')).toBe(true);
   });
 });
 

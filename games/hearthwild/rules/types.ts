@@ -144,14 +144,18 @@ export interface CarriedBlessing {
   dimmed: boolean;
 }
 
+/** Gear made at the hearth: the lantern staff, the cloak and the pack. */
+export const GEAR = ['staff', 'cloak', 'pack'] as const;
+export type GearId = (typeof GEAR)[number];
+
 /**
  * What the hearth hands the traveller for an expedition (C2 → C3).
- * Built by `expeditionKit(hearth)`; consumed by `createCombat`.
+ * Built by `kitFromHearth(hearth, progress)` (rules/kit.ts); consumed by `createCombat`.
  */
 export interface ExpeditionKit {
   /** Lantern flame capacity (base 100 + cloak). */
   maxFlame: number;
-  /** Staff step: 0 untempered, 1 bound, 2–4 forge-lit I–III. */
+  /** Staff step: 0 untempered, 1 bound, 2–3 forge-lit I–II. */
   staffLevel: number;
   /** Carried blessings by slot; `null` is an open but empty slot. Length = open slots. */
   loadout: (CarriedBlessing | null)[];

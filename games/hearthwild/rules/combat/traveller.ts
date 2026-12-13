@@ -415,7 +415,13 @@ export function stepTraveller(s: CombatState, input: CombatInput, dt: number): v
     t.comboWindow = tickDown(t.comboWindow, dt);
     if (t.comboWindow === 0) t.comboNext = 0;
   }
-  for (const slot of t.slots) if (slot) slot.cooldown = tickDown(slot.cooldown, dt);
+  for (const slot of t.slots) {
+    if (!slot) continue;
+    // Stone Skin only starts to come back once its shell has cracked or faded, so the
+    // traveller is never under stone without a break (economy: it made late stages trivial).
+    if (slot.blessing === 'stoneSkin' && t.shieldHits > 0) continue;
+    slot.cooldown = tickDown(slot.cooldown, dt);
+  }
   if (t.shieldT > 0) {
     t.shieldT = tickDown(t.shieldT, dt);
     if (t.shieldT === 0 && t.shieldHits > 0) {

@@ -1,10 +1,11 @@
 /**
  * Stage data for the road (game-design §3): three stages per region (two glades and the
  * Warden's ground) and two for the Ringworks (the yard and the Ringwright).
- * Also the kit a traveller is expected to carry at each point of the story, which is what
- * the headless bot proves every stage against.
+ * Also the one table of what the road yields (`REGION_NODES`, `REGION_LIGHT`). The kit a
+ * traveller carries is not stated here: it is whatever the hearth made (`rules/kit.ts`), and
+ * `rules/campaign.ts` plays the whole game to prove every stage against it.
  */
-import type { DestinationId, ExpeditionKit, RegionId, ResourceId } from '../rules/types';
+import type { DestinationId, RegionId, ResourceId, Stock } from '../rules/types';
 import { REGIONS } from '../rules/types';
 import type { HollowKind } from './enemies';
 import type { WardenId } from './wardens';
@@ -150,8 +151,8 @@ interface StageSpec {
   width?: number;
   height?: number;
   encounters: EncounterDef[];
-  /** Two resources: the first is the main one the next building needs. */
-  loot: readonly [ResourceId, ResourceId] | null;
+  /** The stage's gather nodes, in order (see `REGION_NODES`). */
+  loot: readonly NodeYield[] | null;
   brambles?: BrambleDef[];
   puddles?: CircleDef[];
   hints?: HintDef[];
@@ -178,14 +179,19 @@ function stage(destination: DestinationId, index: number, spec: StageSpec): Stag
   ];
   const obstacles = scatter(seed * 7 + 1, spec.rocks ?? 7, width, height, keepOut, [46, 88]);
   const nodes: NodeDef[] = spec.loot
-    ? scatter(seed * 13 + 5, 4, width, height, [...keepOut, ...obstacles], [30, 30]).map(
-        (c, i) => ({
-          x: c.x,
-          y: c.y,
-          resource: spec.loot![i < 3 ? 0 : 1],
-          amount: 2,
-        }),
-      )
+    ? scatter(
+        seed * 13 + 5,
+        spec.loot.length,
+        width,
+        height,
+        [...keepOut, ...obstacles],
+        [30, 30],
+      ).map((c, i) => ({
+        x: c.x,
+        y: c.y,
+        resource: spec.loot![i]![0],
+        amount: spec.loot![i]![1],
+      }))
     : [];
   return {
     id: `${destination}-${index + 1}`,
@@ -224,31 +230,73 @@ function wardenStage(
   });
 }
 
+/** One gather node: what it holds and how much. */
+export type NodeYield = readonly [resource: ResourceId, amount: number];
+
 /**
- * What the nodes of each region give: the material the *next* hearth building needs, so its
- * cost is reachable before the keeper that produces it has come home (game-design §5).
+ * The one table of what the road hands out (economy). These are the gather nodes of *every*
+ * stage of a region (three stages a region), so a region gives three times its row. They are
+ * the material the *next* hearth building needs, so its cost is reachable before the keeper
+ * that produces it has come home (game-design §5). The stage nodes are built from this and
+ * `regionLoot` adds them back up; nothing else states a yield.
  */
-export const REGION_LOOT: Record<RegionId, readonly [ResourceId, ResourceId]> = {
-  highDraught: ['wood', 'stone'], // nest, sawmill
-  greenwake: ['fibre', 'wood'], // garden bed
-  lowFens: ['wood', 'stone'], // still
-  shalefall: ['stone', 'fibre'], // quarry
-  cinderSteps: ['ore', 'stone'], // forge
-  stormfield: ['ore', 'wood'], // dynamo, lamps
+export const REGION_NODES: Record<RegionId, readonly NodeYield[]> = {
+  // Nest and sawmill (16 wood, 6 stone), with wood left to start the garden bed.
+  highDraught: [
+    ['wood', 3],
+    ['wood', 2],
+    ['wood', 2],
+    ['stone', 2],
+  ],
+  // Garden bed, the bound staff and the cloak.
+  greenwake: [
+    ['fibre', 2],
+    ['fibre', 2],
+    ['fibre', 2],
+    ['wood', 2],
+  ],
+  // Still.
+  lowFens: [
+    ['wood', 2],
+    ['wood', 2],
+    ['stone', 2],
+    ['stone', 2],
+  ],
+  // Quarry, and stone toward the forge.
+  shalefall: [
+    ['stone', 2],
+    ['stone', 2],
+    ['stone', 2],
+    ['fibre', 2],
+  ],
+  // Forge (6 ore), ore to smelt, and the first ingots to temper the staff.
+  cinderSteps: [
+    ['ore', 2],
+    ['ore', 2],
+    ['ore', 2],
+    ['ingots', 2],
+  ],
+  // Dynamo, mending bench and the last tempering.
+  stormfield: [
+    ['ingots', 2],
+    ['ingots', 2],
+    ['ingots', 2],
+    ['ore', 2],
+  ],
 };
 
 export const STAGES: Record<DestinationId, readonly StageDef[]> = {
   // 1. Wind. Teaches telegraphs and the sidestep, then eating and Flits, then a Warden.
   highDraught: [
     stage('highDraught', 0, {
-      loot: REGION_LOOT.highDraught,
+      loot: REGION_NODES.highDraught,
       maxAttackers: 1,
       encounters: [enc(900, 850, 's'), enc(1700, 700, 's s', 's'), enc(2450, 900, 's s', 's s')],
       hints: [{ x: 900, y: 850, radius: 520, id: 'hint.sidestep' }],
     }),
     stage('highDraught', 1, {
-      loot: REGION_LOOT.highDraught,
-      maxAttackers: 3,
+      loot: REGION_NODES.highDraught,
+      maxAttackers: 2,
       encounters: [
         enc(880, 760, 'f f f', 'f f'),
         enc(1650, 950, 's s', 's f f'),
@@ -259,16 +307,16 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
         { x: 1650, y: 950, radius: 520, id: 'hint.eat' },
       ],
     }),
-    wardenStage('highDraught', 2, 'gale', 's f f f', {
-      loot: REGION_LOOT.highDraught,
-      maxAttackers: 3,
+    wardenStage('highDraught', 2, 'gale', 's f f', {
+      loot: REGION_NODES.highDraught,
+      maxAttackers: 2,
       hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.warden' }],
     }),
   ],
   // 2. Leaf. A bramble strip only Gale Step crosses quickly; Flit swarms; Spitters.
   greenwake: [
     stage('greenwake', 0, {
-      loot: REGION_LOOT.greenwake,
+      loot: REGION_NODES.greenwake,
       maxAttackers: 3,
       brambles: [{ x: 1180, y: 0, w: 380, h: 1700 }],
       encounters: [
@@ -279,7 +327,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       hints: [{ x: 1100, y: 850, radius: 900, id: 'hint.bramble' }],
     }),
     stage('greenwake', 1, {
-      loot: REGION_LOOT.greenwake,
+      loot: REGION_NODES.greenwake,
       maxAttackers: 3,
       brambles: [{ x: 1900, y: 500, w: 300, h: 700 }],
       encounters: [
@@ -290,14 +338,14 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       hints: [{ x: 850, y: 900, radius: 520, id: 'hint.spitter' }],
     }),
     wardenStage('greenwake', 2, 'briar', 'p s s', {
-      loot: REGION_LOOT.greenwake,
+      loot: REGION_NODES.greenwake,
       maxAttackers: 3,
     }),
   ],
   // 3. Water. Standing puddles; the Wick ("snuff the cold light").
   lowFens: [
     stage('lowFens', 0, {
-      loot: REGION_LOOT.lowFens,
+      loot: REGION_NODES.lowFens,
       maxAttackers: 3,
       puddles: [
         { x: 1300, y: 600, r: 150 },
@@ -311,7 +359,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       hints: [{ x: 900, y: 850, radius: 520, id: 'hint.wick' }],
     }),
     stage('lowFens', 1, {
-      loot: REGION_LOOT.lowFens,
+      loot: REGION_NODES.lowFens,
       maxAttackers: 3,
       puddles: [
         { x: 1250, y: 1000, r: 160 },
@@ -324,7 +372,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       ],
     }),
     wardenStage('lowFens', 2, 'sluice', 'w s s p', {
-      loot: REGION_LOOT.lowFens,
+      loot: REGION_NODES.lowFens,
       maxAttackers: 3,
       puddles: [
         { x: 1500, y: 450, r: 150 },
@@ -336,7 +384,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
   // 4. Stone. The Brute; plated Hollows; a shell to crack.
   shalefall: [
     stage('shalefall', 0, {
-      loot: REGION_LOOT.shalefall,
+      loot: REGION_NODES.shalefall,
       maxAttackers: 3,
       encounters: [
         enc(900, 850, 'b', 's s'),
@@ -346,7 +394,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       hints: [{ x: 900, y: 850, radius: 520, id: 'hint.brute' }],
     }),
     stage('shalefall', 1, {
-      loot: REGION_LOOT.shalefall,
+      loot: REGION_NODES.shalefall,
       maxAttackers: 3,
       encounters: [
         enc(880, 800, 'b p', 's s p'),
@@ -355,7 +403,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       ],
     }),
     wardenStage('shalefall', 2, 'cairn', 'w b', {
-      loot: REGION_LOOT.shalefall,
+      loot: REGION_NODES.shalefall,
       maxAttackers: 3,
       hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.shell' }],
     }),
@@ -363,8 +411,8 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
   // 5. Fire. Mixed packs; ground that burns where attacks land.
   cinderSteps: [
     stage('cinderSteps', 0, {
-      loot: REGION_LOOT.cinderSteps,
-      maxAttackers: 3,
+      loot: REGION_NODES.cinderSteps,
+      maxAttackers: 4,
       encounters: [
         enc(900, 820, 's s p p', 'b'),
         enc(1700, 900, 'b f f f', 's s p'),
@@ -372,7 +420,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       ],
     }),
     stage('cinderSteps', 1, {
-      loot: REGION_LOOT.cinderSteps,
+      loot: REGION_NODES.cinderSteps,
       maxAttackers: 4,
       encounters: [
         enc(880, 880, 'f f f s s', 'p p s'),
@@ -380,15 +428,15 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
         enc(2450, 880, 'b s s', 'f f f p', 'b p'),
       ],
     }),
-    wardenStage('cinderSteps', 2, 'ashmother', 'b p p', {
-      loot: REGION_LOOT.cinderSteps,
+    wardenStage('cinderSteps', 2, 'ashmother', 'b p', {
+      loot: REGION_NODES.cinderSteps,
       maxAttackers: 3,
     }),
   ],
   // 6. Spark. Mixed packs; broken Hollows discharge.
   stormfield: [
     stage('stormfield', 0, {
-      loot: REGION_LOOT.stormfield,
+      loot: REGION_NODES.stormfield,
       maxAttackers: 4,
       encounters: [
         enc(900, 850, 'f f f s s', 'p p s'),
@@ -397,7 +445,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       ],
     }),
     stage('stormfield', 1, {
-      loot: REGION_LOOT.stormfield,
+      loot: REGION_NODES.stormfield,
       maxAttackers: 4,
       encounters: [
         enc(880, 800, 'b b', 's s p p'),
@@ -406,7 +454,7 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
       ],
     }),
     wardenStage('stormfield', 2, 'glass', 'w s s p p', {
-      loot: REGION_LOOT.stormfield,
+      loot: REGION_NODES.stormfield,
       maxAttackers: 3,
       hints: [{ x: 1800, y: 800, radius: 640, id: 'hint.chain' }],
     }),
@@ -415,9 +463,9 @@ export const STAGES: Record<DestinationId, readonly StageDef[]> = {
   ringworks: [
     stage('ringworks', 0, {
       loot: null,
-      maxAttackers: 4,
+      maxAttackers: 5,
       encounters: [
-        enc(900, 850, 'b s s f f f', 'p p s s'),
+        enc(900, 850, 'b s s f f f', 'p p s s', 'f f f s s'),
         enc(1700, 800, 'w p p s s', 'b b'),
         enc(2480, 850, 'b b', 'f f f p p', 'w s s s b'),
       ],
@@ -443,78 +491,26 @@ export function stageById(id: string): StageDef | undefined {
   return ALL_STAGES.find((s) => s.id === id);
 }
 
+/** Everything there is to gather on the way to `destination`: the sum of its stage nodes. */
+export function regionLoot(destination: DestinationId): Partial<Stock> {
+  const loot: Partial<Stock> = {};
+  for (const stage of STAGES[destination]) {
+    for (const n of stage.nodes) loot[n.resource] = (loot[n.resource] ?? 0) + n.amount;
+  }
+  return loot;
+}
+
 /**
- * The kit a traveller is expected to carry at each point of the story (a sensible, not a
- * perfect, hearth). The bot must win every stage with exactly this; a better hearth only helps.
+ * Light a whole expedition usually returns (the middle of what the bot brings home; the
+ * campaign test holds the real figure to within a band of this). Used wherever the road
+ * is not actually played.
  */
-export const EXPECTED_KIT: Record<DestinationId, ExpeditionKit> = {
-  // No keeper yet: the lantern, the sidestep and a pack of berries.
-  highDraught: { maxFlame: 100, staffLevel: 0, loadout: [], berries: 4, tonics: 0 },
-  // Twigjack is home: one slot.
-  greenwake: {
-    maxFlame: 100,
-    staffLevel: 0,
-    loadout: [{ blessing: 'galeStep', tier: 1, dimmed: false }],
-    berries: 4,
-    tonics: 0,
-  },
-  // Rank 2: two slots; a bound staff.
-  lowFens: {
-    maxFlame: 100,
-    staffLevel: 1,
-    loadout: [
-      { blessing: 'galeStep', tier: 1, dimmed: false },
-      { blessing: 'rootSnare', tier: 1, dimmed: false },
-    ],
-    berries: 4,
-    tonics: 0,
-  },
-  // Pailican is home: tonics, a mosswoven cloak, Gale Step at tier II.
-  shalefall: {
-    maxFlame: 120,
-    staffLevel: 1,
-    loadout: [
-      { blessing: 'galeStep', tier: 2, dimmed: false },
-      { blessing: 'tideWall', tier: 1, dimmed: false },
-    ],
-    berries: 4,
-    tonics: 2,
-  },
-  // Rank 4: three slots.
-  cinderSteps: {
-    maxFlame: 120,
-    staffLevel: 1,
-    loadout: [
-      { blessing: 'galeStep', tier: 2, dimmed: false },
-      { blessing: 'tideWall', tier: 1, dimmed: false },
-      { blessing: 'stoneSkin', tier: 1, dimmed: false },
-    ],
-    berries: 4,
-    tonics: 2,
-  },
-  // The forge is lit: a forge-lit staff, Kiln Breath.
-  stormfield: {
-    maxFlame: 140,
-    staffLevel: 2,
-    loadout: [
-      { blessing: 'galeStep', tier: 2, dimmed: false },
-      { blessing: 'tideWall', tier: 2, dimmed: false },
-      { blessing: 'kilnBreath', tier: 1, dimmed: false },
-    ],
-    berries: 4,
-    tonics: 2,
-  },
-  // Rank 6: four slots, the early keepers near mastery.
-  ringworks: {
-    maxFlame: 160,
-    staffLevel: 3,
-    loadout: [
-      { blessing: 'galeStep', tier: 3, dimmed: false },
-      { blessing: 'tideWall', tier: 2, dimmed: false },
-      { blessing: 'kilnBreath', tier: 2, dimmed: false },
-      { blessing: 'chainSpark', tier: 1, dimmed: false },
-    ],
-    berries: 5,
-    tonics: 3,
-  },
+export const REGION_LIGHT: Record<DestinationId, number> = {
+  highDraught: 28,
+  greenwake: 36,
+  lowFens: 43,
+  shalefall: 39,
+  cinderSteps: 43,
+  stormfield: 56,
+  ringworks: 43,
 };

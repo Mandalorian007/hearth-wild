@@ -130,15 +130,18 @@ export const HOLLOW_RULES = {
   platedFactor: 0.6,
 } as const;
 
-/** How much tougher Hollows are along the road (the hearth makes you stronger too). */
-export const HOLLOW_SCALE: Record<DestinationId, { hp: number; damage: number }> = {
-  highDraught: { hp: 1, damage: 1 },
-  greenwake: { hp: 1, damage: 1 },
-  lowFens: { hp: 1.1, damage: 1.1 },
-  shalefall: { hp: 1.2, damage: 1.15 },
-  cinderSteps: { hp: 1.3, damage: 1.25 },
-  stormfield: { hp: 1.45, damage: 1.35 },
-  ringworks: { hp: 1.6, damage: 1.45 },
+/**
+ * How much tougher Hollows are along the road (the hearth makes you stronger too). `pause`
+ * scales the wait between one Hollow's attacks: below 1 the pack presses harder.
+ */
+export const HOLLOW_SCALE: Record<DestinationId, { hp: number; damage: number; pause: number }> = {
+  highDraught: { hp: 1, damage: 0.8, pause: 1.25 },
+  greenwake: { hp: 1, damage: 1, pause: 1.2 },
+  lowFens: { hp: 1.1, damage: 1.1, pause: 1 },
+  shalefall: { hp: 1.2, damage: 1.15, pause: 0.85 },
+  cinderSteps: { hp: 1.3, damage: 1.25, pause: 0.75 },
+  stormfield: { hp: 1.45, damage: 1.35, pause: 1 },
+  ringworks: { hp: 1.8, damage: 1.7, pause: 0.45 },
 };
 
 export const TWISTS = ['gusts', 'thorns', 'puddles', 'plated', 'cinders', 'discharge'] as const;

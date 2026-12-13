@@ -1,8 +1,8 @@
 /** Gear made at the hearth: lantern staff, cloak, pack (rules-hearth). Data only. */
-import type { BuildingId, KeeperId, Stock } from '../rules/types';
+import type { BuildingId, GearId, KeeperId, Stock } from '../rules/types';
 
-export const GEAR = ['staff', 'cloak', 'pack'] as const;
-export type GearId = (typeof GEAR)[number];
+// `GearId` lives with the other shared ids in rules/types.ts; re-exported so nothing breaks.
+export { GEAR, type GearId } from '../rules/types';
 
 export interface GearLevelDef {
   cost: Partial<Stock>;
@@ -19,7 +19,9 @@ export interface GearLevelDef {
 
 /** `GEAR_DEFS[gear][level - 1]` is the step that reaches `level`. Level 0 is what you set out with. */
 export const GEAR_DEFS: Record<GearId, readonly GearLevelDef[]> = {
-  // 1 bound staff (workbench at the sawmill), 2–4 forge-lit I–III (ingots, tempered overnight).
+  // 1 bound staff (workbench at the sawmill), 2–3 forge-lit I–II (ingots, tempered overnight).
+  // There is no forge-lit III: the forge only comes home after the Cinder Steps, so a third
+  // tempering could never be finished before the last page (economy, proven in campaign.test).
   staff: [
     {
       cost: { wood: 6, fibre: 4 },
@@ -38,7 +40,6 @@ export const GEAR_DEFS: Record<GearId, readonly GearLevelDef[]> = {
       value: 2,
     },
     { cost: { ingots: 8 }, effort: 130, maker: 'kilnback', at: 'forge', atLevel: 1, value: 3 },
-    { cost: { ingots: 12 }, effort: 180, maker: 'kilnback', at: 'forge', atLevel: 2, value: 4 },
   ],
   // 1 travelling cloak, 2–3 mosswoven I–II.
   cloak: [

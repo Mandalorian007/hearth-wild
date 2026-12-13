@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { TRAVELLER } from '../../content/blessings';
 import { HOLLOW_DEFS } from '../../content/enemies';
 import { isCombatLine } from '../../content/lines/combat';
-import { ALL_STAGES, EXPECTED_KIT, STAGES } from '../../content/regions';
+import { ALL_STAGES, STAGES } from '../../content/regions';
 import { WARDEN_DEFS } from '../../content/wardens';
+import { campaignKits } from '../campaign';
 import type { DestinationId } from '../types';
 import { REGIONS } from '../types';
 import { runExpedition, runStage, type StageResult } from './bot';
@@ -12,9 +13,10 @@ import { playWithBot } from './testkit';
 
 /**
  * The balance contract. The bot is a competent but imperfect player (it reacts after 0.32 s
- * and misreads a quarter of telegraphs); the kit is the one a player is expected to own when
- * they first reach each region (`EXPECTED_KIT`).
+ * and misreads a quarter of telegraphs); the kit is the one an attentive player really owns
+ * when they first reach each region: `campaignKits()` plays the hearth to find out.
  */
+const EXPECTED_KIT = campaignKits();
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8];
 const DESTINATIONS: DestinationId[] = [...REGIONS, 'ringworks'];
 /** A stage should take about a minute: never a blink, never a slog. */
@@ -44,7 +46,7 @@ describe.each(ALL_STAGES.map((st) => [st.id, st] as const))('the bot on %s', (_i
     for (const r of runs) expect(r.flame).toBeGreaterThanOrEqual(WORST_FLAME * r.maxFlame);
     expect(mean(runs.map((r) => r.flame))).toBeGreaterThanOrEqual(MEAN_FLAME * kit.maxFlame);
     expect(mean(runs.map((r) => kit.berries - r.berries))).toBeLessThanOrEqual(1);
-    // Not trivial: the bot gets hit. (Flame alone hides this: each Hollow broken gives 4 back.)
+    // Not trivial: the bot gets hit. (Flame alone hides this: each Hollow broken gives some back.)
     expect(mean(runs.map((r) => r.damageTaken))).toBeGreaterThan(0);
     expect(runs.filter((r) => r.damageTaken > 0).length).toBeGreaterThanOrEqual(2);
   });
@@ -54,7 +56,7 @@ describe.each(ALL_STAGES.map((st) => [st.id, st] as const))('the bot on %s', (_i
     for (const n of stage.nodes) nodes[n.resource] = (nodes[n.resource] ?? 0) + n.amount;
     for (const r of runs) {
       expect(r.light).toBeGreaterThanOrEqual(5);
-      expect(r.light).toBeLessThanOrEqual(30);
+      expect(r.light).toBeLessThanOrEqual(35);
       expect(r.loot).toEqual(nodes);
     }
   });

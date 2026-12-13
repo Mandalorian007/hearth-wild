@@ -281,6 +281,9 @@ function avoid(bot: Bot, s: CombatState, input: CombatInput, speed: number): voi
   }
 }
 
+/** How wide the bot walks round the way out while there is still something to gather. */
+const EXIT_BERTH = 100;
+
 /** Nothing to fight: follow the path, gather, give the ring back, leave. */
 function wander(bot: Bot, s: CombatState, input: CombatInput): void {
   const t = s.traveller;
@@ -336,14 +339,19 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
   if (d <= stopAt) return;
   dx /= d;
   dy /= d;
-  // Lean round rocks that are in the way.
-  for (const o of s.stage.obstacles) {
+  // Lean round rocks that are in the way; and, with goods still to gather, round the way
+  // out too (walking through it would end the stage and leave them behind).
+  const rocks = s.stage.obstacles;
+  const roundExit = s.status === 'cleared' && (gx !== s.stage.exit.x || gy !== s.stage.exit.y);
+  for (let i = roundExit ? -1 : 0; i < rocks.length; i++) {
+    const o = i < 0 ? s.stage.exit : rocks[i]!;
+    const r = i < 0 ? EXIT_BERTH : rocks[i]!.r;
     const ox = o.x - t.x;
     const oy = o.y - t.y;
     const along = ox * dx + oy * dy;
-    if (along < 0 || along > o.r + 150) continue;
+    if (along < 0 || along > r + 150) continue;
     const side = -ox * dy + oy * dx;
-    if (Math.abs(side) > o.r + t.radius + 14) continue;
+    if (Math.abs(side) > r + t.radius + 14) continue;
     const turn = side >= 0 ? -1 : 1;
     dx += -dy * turn * 0.9;
     dy += dx * turn * 0.9;
@@ -360,6 +368,12 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
     if (gale >= 0) input.blessing = gale;
   }
   avoid(bot, s, input, TRAVELLER.speed);
+  // Already standing in a thorn patch with nowhere clear to step: walk out through it
+  // instead of waiting by the way out until the way takes it (and the goods stay behind).
+  if (input.moveX === 0 && input.moveY === 0 && s.status === 'cleared') {
+    input.moveX = dx;
+    input.moveY = dy;
+  }
 }
 
 export interface StageResult {

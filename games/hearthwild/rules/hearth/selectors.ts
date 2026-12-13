@@ -59,20 +59,23 @@ export function openSlots(state: HearthState): number {
 
 /**
  * A keeper's blessing as it stands: tier from mastery, dimmed one tier (never below I)
- * while the keeper is hungry or unrested. Null if that keeper is not at the hearth.
+ * while the keeper is hungry or unrested, unless a mending bench made it whole at dawn.
+ * Null if that keeper is not at the hearth.
  */
 export function blessingStatus(state: HearthState, keeper: KeeperId): BlessingStatus | null {
   const k = keeperOf(state, keeper);
   if (!k) return null;
   const tier = tierOfSkill(k.skill);
   const reason = !k.fed ? 'hungry' : !k.rested ? 'tired' : null;
-  const dimmed = reason !== null;
+  const mended = reason !== null && k.mended === true;
+  const dimmed = reason !== null && !mended;
   return {
     blessing: BLESSING_OF_KEEPER[keeper],
     tier,
     effectiveTier: dimmed && tier > 1 ? ((tier - 1) as 1 | 2) : tier,
     dimmed,
     reason,
+    mended,
   };
 }
 

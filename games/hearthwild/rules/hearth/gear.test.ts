@@ -186,6 +186,7 @@ describe('the expedition kit', () => {
       effectiveTier: 2,
       dimmed: true,
       reason: 'hungry',
+      mended: false,
     });
     expect(blessingStatus(state, 'twigjack')?.reason).toBe('tired');
     expect(blessingStatus(state, 'kilnback')).toBeNull();

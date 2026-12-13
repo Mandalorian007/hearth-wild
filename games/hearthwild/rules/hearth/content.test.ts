@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { GEAR, GEAR_DEFS } from '../../content/gear';
 import {
-  EXPECTED_REGION_LOOT,
   GRID,
   HEARTH,
   HEARTHSTONE_CLEARING,
@@ -24,6 +23,7 @@ import {
   PLAN_BLURBS,
   RESOURCE_NAMES,
 } from '../../content/lines/hearth';
+import { regionLoot } from '../../content/regions';
 import {
   BLESSINGS,
   BUILDINGS,
@@ -142,7 +142,7 @@ describe('hearth content', () => {
     const known = new Set<string>(['berries', 'wood', 'stone', 'fibre']); // the meadow's own nodes
     const knownAfter: Set<string>[] = [];
     REGIONS.forEach((region, i) => {
-      for (const res of Object.keys(EXPECTED_REGION_LOOT[region])) known.add(res);
+      for (const res of Object.keys(regionLoot(region))) known.add(res);
       for (const res of makes[KEEPERS[i]!]!) known.add(res);
       knownAfter.push(new Set(known));
     });
@@ -166,7 +166,7 @@ describe('hearth content', () => {
   });
 
   it("lets the first keeper's building be bought with the first region's loot alone", () => {
-    const loot = EXPECTED_REGION_LOOT.highDraught;
+    const loot = regionLoot('highDraught');
     for (const [res, n] of Object.entries(BUILDING_DEFS.sawmill.cost)) {
       expect(loot[res as keyof typeof loot] ?? 0).toBeGreaterThanOrEqual(n);
     }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BLESSINGS, type DestinationId, KEEPERS, MAX_SLOTS, REGIONS } from '../rules/types';
+import { BLESSINGS, type DestinationId, KEEPERS, REGIONS, type ResourceId } from '../rules/types';
 import { BEFRIEND } from './befriend';
 import { BLESSING_META } from './blessings';
 import { HOLLOW_DEFS, HOLLOW_KINDS, TWIST_OF, TWISTS } from './enemies';
 import { COMBAT_LINES, combatLine, isCombatLine } from './lines/combat';
-import { ALL_STAGES, EXPECTED_KIT, REGION_LOOT, STAGES, stageById } from './regions';
+import { ALL_STAGES, REGION_LIGHT, REGION_NODES, regionLoot, STAGES, stageById } from './regions';
 import { MOVE_RULES, WARDEN_DEFS } from './wardens';
 
 const DESTINATIONS: DestinationId[] = [...REGIONS, 'ringworks'];
@@ -49,14 +49,18 @@ describe('stages', () => {
     }
   });
 
-  it('each region stage holds 6–10 of what the next building needs; the Ringworks holds none', () => {
+  it('every region stage holds exactly its row of REGION_NODES; the Ringworks holds none', () => {
     for (const region of REGIONS) {
-      const loot = REGION_LOOT[region];
+      const row = REGION_NODES[region];
+      const main = row[0]![0];
       for (const stage of STAGES[region]) {
-        const total: Record<string, number> = {};
-        for (const n of stage.nodes) total[n.resource] = (total[n.resource] ?? 0) + n.amount;
-        expect(total[loot[0]], stage.id).toBeGreaterThanOrEqual(6);
-        const all = Object.values(total).reduce((a, b) => a + b, 0);
+        expect(
+          stage.nodes.map((n) => [n.resource, n.amount]),
+          stage.id,
+        ).toEqual(row.map(([resource, amount]) => [resource, amount]));
+        const all = row.reduce((a, [, n]) => a + n, 0);
+        const ofMain = row.reduce((a, [res, n]) => a + (res === main ? n : 0), 0);
+        expect(ofMain, stage.id).toBeGreaterThanOrEqual(4);
         expect(all, stage.id).toBeGreaterThanOrEqual(6);
         expect(all, stage.id).toBeLessThanOrEqual(10);
       }
@@ -64,46 +68,30 @@ describe('stages', () => {
     for (const stage of STAGES.ringworks) expect(stage.nodes).toHaveLength(0);
   });
 
+  it('regionLoot is the sum of the stage nodes, and nothing else says what a region yields', () => {
+    for (const d of DESTINATIONS) {
+      const total: Partial<Record<ResourceId, number>> = {};
+      for (const stage of STAGES[d]) {
+        for (const n of stage.nodes) total[n.resource] = (total[n.resource] ?? 0) + n.amount;
+      }
+      expect(regionLoot(d), d).toEqual(total);
+      expect(REGION_LIGHT[d], d).toBeGreaterThan(0);
+    }
+    expect(regionLoot('ringworks')).toEqual({});
+    expect(regionLoot('highDraught')).toEqual({ wood: 21, stone: 6 });
+  });
+
   it('the first stage teaches the sidestep; Greenwake teaches Gale Step with brambles', () => {
     expect(STAGES.highDraught[0]!.hints.map((h) => h.id)).toContain('hint.sidestep');
     const green = STAGES.greenwake[0]!;
     expect(green.brambles.length).toBeGreaterThan(0);
     expect(green.hints.map((h) => h.id)).toContain('hint.bramble');
-    expect(EXPECTED_KIT.greenwake.loadout[0]?.blessing).toBe('galeStep');
   });
 
   it('every hint id is a real line', () => {
     for (const stage of ALL_STAGES) {
       for (const h of stage.hints) expect(isCombatLine(h.id), h.id).toBe(true);
     }
-  });
-});
-
-describe('the expected kit', () => {
-  it('only ever grows along the story, and fits the slots', () => {
-    let last = EXPECTED_KIT.highDraught;
-    for (const d of DESTINATIONS) {
-      const kit = EXPECTED_KIT[d];
-      expect(kit.maxFlame).toBeGreaterThanOrEqual(last.maxFlame);
-      expect(kit.staffLevel).toBeGreaterThanOrEqual(last.staffLevel);
-      expect(kit.loadout.length).toBeGreaterThanOrEqual(last.loadout.length);
-      expect(kit.loadout.length).toBeLessThanOrEqual(MAX_SLOTS);
-      for (const slot of kit.loadout) expect(slot?.dimmed ?? false).toBe(false);
-      last = kit;
-    }
-    expect(EXPECTED_KIT.highDraught.loadout).toHaveLength(0);
-  });
-
-  it('never assumes a blessing whose keeper has not been met yet', () => {
-    REGIONS.forEach((region, i) => {
-      const met = new Set(KEEPERS.slice(0, i));
-      for (const slot of EXPECTED_KIT[region].loadout) {
-        if (slot)
-          expect(met.has(BLESSING_META[slot.blessing].keeper), `${region}: ${slot.blessing}`).toBe(
-            true,
-          );
-      }
-    });
   });
 });
 

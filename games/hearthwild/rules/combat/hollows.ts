@@ -1,6 +1,6 @@
 /** Hollow behaviour: approach, circle, wind up (a frost telegraph), attack, recover. */
 import { GALE_STEP, KILN_BREATH, STATUS, TIDE_WALL } from '../../content/blessings';
-import { HOLLOW_DEFS, HOLLOW_RULES, type HollowKind } from '../../content/enemies';
+import { HOLLOW_DEFS, HOLLOW_RULES, HOLLOW_SCALE, type HollowKind } from '../../content/enemies';
 import { WARDEN_DEFS, WARDEN_RULES } from '../../content/wardens';
 import { range } from '../rng';
 import { stepBoss } from './boss';
@@ -190,7 +190,8 @@ function stepKind(s: CombatState, h: Hollow, dt: number, pushed: boolean): void 
     case 'recover':
       if (h.stateT >= h.stateDuration) {
         setState(h, 'approach', 0);
-        h.pause = range(s.rng, def.pause[0], def.pause[1]);
+        h.pause =
+          range(s.rng, def.pause[0], def.pause[1]) * HOLLOW_SCALE[s.stage.destination].pause;
       }
       return;
   }
