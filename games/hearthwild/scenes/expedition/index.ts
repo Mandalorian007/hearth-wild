@@ -237,6 +237,8 @@ class ExpeditionScene implements GameScene {
   /** Warden moves answered once in this fight (their answers are not shown again), and the last one begun. */
   private answered = '';
   private lastMove = '';
+  /** Every way the guard has been opened this fight (a fact for tests). */
+  private causes = '';
   private caught = 0;
   private called = 0;
   private ringsAnswered = 0;
@@ -1027,14 +1029,18 @@ class ExpeditionScene implements GameScene {
         else ctx.sfx('trustUp', { pan: this.pan(e.x), rate: 1.25, gain: 0.8 });
         this.opens += 1;
         this.hud.fact('opens', this.opens);
+        if (!this.causes.includes(`${e.cause} `)) {
+          this.causes += `${e.cause} `;
+          this.hud.fact('causes', this.causes.trim());
+        }
         this.hud.fact('opened', e.cause);
         if (answersMove(e.cause) && this.lastMove && !this.answered.includes(`${this.lastMove} `)) {
           this.answered += `${this.lastMove} `;
           this.hud.fact('answered', this.answered.trim());
           this.hud.fact('answer', '');
           // Answered: its words go now, even if more of that frost is still on the ground.
-          if (this.hintId === `expedition.answer.${this.lastMove}` && this.hintT > STALE_SECONDS)
-            this.hintT = STALE_SECONDS;
+          // (At once: the Warden speaks now, and a held hint would come back after its line.)
+          if (this.hintId === `expedition.answer.${this.lastMove}`) this.hintT = 0;
         }
         this.ringLesson();
         break;
@@ -1419,8 +1425,7 @@ class ExpeditionScene implements GameScene {
 
   /** "Cast it now" is only true while that ring's guard is open: it goes when the guard shuts. */
   private ringHintOff(): void {
-    if (this.hintId === 'expedition.lesson.ring' && this.hintT > STALE_SECONDS)
-      this.hintT = STALE_SECONDS;
+    if (this.hintId === 'expedition.lesson.ring') this.hintT = 0;
   }
 
   /** The key that casts `blessing`, or null when it is not carried. */
@@ -1828,7 +1833,13 @@ class ExpeditionScene implements GameScene {
       hud.prompt('low.home', null, this.pLowHome, 'lantern');
     } else if (this.teach && !this.struck && live > 0 && !frost) {
       hud.prompt('lesson.strike', 'strike', this.pStrike, 'lantern');
-    } else if (this.hintT > 0 && hud.captionLeft <= 0) hud.prompt(this.hintId, null, this.hintText);
+    } else if (
+      this.hintT > 0 &&
+      // (The ring's lesson is only true while the guard is open, and the Warden talks through
+      // most openings: it does not wait for the line to end.)
+      (hud.captionLeft <= 0 || this.hintId === 'expedition.lesson.ring')
+    )
+      hud.prompt(this.hintId, null, this.hintText);
     else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
       // Won, and nothing else to say: what to do next, for as long as it is true.
       hud.prompt('next', null, this.hasWarden ? this.pNextMeadow : this.pNextOn, 'lantern');
