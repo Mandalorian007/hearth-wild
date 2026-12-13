@@ -99,10 +99,6 @@ export function howToPlayPage(ctx: GameCtx): FramePage {
   ];
   const withWords = (glyphs: HTMLElement, words: string): HTMLElement =>
     h('span', { class: 'hw-keys-words' }, glyphs, words);
-  const padBuild = (): Cell => {
-    const caps = padCaps('build');
-    return caps ? withWords(caps, line('shell.how.build.pad')) : none;
-  };
   const blessings: Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 
   // What the hearth, the road and the meadow really read (game/actions.ts), in the order a
@@ -125,9 +121,6 @@ export function howToPlayPage(ctx: GameCtx): FramePage {
     both(line('shell.how.sidestep'), 'sidestep'),
     [line('shell.how.blessings'), kb(...blessings), pad(...blessings), line('touch.how.blessings')],
     both(line('shell.how.eat'), 'eat'),
-    // Plans is the right stick pressed in: two letters on a cap do not say that, so words do.
-    [line('shell.how.build'), kb('build'), padBuild(), touch('build')],
-    both(line('shell.how.ledger'), 'ledger'),
     both(line('shell.how.pause'), 'pause'),
     [
       line('shell.how.menus'),

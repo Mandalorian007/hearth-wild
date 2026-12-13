@@ -29,6 +29,8 @@ export interface MenuHost {
   doing(keeper: KeeperId, said: string): string;
   /** Open a keeper's place over the book. Absent: keeper rows are not buttons. */
   openKeeper?(keeper: KeeperId): void;
+  /** A plan is in hand in the meadow: put it away and say so (the book does not open). */
+  putAway?(): boolean;
   /** A page was turned to (the scene's guide may be waiting for it). */
   read?(page: string): void;
 }

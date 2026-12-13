@@ -16,7 +16,10 @@ import { pageOf, type UpgradePage, upgradesOf } from '../../../rules/hearth/upgr
 import type { KeeperId } from '../../../rules/types';
 import { inkIcon, type MenuPage } from '../../../ui/menu';
 import { gearPage, roadGearPage } from './gear';
+import { hearthPage } from './hearth';
 import type { MenuHost } from './host';
+import { keepersPage } from './keepers';
+import { plansPage } from './plans';
 import { ensureMenuStyles } from './styles';
 
 export type { MenuHost } from './host';
@@ -28,6 +31,15 @@ export const PAGE_PLANS = 'plans';
 
 /** A staff with a lantern hung on it. */
 const ICON_GEAR = 'M7 21L15.5 4.5M15.5 4.5c2.6-.6 4 .8 3.6 3M17 9.5v2.2M14.6 11.7h4.8v5.2h-4.8z';
+
+/** A flame. */
+const ICON_HEARTH =
+  'M12 3c1 3.4 5 5.4 5 10a5 5 0 0 1-10 0c0-2 1-3.4 2-4.4.4 1.6 1.2 2.4 2 2.6C11 9 11 6 12 3z';
+/** Two round heads, side by side. */
+const ICON_KEEPERS =
+  'M8.5 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 19c0-3 2.4-5 5.5-5s5.5 2 5.5 5M16.5 11.5a2.5 2.5 0 1 0 0-5M17 14.2c2.4.4 4 2.2 4 4.8';
+/** A roof on its walls. */
+const ICON_PLANS = 'M4 11.5L12 5l8 6.5M6.5 10.5V19h11v-8.5M10.5 19v-4.5h3V19';
 
 /** How many rows of a page can be started this moment. */
 export function readyOn(state: HearthState, page: UpgradePage): number {
@@ -49,6 +61,40 @@ export function homePages(ctx: GameCtx, host: MenuHost): MenuPage[] {
       },
     },
   ];
+  const state = host.state();
+  if (host.lit()) {
+    pages.push({
+      id: PAGE_HEARTH,
+      label: line('menu.tab.hearth'),
+      icon: () => inkIcon(ICON_HEARTH),
+      draw: (menu) => {
+        host.read?.(PAGE_HEARTH);
+        return hearthPage(ctx, host, menu);
+      },
+    });
+  }
+  if (state.keepers.length > 0) {
+    pages.push({
+      id: PAGE_KEEPERS,
+      label: line('menu.tab.keepers'),
+      icon: () => inkIcon(ICON_KEEPERS),
+      draw: () => {
+        host.read?.(PAGE_KEEPERS);
+        return keepersPage(ctx, host);
+      },
+    });
+  }
+  if (state.plans.length > 0) {
+    pages.push({
+      id: PAGE_PLANS,
+      label: line('menu.tab.plans'),
+      icon: () => inkIcon(ICON_PLANS),
+      draw: (menu) => {
+        host.read?.(PAGE_PLANS);
+        return plansPage(ctx, host, menu);
+      },
+    });
+  }
   return pages;
 }
 
@@ -74,6 +120,9 @@ export function sceneHost(ctx: GameCtx, scene: unknown): MenuHost | null {
   const s = scene as {
     name?: string;
     lit?: boolean;
+    placing?: unknown;
+    picking?: boolean;
+    togglePlans?: () => void;
     panels?: {
       open?: string | null;
       keeper?: (id: KeeperId) => void;
@@ -111,9 +160,20 @@ export function sceneHost(ctx: GameCtx, scene: unknown): MenuHost | null {
       // What was chosen on the keeper's sheet shows on the page when the sheet is put away.
       const watch = (): void => {
         if (panels.open === 'keeper') requestAnimationFrame(watch);
-        else ctx.panels.book?.refresh();
+        else {
+          const book = ctx.panels.book;
+          if (!book) return;
+          book.refresh();
+          // Back on the row that was opened.
+          book.element.querySelector<HTMLElement>(`[data-key="keeper:${keeper}"]`)?.focus();
+        }
       };
       requestAnimationFrame(watch);
+    },
+    putAway: () => {
+      if ((!s.placing && !s.picking) || !s.togglePlans) return false;
+      s.togglePlans.call(s);
+      return true;
     },
     read: (page) => {
       const name = was[page];

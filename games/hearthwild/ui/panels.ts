@@ -157,6 +157,12 @@ export function createPanels(ctx: GameCtx): Panels {
 
   const pause = (page?: string): void => {
     if (pauseScene || ctx.flow.state === 'map') return;
+    // A plan in hand is put away first: Esc, Start and the Menu button are the way out of
+    // placing, and the book opens with the next press.
+    if (providers.length === 0 && sceneHost(ctx, ctx.stack.top)?.putAway?.()) {
+      for (const fn of pauseListeners) fn();
+      return;
+    }
     let menu: MenuHandle | null = null;
     let closing = false;
     /** Close the book and leave the pause scene; safe to call from either side, once. */

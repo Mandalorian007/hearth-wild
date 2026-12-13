@@ -149,6 +149,24 @@ const hearthState = (page: Page): Promise<ReturnType<HearthHook['state']>> =>
 const pageBody = (page: Page, id: string): Locator => menu(page).locator(`[data-page="${id}"]`);
 const up = (page: Page, id: string): Locator => menu(page).locator(`.hw-up[data-up="${id}"]`);
 
+/** Open the book on a page, as the scene's guide and its chips do. */
+async function ctxPause(page: Page, id: string): Promise<void> {
+  await page.evaluate((to) => {
+    (window as unknown as { __hw: { panels: { pause(page?: string): void } } }).__hw.panels.pause(
+      to,
+    );
+  }, id);
+  await expect(menu(page)).toBeVisible();
+}
+
+/** A plan is in hand in the meadow. */
+const placing = (page: Page): Promise<boolean> =>
+  page.evaluate(
+    () =>
+      (window as unknown as { __hwHearth: { scene: { placing: unknown } } }).__hwHearth.scene
+        .placing != null,
+  );
+
 /** Everything the player can press in the book is inside the screen. */
 async function expectFits(page: Page): Promise<void> {
   const size = page.viewportSize();
@@ -377,6 +395,151 @@ test.describe('the menu, by keys at 1280×720', () => {
     await shot(page, 'menus-r8/1280-keys-road-gear');
   });
 
+  test('the opening has three pages; a later day has all six, and Tab walks them', async ({
+    page,
+  }) => {
+    await boot(page);
+    await startStory(page);
+    await tap(page, 'Escape');
+    // A page appears only once it works: no keeper, no plans, a cold hearth.
+    const first = (await menu(page).getByRole('tab').allTextContents()).map((n) => n.trim());
+    expect(first).toEqual(['Gear', 'How to play', 'Settings']);
+    await tap(page, 'Escape');
+    await expect(menu(page)).toHaveCount(0);
+
+    await laterDay(page, { wood: 40, stone: 40 });
+    await tap(page, 'Escape');
+    const names = (await menu(page).getByRole('tab').allTextContents()).map((n) => n.trim());
+    expect(names).toEqual(['Gear', 'Hearth', 'Keepers', 'Plans', 'How to play', 'Settings']);
+    // Tab goes right through every page and round again; the focus is never lost.
+    for (const name of ['Hearth', 'Keepers', 'Plans', 'How to play', 'Settings', 'Gear']) {
+      await page.keyboard.press('Tab');
+      await expect(selected(page)).toHaveText(new RegExp(name));
+      await expectFocusInBook(page);
+      await expectNoFrost(page);
+      await expectFits(page);
+    }
+    for (const name of ['Settings', 'How to play', 'Plans']) {
+      await page.keyboard.press('Shift+Tab');
+      await expect(selected(page)).toHaveText(new RegExp(name));
+      await expectFocusInBook(page);
+    }
+    // The key that opened the old ledger does nothing now. (B still opens the old plans until
+    // the hearth scene lets go of its own binding: lane B's.)
+    await tap(page, 'Escape');
+    await expect(menu(page)).toHaveCount(0);
+    for (const key of ['Tab']) {
+      await tap(page, key);
+      await page.waitForTimeout(150);
+      await expect(page.locator('.hw-panel')).toHaveCount(0);
+    }
+  });
+
+  test('Hearth: the level, one button a blessing, and rest until morning', async ({ page }) => {
+    await laterDay(page, {});
+    await ctxPause(page, 'hearth');
+    await expect(selected(page)).toHaveText(/Hearth/);
+    const hearth = pageBody(page, 'hearth');
+    await expect(hearth.locator('[data-role="level"]')).toHaveText('Hearth level 1');
+    // The next level is a row like any other, and it is never bought.
+    await expect(up(page, 'hearth')).toContainText('Warmth');
+    await expect(up(page, 'hearth').locator('button')).toHaveCount(0);
+    await expect(hearth.locator('[data-box="carried"]')).toContainText(
+      'You carry no blessing yet.',
+    );
+    const waiting = hearth.locator('[data-box="waiting"]');
+    await expect(waiting.locator('.hw-bl')).toHaveCount(1);
+    await expect(waiting.locator('[data-role="room"]')).toContainText('You can carry 1.');
+    await expect(waiting.locator('[data-role="room"]')).toContainText('A second at hearth level');
+    await expectNoFrost(page);
+    await expectFits(page);
+    await shot(page, 'menus-r8/1280-keys-hearth');
+
+    const carry = waiting.getByRole('button', { name: /^Carry / });
+    await carry.focus();
+    await page.keyboard.press('Enter');
+    // It moved up to what you carry, and the focus went with it.
+    const carried = hearth.locator('[data-box="carried"] .hw-bl');
+    await expect(carried).toHaveCount(1);
+    await expect(waiting.locator('.hw-bl')).toHaveCount(0);
+    await expect(carried.getByRole('button', { name: /^Set down / })).toBeFocused();
+    expect((await hearthState(page)).loadout[0]).not.toBeNull();
+    await shot(page, 'menus-r8/1280-keys-hearth-carried');
+    await page.keyboard.press('Enter');
+    await expect(waiting.getByRole('button', { name: /^Carry / })).toBeFocused();
+    expect((await hearthState(page)).loadout[0]).toBeNull();
+    await waiting.getByRole('button', { name: /^Carry / }).click();
+    await expect(carried).toHaveCount(1);
+
+    // Rest is in the foot: it closes the book and the morning is read.
+    await action(page, 'rest').click();
+    await expect(menu(page)).toHaveCount(0);
+    await expect(panel(page, 'hw-morning-panel')).toBeVisible();
+    // What was carried was kept through the book closing.
+    expect((await hearthState(page)).loadout[0]).not.toBeNull();
+  });
+
+  test('Keepers: a row a keeper, and the row opens its place', async ({ page }) => {
+    await laterDay(page, {});
+    await ctxPause(page, 'keepers');
+    await expect(selected(page)).toHaveText(/Keepers/);
+    const keepers = pageBody(page, 'keepers');
+    const row = keepers.locator('[data-keeper="twigjack"]');
+    await expect(row).toContainText('Twigjack');
+    await expect(row).toBeFocused();
+    await expect(keepers.locator('[data-role="note"]')).toHaveText(
+      "Each row opens that keeper's place.",
+    );
+    await expectNoFrost(page);
+    await expectFits(page);
+    await shot(page, 'menus-r8/1280-keys-keepers');
+    await page.keyboard.press('Enter');
+    await expect(panel(page, 'hw-keeper-panel')).toBeVisible();
+    await tap(page, 'Escape');
+    await expect(panel(page, 'hw-keeper-panel')).toHaveCount(0);
+    // Back on the page, on the row that was opened.
+    await expect(menu(page)).toBeVisible();
+    await expect(selected(page)).toHaveText(/Keepers/);
+    await expectFocusInBook(page);
+  });
+
+  test('Plans: "Set it down" closes the book with the plan in hand; Esc puts it away', async ({
+    page,
+  }) => {
+    await laterDay(page, { wood: 40, stone: 40 });
+    await ctxPause(page, 'plans');
+    await expect(selected(page)).toHaveText(/Plans/);
+    const plans = pageBody(page, 'plans');
+    const build = plans.locator('[data-box="build"]');
+    await expect(build).toContainText('Can be built');
+    await expect(up(page, 'plan:nest')).toHaveAttribute('data-state', 'ready');
+    await expect(up(page, 'plan:sawmill')).toContainText('40 of 12');
+    const better = plans.locator('[data-box="better"]');
+    await expect(better).toContainText('Can be made better');
+    // A row that cannot be started says the one thing in the way, and has no button.
+    await expect(better.locator('.hw-up').first()).toContainText('Not yet');
+    await expect(better.locator('button')).toHaveCount(0);
+    const set = up(page, 'plan:nest').getByRole('button', { name: /^Set it down: / });
+    await expect(set).toBeFocused();
+    await expectNoFrost(page);
+    await expectFits(page);
+    await shot(page, 'menus-r8/1280-keys-plans');
+
+    await page.keyboard.press('Enter');
+    await expect(menu(page)).toHaveCount(0);
+    await expect.poll(() => placing(page)).toBe(true);
+    await shot(page, 'menus-r8/1280-keys-plans-placing');
+    // Esc is the way out of placing: the plan is put away and the book stays shut.
+    await tap(page, 'Escape');
+    await expect.poll(() => placing(page)).toBe(false);
+    await expect(menu(page)).toHaveCount(0);
+    expect((await hearthState(page)).buildings.some((b) => b.kind === 'nest')).toBe(false);
+    // The next Esc opens the book, on Plans again.
+    await tap(page, 'Escape');
+    await expect(menu(page)).toBeVisible();
+    await expect(selected(page)).toHaveText(/Plans/);
+  });
+
   test('the map has no menu: Esc walks back to the hearth', async ({ page }) => {
     await boot(page, `${DEV_URL}?scene=hearth`);
     await expect(screen(page, 'hearth')).toBeVisible();
@@ -430,6 +593,11 @@ test.describe('the menu, by pad', () => {
 
     await press(page, START);
     await expect(menu(page)).toHaveCount(0);
+    // Select opened the old ledger: it does nothing now.
+    for (const old of [8]) {
+      await press(page, old);
+      await expect(page.locator('.hw-panel')).toHaveCount(0);
+    }
     await press(page, START);
     await expect(menu(page)).toBeVisible();
     await press(page, B);
