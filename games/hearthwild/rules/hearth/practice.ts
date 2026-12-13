@@ -11,6 +11,8 @@
  * Pure and deterministic like the rest of `rules/`. Positions in this API are the hearth's world
  * px (centred on the hearthstone); the fight's own field starts at zero, `PRACTICE_OFFSET` apart.
  */
+import { TRAVELLER } from '../../content/blessings';
+import { HOLLOW_DEFS } from '../../content/enemies';
 import type { StageDef } from '../../content/regions';
 import {
   type CombatEvent,
@@ -121,6 +123,25 @@ export function figureOf(p: Practice): Hollow | null {
 /** Tonight's Hollow while it stands (or rises), else null. */
 export function nightOf(p: Practice): Hollow | null {
   return hollowById(p.sim, p.nightId);
+}
+
+/** A strike turns to the figure from a little further than its prompt shows (px). */
+const REACH_MARGIN = 8;
+
+/**
+ * True where a strike would turn to the practice figure and land (the road's own auto-aim
+ * reach, to the figure's edge, less a small margin): the prompt that says "strike it" shows
+ * only here, so it never asks for a swing that would meet air. Measured to the figure's post
+ * while it is down, so the prompt does not blink as it falls and stands.
+ */
+export function figureInReach(p: Practice): boolean {
+  if (!p.figureOn) return false;
+  const t = p.sim.traveller;
+  const f = figureOf(p);
+  const x = f ? f.x : p.figureX + PRACTICE_OFFSET;
+  const y = f ? f.y : p.figureY + PRACTICE_OFFSET;
+  const edge = Math.hypot(x - t.x, y - t.y) - HOLLOW_DEFS.brute.radius;
+  return edge <= TRAVELLER.autoAim.range - REACH_MARGIN;
 }
 
 function post(p: Practice, index: number, x: number, y: number): void {

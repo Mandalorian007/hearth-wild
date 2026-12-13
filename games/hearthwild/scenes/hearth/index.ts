@@ -90,6 +90,7 @@ import {
   underWork,
   warmthProgress,
 } from '../../rules/hearth';
+import { figureInReach } from '../../rules/hearth/practice';
 import { kitFromHearth } from '../../rules/kit';
 import { nextDestination } from '../../rules/progress';
 import {
@@ -217,8 +218,6 @@ const FIGURE_AT: Vec = { x: -108, y: 560 };
 const OFF = PRACTICE_OFFSET;
 /** Standard-layout pad: the right stick pressed in. */
 const PAD_PLANS = 11;
-/** How near the straw figure its prompt shows. */
-const FIGURE_NEAR = 300;
 
 const NODE_SPRITE: Record<string, string> = {
   berries: 'berryBush',
@@ -1317,10 +1316,7 @@ class HearthScene implements GameScene {
         this.prompt(line('tutorial.prompt.move'), 'move', 'plain', 'move');
       } else if (nearFoe || this.step === 'strikeHollow') {
         this.prompt(line('tutorial.prompt.strike'), 'strike', 'plain', 'strike');
-      } else if (
-        this.practice.figureOn &&
-        Math.hypot(FIGURE_AT.x - this.hero.x, FIGURE_AT.y - this.hero.y) < FIGURE_NEAR
-      ) {
+      } else if (figureInReach(this.practice)) {
         // Beside the straw figure: what it is for, and that trying things here costs nothing.
         this.prompt(line('hearthScene.prompt.practice'), 'strike', 'plain', 'practice');
         this.hint(line('hearthScene.hint.practice'), null, 'plain');
