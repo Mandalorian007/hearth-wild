@@ -146,7 +146,7 @@ export const HEARTH_LINES = {
   'home.gear.pack2': '{keeper} finished stitching a deep pack.',
   'home.tier2': '{blessing} rose to Tier II. {keeper} has grown skilled at {craft}.',
   'home.tier3': '{blessing} rose to Tier III. {keeper} has mastered {craft}.',
-  'home.rank': 'The hearth grew warmer. It is Hearth Lv {rank} now.',
+  'home.rank': 'The hearth grew warmer. It is Hearth level {rank} now.',
   'home.slot': 'A blessing slot opened at the hearthstone.',
   'home.hungry':
     '{keeper} went hungry for {nights}. {blessing} is a little dimmer until it has eaten.',
@@ -223,7 +223,7 @@ export const HEARTH_LINES = {
   // ── Why an action is refused ───────────────────────────────────────────────────────
   'no.cost': 'Not enough in the store.',
   'no.locked': 'You cannot build that yet.',
-  'no.rank': 'Needs Hearth Lv {rank}.',
+  'no.rank': 'Needs Hearth level {rank}.',
   'no.limit': 'You have as many of those as the hearth can keep.',
   'no.nestLimit': 'Every keeper has a nest.',
   'no.bounds': 'That is outside the meadow.',
@@ -248,12 +248,12 @@ export const HEARTH_LINES = {
   // ── New since your last visit ──────────────────────────────────────────────────────
   'new.plan': 'New plan: {building}.',
   'new.slot': 'A blessing slot opened at the hearthstone.',
-  'new.rank': 'Hearth Lv {rank}.',
+  'new.rank': 'Hearth level {rank}.',
   'new.tier': '{blessing} is Tier {tier} now.',
   'new.upgrades': 'Some buildings can be built up further.',
 
   // ── Chips ──────────────────────────────────────────────────────────────────────────
-  'chip.rank': 'Hearth Lv {rank}',
+  'chip.rank': 'Hearth level {rank}',
   'chip.day': 'Day',
   'chip.dusk': 'Dusk',
   'chip.night': 'Night',

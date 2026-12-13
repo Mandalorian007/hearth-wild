@@ -45,7 +45,7 @@ export const SHELL_LINES = {
   'shell.how.title': 'How to play',
   'shell.how.rule': 'The one rule',
   'shell.how.ruleBody':
-    'Your lantern is your life. Blight dims it; the hearth and a good supper fill it again. If it goes out you wake at home, and what you had cleared stays cleared.',
+    'Your lantern is your life. Blight dims it; the hearth and a good supper fill it again. If it goes out you wake at home, and the stages you cleared stay cleared.',
   'shell.how.hearth': 'At the hearth',
   'shell.how.hearthBody':
     'Set down plans, gather by hand and give each keeper its work. The note at the top of the screen says what to do next.',
