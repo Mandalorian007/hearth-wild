@@ -691,7 +691,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** Spark: a crackle, then the zip as it jumps from one to the next. */
   chainSpark: {
     bus: 'sfx',
-    level: 0.4,
+    level: 0.34,
     vary: 60,
     maxVoices: 3,
     render: () => {
@@ -940,7 +940,7 @@ const SFX: Record<SfxName, Recipe> = {
   /** A page of the book turns. */
   pageTurn: {
     bus: 'ui',
-    level: 0.24,
+    level: 0.2,
     vary: 60,
     maxVoices: 2,
     render: () => {

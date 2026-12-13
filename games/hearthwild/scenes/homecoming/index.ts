@@ -17,7 +17,7 @@ import { ensureSceneCss } from '../../game/scene-css';
 import { button, chip, openPanel } from '../../ui/kit';
 
 const CSS = /* css */ `
-.tc-overlay .hw-homecoming-panel { width: 980px; max-width: 980px; }
+.tc-overlay .hw-homecoming-panel { width: calc(980px + var(--hw-grow) * 700px); }
 .tc-overlay .hw-home { display: flex; flex-direction: column; gap: 16px; font-size: 27px; line-height: 1.36; }
 .tc-overlay .hw-home p { margin: 0; }
 .tc-overlay .hw-home-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
@@ -47,6 +47,9 @@ const CSS = /* css */ `
 .tc-overlay .hw-home-next h3 { color: var(--hw-ink); }
 .tc-overlay .hw-home-next p { font-weight: 600; }
 `;
+
+/** How many lines of the night's report fit on the page at the normal text size. */
+const REPORT_ROOM = 6;
 
 const count = (stock: Record<string, number | undefined>): number =>
   Object.values(stock).reduce<number>((n, v) => n + (v ?? 0), 0);
@@ -125,12 +128,24 @@ function content(ctx: GameCtx, r: HomecomingResult, done: HTMLElement): HTMLElem
   }
 
   if (r.lines.length > 0) {
+    // A long night's report stays on one page: the first lines in full, the rest counted, so
+    // the way back to the hearth is never below the fold.
+    const room = ctx.settings.textScale > 1.2 ? 3 : REPORT_ROOM;
+    const shown = r.lines.length > room ? r.lines.slice(0, room - 1) : r.lines;
     const list = h('ul', { 'data-role': 'report' });
-    for (const l of r.lines) {
+    for (const l of shown) {
       const item = h('li', null, hearthLine(l.id, l.params));
       item.dataset.tone = l.tone;
       item.dataset.line = l.id;
       list.append(item);
+    }
+    if (shown.length < r.lines.length) {
+      const more = h(
+        'li',
+        { 'data-role': 'more' },
+        journeyLine('journey.home.more', { n: r.lines.length - shown.length }),
+      );
+      list.append(more);
     }
     root.append(h('section', null, h('h3', null, journeyLine('journey.home.while')), list));
   }

@@ -24,60 +24,26 @@ import {
 import { SCENE_NAMES, type SceneName } from './game/flow';
 import { DESTINATIONS, stageCheckpoint } from './rules/progress';
 import { type DestinationId, KEEPER_OF_REGION, REGIONS, type RegionId } from './rules/types';
+import { createScene as createBefriendScene } from './scenes/befriend';
+import { createScene as createEndingScene } from './scenes/ending';
+import { createScene as createExpeditionScene } from './scenes/expedition';
+import { createScene as createHearthScene } from './scenes/hearth';
+import { createScene as createHomecomingScene } from './scenes/homecoming';
+import { createScene as createMapScene } from './scenes/map';
 import { createStoryScene } from './scenes/story/story-scene';
-import {
-  createBefriendStub,
-  createEndingStub,
-  createExpeditionStub,
-  createHearthStub,
-  createHomecomingStub,
-  createMapStub,
-} from './scenes/stubs/stubs';
 import { createTitleScene } from './scenes/title/title-scene';
 
-/**
- * Every scene the flow can open, by name: `(ctx, params) => scene`. A wave-2 workstream plugs
- * its scene in by replacing the stub here with its own factory of the same signature.
- */
-const STUBS: Scenes = {
+/** Every scene the flow can open, by name: `(ctx, params) => scene`. */
+export const SCENES: Scenes = {
   title: createTitleScene,
   story: createStoryScene,
-  hearth: createHearthStub,
-  map: createMapStub,
-  expedition: createExpeditionStub,
-  befriend: createBefriendStub,
-  homecoming: createHomecomingStub,
-  ending: createEndingStub,
+  hearth: createHearthScene,
+  map: createMapScene,
+  expedition: createExpeditionScene,
+  befriend: createBefriendScene,
+  homecoming: createHomecomingScene,
+  ending: createEndingScene,
 };
-
-/**
- * Real scenes replace stubs by existing: `scenes/<name>/index.ts` exporting
- * `createScene(ctx, params)` is used for scene `<name>`. No edit here is needed.
- */
-const REAL = import.meta.glob(
-  [
-    './scenes/hearth/index.ts',
-    './scenes/map/index.ts',
-    './scenes/expedition/index.ts',
-    './scenes/befriend/index.ts',
-    './scenes/homecoming/index.ts',
-    './scenes/ending/index.ts',
-  ],
-  { eager: true },
-) as Record<string, { createScene?: unknown }>;
-
-function withRealScenes(stubs: Scenes): Scenes {
-  const out: Record<string, unknown> = { ...stubs };
-  for (const [path, mod] of Object.entries(REAL)) {
-    const name = path.split('/')[2];
-    if (name && name in stubs && typeof mod.createScene === 'function') {
-      out[name] = mod.createScene;
-    }
-  }
-  return out as Scenes;
-}
-
-export const SCENES: Scenes = withRealScenes(STUBS);
 
 type Loader = () => Promise<unknown>;
 const first = (mods: Record<string, Loader>): Loader | undefined => Object.values(mods)[0];

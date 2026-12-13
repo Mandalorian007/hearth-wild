@@ -47,12 +47,13 @@ const CSS = /* css */ `
   line-height: 1.1; color: #f6e6bd; text-shadow: 0 3px 0 var(--hw-ink);
 }
 .tc-overlay .hw-map-keys {
-  position: absolute; right: 676px; top: 62px; margin: 0; display: flex; align-items: center; gap: 12px;
+  position: absolute; right: calc(676px + var(--hw-grow) * 300px); top: 62px; margin: 0; display: flex; align-items: center; gap: 12px;
   font-size: 22px; color: rgba(234, 220, 189, 0.8);
 }
 .tc-overlay .hw-map-keys .hw-key { min-width: 38px; height: 38px; font-size: 20px; box-shadow: 0 3px 0 var(--hw-ink); }
 .tc-overlay .hw-map-plate {
-  position: absolute; left: 64px; top: 124px; width: 1180px; height: 664px; overflow: hidden;
+  position: absolute; left: 64px; top: 124px; overflow: hidden;
+  width: calc(1180px - var(--hw-grow) * 300px); height: calc(664px - var(--hw-grow) * 168px);
   border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
   box-shadow: 9px 11px 0 rgba(20, 16, 26, 0.5);
   background:
@@ -101,6 +102,7 @@ const CSS = /* css */ `
   border-radius: 12px 14px 11px 15px; padding: 2px 12px;
 }
 .tc-overlay .hw-stop[data-state="locked"] .hw-stop-name { color: rgba(42, 33, 48, 0.7); border-color: rgba(42, 33, 48, 0.5); font-weight: 600; }
+.tc-overlay .hw-stop[data-over] .hw-stop-name { top: auto; bottom: 100%; transform: translate(-50%, -16px); }
 .tc-overlay .hw-stop[data-above] .hw-stop-name { left: auto; right: 100%; top: 50%; transform: translate(-22px, -50%); }
 @keyframes hw-stop-glow {
   0%, 100% { box-shadow: 3px 4px 0 var(--hw-ink-soft), 0 0 0 8px rgba(255, 217, 131, 0.3), 0 0 36px 10px rgba(242, 181, 74, 0.55); }
@@ -108,7 +110,8 @@ const CSS = /* css */ `
 }
 
 .tc-overlay .hw-map-carry {
-  position: absolute; left: 64px; top: 830px; width: 1180px; box-sizing: border-box;
+  position: absolute; left: 64px; top: calc(830px - var(--hw-grow) * 168px); box-sizing: border-box;
+  width: calc(1180px - var(--hw-grow) * 300px);
   display: flex; flex-direction: column; gap: 12px;
 }
 .tc-overlay .hw-map-carry h3, .tc-overlay .hw-map-detail h3 {
@@ -122,7 +125,8 @@ const CSS = /* css */ `
 .tc-overlay .hw-map-carry .hw-chip[data-dimmed] { background: #cdbf9f; }
 
 .tc-overlay .hw-map-detail {
-  position: absolute; left: 1290px; top: 124px; width: 570px; height: 900px; box-sizing: border-box;
+  position: absolute; left: calc(1290px - var(--hw-grow) * 300px); top: calc(124px - var(--hw-grow) * 180px);
+  width: calc(570px + var(--hw-grow) * 300px); height: calc(900px + var(--hw-grow) * 180px); box-sizing: border-box;
   display: flex; flex-direction: column; gap: 14px;
   background: var(--hw-paper); color: var(--hw-ink);
   border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
@@ -245,6 +249,8 @@ class MapScene implements GameScene {
       stop.setAttribute('aria-label', `${name}. ${this.stateLine(dest, state)}`);
       // The last stop sits in the top right corner: its name goes to its left, inside the plate.
       if (dest === 'ringworks') stop.dataset.above = '';
+      // The first stop has the hearth under it and the second close by: its name goes on top.
+      if (i === 0) stop.dataset.over = '';
       stop.style.left = `${(x / 640) * 100}%`;
       stop.style.top = `${(y / 360) * 100}%`;
       stop.addEventListener('focus', () => this.select(dest));
@@ -478,13 +484,10 @@ class MapScene implements GameScene {
       none.dataset.empty = '';
       row.append(none);
     }
+    // Empty slots say so once, after the blessings that are set.
+    const empties = kit.loadout.filter((slot) => !slot).length;
     for (const slot of kit.loadout) {
-      if (!slot) {
-        const empty = chip(journeyLine('journey.map.carry.emptySlot'));
-        empty.dataset.empty = '';
-        row.append(empty);
-        continue;
-      }
+      if (!slot) continue;
       const c = chip(
         journeyLine(slot.dimmed ? 'journey.map.carry.dimmed' : 'journey.map.carry.blessing', {
           blessing: slot.blessing,
@@ -495,6 +498,15 @@ class MapScene implements GameScene {
       const icon = this.icon(`blessing:${slot.blessing}`, 80);
       if (icon) c.prepend(icon);
       row.append(c);
+    }
+    if (empties > 0) {
+      const empty = chip(
+        empties === 1
+          ? journeyLine('journey.map.carry.emptySlot')
+          : journeyLine('journey.map.carry.emptySlots', { n: empties }),
+      );
+      empty.dataset.empty = '';
+      row.append(empty);
     }
     const packed = kit.berries + kit.tonics;
     const pack = chip(

@@ -1,9 +1,8 @@
 /**
  * Story pages: the shape the reader shows, and where chapters come from.
  *
- * The real chapters belong to the story-audio workstream. When its module
- * `content/lines/story.ts` exists and exports `STORY_PAGES: StoryBook`, those pages are used.
- * Until then (and for any chapter it does not define) the short placeholders below stand in.
+ * The chapters are written in `content/lines/story.ts` (`STORY_PAGES`). A chapter id that is
+ * not in the book opens the prologue, so the reader never shows an empty page.
  */
 
 /** One page of a chapter. `title` and `body` hold line ids (`content/lines`). */
@@ -23,24 +22,6 @@ export interface StoryPage {
 
 /** Chapter id → its pages, in reading order. */
 export type StoryBook = Readonly<Record<string, readonly StoryPage[]>>;
-
-const page = (chapter: string, n: number, lines: string[], plate?: string): StoryPage => ({
-  id: `${chapter}.${n}`,
-  plate,
-  title: `shell.placeholder.${chapter}.${n}.title`,
-  body: lines.map((l) => `shell.placeholder.${chapter}.${n}.${l}`),
-});
-
-export const PLACEHOLDER_BOOK: StoryBook = {
-  prologue: [
-    page('prologue', 1, ['a', 'b'], 'ringDark'),
-    page('prologue', 2, ['a', 'b'], 'hearth'),
-  ],
-  mend: [page('mend', 1, ['a'], 'endingWarm')],
-  keep: [page('keep', 1, ['a'], 'endingCold')],
-};
-
-const UNWRITTEN: readonly StoryPage[] = [page('chapter', 1, ['a'])];
 
 const isPage = (v: unknown): v is StoryPage =>
   typeof v === 'object' &&
@@ -65,7 +46,7 @@ const WRITTEN: StoryBook = readStoryBook(
   import.meta.glob('../../content/lines/story.ts', { eager: true }) as Record<string, unknown>,
 );
 
-/** The pages of `chapter`: the written ones, else a placeholder. Never empty. */
+/** The pages of `chapter`. An unknown chapter reads as the prologue. */
 export function chapterPages(chapter: string, written: StoryBook = WRITTEN): readonly StoryPage[] {
-  return written[chapter] ?? PLACEHOLDER_BOOK[chapter] ?? UNWRITTEN;
+  return written[chapter] ?? written.prologue ?? [];
 }

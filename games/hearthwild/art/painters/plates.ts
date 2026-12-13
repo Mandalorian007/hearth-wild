@@ -507,12 +507,21 @@ const MIST = '#b9b6d6';
 interface RegionLook {
   element: ElementKey;
   keeper: string;
-  /** Where the Warden stands, [x, y] (they face the traveller). */
-  w: readonly [number, number];
-  /** Their own Hollow, [x, y]. */
-  own: readonly [number, number];
+  /** How far the blighted ground leans to the region's own colour, and the page's dim light. */
+  tint: number;
+  amb: Amb3;
+  /** Where the wide box looks (0 = the top of the picture). */
+  focus: number;
+  /** Where the traveller stands: [x, y, size, facing]. */
+  hero: readonly [number, number, number, number];
+  /** Where the Warden stands: [x, y, size, facing]. */
+  w: readonly [number, number, number, number];
+  /** Their own Hollow: [x, y, size, facing]. */
+  own: readonly [number, number, number, number];
   /** Two of their Hollows further off, [x, y, size]. */
   far: readonly (readonly [number, number, number])[];
+  /** The lie of the land, painted once over the ground: the shape that makes this place. */
+  land?(): void;
   /** Landmarks behind the figures. */
   back(t: number, LS: PlateLight[]): void;
   /** Marks in front of them. */
@@ -710,46 +719,65 @@ function cloud(x: number, y: number, s: number): void {
   );
 }
 
+/**
+ * Six places, six pictures. Each has its own lie of the land, its own colour under the blight
+ * and its own place for the traveller to come in:
+ *   the High Draught  a bare ridge, the Warden up on its crest, everything streaming one way
+ *   the Greenwake     a gate of thorns with the Warden under it, the traveller on the right
+ *   the Low Fens      still water right across the page, a shut dam, the Warden out on a jetty
+ *   Shalefall         a pass between two cliffs, the Warden far in behind stone
+ *   the Cinder Steps  a stair of terraces climbing left, a cold kiln on every step
+ *   Stormfield        a flat field under a great sky, poles and wire running to the Warden
+ */
 const REGION: Record<string, RegionLook> = {
   highDraught: {
     element: 'wind',
     keeper: 'twigjack',
-    w: [420, 232],
-    own: [504, 240],
+    tint: 0.34,
+    amb: ['#b6c0d8', '#808cb0', '#586286'],
+    focus: 0.3,
+    hero: [112, 252, 1.12, 1],
+    w: [508, 150, 1.3, -1],
+    own: [586, 146, 0.62, -1],
     far: [
-      [296, 190, 0.5],
-      [580, 204, 0.6],
+      [372, 214, 0.5],
+      [262, 262, 0.56],
     ],
+    land() {
+      // Far crags, then the ridge itself: one long bare back climbing to the right.
+      poly([300, 96, 340, 44, 372, 58, 410, 20, 452, 60, 476, 50, 520, 96], '#454a66', 1.4, 0.8);
+      poly([-10, 100, 30, 60, 62, 72, 100, 40, 150, 100], '#454a66', 1.4, 0.8);
+      poly(
+        [150, 372, 236, 300, 330, 246, 420, 190, 480, 162, 560, 146, 660, 138, 660, 372],
+        '#666c88',
+        1.8,
+        1,
+      );
+      line([236, 300, 330, 246, 420, 190, 480, 162, 560, 146, 660, 138], '#8e96b0', 1.6, 0, 0.6);
+      for (let i = 0; i < 7; i++) {
+        const x = 300 + i * 52;
+        const y = 300 - i * 14;
+        line([x, y, x + 34, y - 9], '#50556f', 1.4, 0, 0.5);
+      }
+    },
     back(t) {
-      // Bare crags against the sky, everything leaning the way the wind pushes.
-      poly(
-        [120, 104, 146, 66, 170, 74, 196, 34, 226, 70, 240, 62, 262, 104],
-        '#3a3654',
-        1.4,
-        0.8,
-        '#4d5270',
-      );
-      poly(
-        [452, 104, 480, 60, 500, 68, 540, 26, 566, 62, 590, 54, 620, 104],
-        '#3a3654',
-        1.4,
-        0.8,
-        '#4d5270',
-      );
-      bentTree(86, 164, 1, 0.34);
-      bentTree(246, 132, 0.7, 0.3);
-      bentTree(566, 150, 0.9, 0.36);
-      pennant(318, 150, 52, t);
-      pennant(520, 206, 60, t);
-      pennant(204, 196, 46, t);
+      bentTree(60, 170, 1, 0.34);
+      bentTree(204, 150, 0.7, 0.3);
+      pennant(336, 242, 56, t);
+      pennant(432, 184, 50, t);
+      pennant(622, 140, 60, t);
+      pennant(206, 222, 44, t);
+    },
+    front() {
+      bentTree(24, 306, 1.3, 0.3);
     },
     fx(t) {
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 11; i++) {
         const x = ((t * 60 + i * 173) % 900) - 130;
-        const y = 104 + ((i * 61) % 170);
+        const y = 70 + ((i * 61) % 200);
         c.save();
-        c.globalAlpha = 0.34;
-        line([x, y, x + 46, y - 4, x + 92, y + 2, x + 128, y - 3], MIST, 1.6, 1, 0.6);
+        c.globalAlpha = 0.36;
+        line([x, y, x + 46, y - 6, x + 92, y - 4, x + 128, y - 11], MIST, 1.6, 1, 0.6);
         c.restore();
       }
     },
@@ -757,171 +785,294 @@ const REGION: Record<string, RegionLook> = {
   greenwake: {
     element: 'leaf',
     keeper: 'tumblemoss',
-    w: [352, 222],
-    own: [430, 232],
+    tint: 0.36,
+    amb: ['#a6b8ae', '#6e8880', '#4a5e5c'],
+    focus: 0.46,
+    hero: [528, 258, 1.12, -1],
+    w: [300, 232, 1.5, 1],
+    own: [222, 244, 0.72, 1],
     far: [
-      [262, 176, 0.46],
-      [596, 198, 0.56],
+      [96, 196, 0.5],
+      [420, 178, 0.46],
     ],
+    land() {
+      // A wall of thorn right across the back, and the bed of flowers it has grown over.
+      for (let i = 0; i < 12; i++) {
+        const x = -30 + i * 60;
+        blob(
+          [
+            x,
+            150,
+            x + 10,
+            112 - (i % 3) * 10,
+            x + 44,
+            104 - (i % 2) * 14,
+            x + 76,
+            118,
+            x + 84,
+            150,
+          ],
+          '#35403c',
+          1.4,
+          0.9,
+        );
+      }
+    },
     back(_t, LS) {
-      deadTree(70, 150, 1.05);
-      deadTree(250, 122, 0.72);
-      deadTree(590, 152, 1.05);
-      bramble(96, 196, 96, 44);
-      bramble(280, 168, 80, 36);
-      bramble(488, 190, 104, 50);
-      bramble(180, 232, 70, 30);
+      deadTree(40, 142, 1.1);
+      deadTree(180, 128, 0.8);
+      deadTree(452, 126, 0.8);
+      deadTree(610, 146, 1.1);
+      // The gate of thorns: three great canes, one over the other, with the Warden beneath.
+      bramble(128, 262, 350, 176);
+      bramble(156, 256, 300, 140);
+      bramble(96, 250, 180, 96);
+      bramble(330, 252, 190, 104);
       // The flowerbed under the thorns. Something small is asleep in it: one warm speck.
-      garden(540, 252);
-      bramble(500, 262, 88, 34);
-      dab(548, 246, 2.2, 2.2, GOLD_HEX, 0.9);
-      LS.push([548, 246, 30, WARM, 0.5, 1]);
+      garden(404, 214);
+      bramble(360, 226, 96, 40);
+      dab(410, 208, 2.2, 2.2, GOLD_HEX, 0.9);
+      LS.push([410, 208, 30, WARM, 0.5, 1]);
     },
     front() {
-      bramble(-10, 300, 120, 56);
-      bramble(560, 306, 110, 50);
+      bramble(-20, 304, 150, 70);
+      bramble(580, 316, 110, 50);
+      bramble(250, 318, 130, 40);
     },
   },
   lowFens: {
     element: 'water',
     keeper: 'pailican',
-    w: [436, 244],
-    own: [520, 238],
+    tint: 0.34,
+    amb: ['#9aaccc', '#647ea6', '#46587e'],
+    focus: 0.5,
+    hero: [124, 262, 1.12, 1],
+    w: [452, 196, 1.4, -1],
+    own: [540, 196, 0.72, -1],
     far: [
-      [246, 208, 0.5],
-      [606, 196, 0.56],
+      [214, 132, 0.44],
+      [590, 272, 0.6],
     ],
+    land() {
+      // Still water from one edge of the page to the other, held behind a dam.
+      blob(
+        [-20, 140, 200, 134, 440, 138, 660, 134, 660, 226, 520, 236, 300, 228, 120, 238, -20, 230],
+        '#405a74',
+        1.6,
+        1,
+      );
+      for (let i = 0; i < 9; i++) {
+        const x = 30 + i * 70 + (i % 2) * 18;
+        const y = 156 + ((i * 29) % 62);
+        line([x, y, x + 22, y - 2, x + 46, y], '#7890aa', 1.1, 1, 0.4);
+      }
+      // The dam wall.
+      poly([-20, 140, -20, 112, 660, 108, 660, 138], '#585468', 1.6, 0.6);
+      line([-20, 112, 660, 108], '#7c7890', 1.2, 0, 0.6);
+      // The jetty the Warden stands on.
+      poly([372, 196, 380, 186, 660, 186, 660, 204, 378, 206], '#6a6474', 1.6, 0.6);
+      for (let i = 0; i < 5; i++) line([400 + i * 56, 206, 400 + i * 56, 218], INK, 2.4, 0, 0.3);
+    },
     back() {
-      deadTree(60, 150, 1);
-      deadTree(600, 160, 1.05);
-      pool(190, 176, 74, 15);
-      pool(520, 232, 86, 18);
-      pool(96, 250, 60, 13);
-      sluiceGate(330, 170);
-      reedsAt(120, 180, 1);
-      reedsAt(262, 186, 0.9);
-      reedsAt(452, 238, 1.1);
-      reedsAt(596, 240, 1);
-      reedsAt(44, 254, 1.1);
+      sluiceGate(110, 140);
+      sluiceGate(330, 138);
+      sluiceGate(550, 136);
+      reedsAt(40, 236, 1.1);
+      reedsAt(250, 232, 1);
+      reedsAt(344, 226, 0.9);
     },
     front() {
-      pool(560, 318, 96, 18);
-      reedsAt(486, 316, 1.3);
-      reedsAt(630, 312, 1.2);
+      reedsAt(30, 316, 1.3);
+      reedsAt(238, 300, 1.2);
+      reedsAt(468, 290, 1.2);
+      deadTree(626, 318, 1.3);
     },
   },
   shalefall: {
     element: 'stone',
     keeper: 'grubble',
-    w: [384, 230],
-    own: [474, 244],
+    tint: 0.4,
+    amb: ['#b4aabc', '#807690', '#5a5070'],
+    focus: 0.42,
+    hero: [264, 262, 1.12, 1],
+    w: [398, 168, 1.1, -1],
+    own: [352, 214, 0.8, -1],
     far: [
-      [292, 178, 0.48],
-      [566, 204, 0.6],
+      [150, 142, 0.46],
+      [520, 164, 0.5],
     ],
+    land() {
+      // Two cliffs and the pass between them. The picture is mostly stone.
+      poly(
+        [
+          -10, 372, -10, 20, 96, 14, 150, 40, 214, 52, 248, 120, 232, 176, 250, 232, 196, 300, 180,
+          372,
+        ],
+        '#5e5a70',
+        1.8,
+        1,
+      );
+      poly(
+        [
+          660, 372, 660, 16, 560, 12, 520, 46, 470, 60, 440, 124, 462, 180, 446, 238, 500, 300, 512,
+          372,
+        ],
+        '#565268',
+        1.8,
+        1,
+      );
+      // Ledges and cracks.
+      line([-10, 150, 90, 146, 190, 150, 240, 142], '#8a869c', 1.4, 0, 0.6);
+      line([452, 172, 520, 170, 600, 174, 660, 170], '#8a869c', 1.4, 0, 0.6);
+      line([150, 40, 136, 100, 150, 146], INK, 1.1, 0, 0.5);
+      line([90, 146, 78, 220, 96, 300], INK, 1.1, 0, 0.5);
+      line([520, 46, 536, 110, 520, 170], INK, 1.1, 0, 0.5);
+      line([600, 174, 590, 250, 606, 330], INK, 1.1, 0, 0.5);
+      // The far end of the pass, pale and closed.
+      poly(
+        [248, 120, 300, 84, 350, 96, 400, 78, 440, 124, 440, 136, 248, 136],
+        '#77748a',
+        1.4,
+        0.8,
+      );
+    },
     back() {
-      slab(92, 150, 150, 96, '#5b586e');
-      slab(238, 128, 110, 62, '#676478');
-      slab(548, 150, 170, 106, '#5b586e');
-      slab(420, 124, 96, 52, '#6b687c');
-      placed(196, 214, 1, 0, 0, () => quarry(0, 0));
-      deadTree(318, 128, 0.6);
-      for (let i = 0; i < 9; i++) {
+      placed(96, 262, 0.9, 0, 0, () => quarry(0, 0));
+      // The shell of stone the Warden stands behind.
+      slab(398, 190, 104, 40, '#807c92');
+      slab(330, 186, 60, 26, '#75728a');
+      for (let i = 0; i < 8; i++) {
         blob(
-          el(60 + i * 66 + (i % 3) * 9, 206 + ((i * 37) % 60), 7 + (i % 3) * 2, 4.5, 6),
-          '#77748a',
+          el(262 + i * 24 + (i % 3) * 5, 226 + ((i * 37) % 50), 7 + (i % 3) * 2, 4.5, 6),
+          '#807c92',
           1.3,
           0.4,
         );
       }
     },
     front() {
-      slab(22, 322, 120, 70, '#4f4c62');
-      slab(628, 330, 130, 84, '#4f4c62');
+      slab(60, 336, 150, 60, '#49465a');
+      slab(590, 340, 160, 70, '#49465a');
     },
   },
   cinderSteps: {
     element: 'fire',
     keeper: 'kilnback',
-    w: [366, 240],
-    own: [470, 248],
+    tint: 0.24,
+    amb: ['#bca4b4', '#8a6c8a', '#604a68'],
+    focus: 0.36,
+    hero: [548, 256, 1.12, -1],
+    w: [112, 140, 1.2, 1],
+    own: [300, 180, 0.7, 1],
     far: [
-      [258, 192, 0.5],
-      [604, 190, 0.5],
+      [420, 226, 0.5],
+      [224, 126, 0.42],
     ],
+    land() {
+      // A stair of four terraces climbing to the left, each riser a wall of baked brick.
+      const steps = [
+        [520, 296],
+        [400, 246],
+        [280, 196],
+        [170, 148],
+      ] as const;
+      for (const [x1, y] of steps) {
+        poly([-20, y, -20, y - 30, x1 - 10, y - 30, x1 + 6, y], '#473c4c', 1.6, 0.8);
+        line([-20, y - 30, x1 - 10, y - 30], '#8a7890', 1.4, 0, 0.6);
+        for (let x = 10; x < x1 - 20; x += 46) line([x, y - 26, x, y - 4], INK, 1, 0, 0.6);
+      }
+      for (let i = 0; i < 12; i++) dab(60 + i * 50, 150 + ((i * 43) % 150), 9, 2.6, '#3b3646', 0.5);
+    },
     back(t, LS) {
-      deadTree(52, 150, 0.9);
-      terrace(60, 330, 150);
-      terrace(250, 520, 128);
-      terrace(440, 660, 108);
-      terrace(-10, 240, 196);
-      coldKiln(150, 138, 0.9, t, LS);
-      coldKiln(362, 116, 0.8, t, LS);
-      coldKiln(548, 98, 0.7, t, LS);
-      coldKiln(96, 232, 1.15, t, LS);
-      for (let i = 0; i < 10; i++) dab(40 + i * 62, 168 + ((i * 43) % 90), 9, 2.6, '#3b3646', 0.5);
+      deadTree(600, 132, 0.9);
+      deadTree(470, 110, 0.7);
+      // A kiln on every step, and the great one the Warden tends at the top.
+      coldKiln(40, 132, 1.2, t, LS);
+      coldKiln(196, 164, 0.8, t, LS);
+      coldKiln(92, 214, 0.9, t, LS);
+      coldKiln(338, 214, 0.8, t, LS);
+      coldKiln(210, 264, 1, t, LS);
     },
     front(t, LS) {
-      coldKiln(596, 300, 1.35, t, LS);
+      coldKiln(410, 300, 1.2, t, LS);
     },
     fx(t) {
-      smoke(150, 96, t, '#8f8aa6');
-      smoke(362, 78, t + 1.3, '#8f8aa6');
-      smoke(96, 178, t + 2.1, '#8f8aa6');
-      smoke(596, 236, t + 0.6, '#8f8aa6');
+      smoke(40, 78, t, '#8f8aa6');
+      smoke(196, 126, t + 1.3, '#8f8aa6');
+      smoke(92, 172, t + 2.1, '#8f8aa6');
+      smoke(210, 218, t + 0.6, '#8f8aa6');
     },
   },
   stormfield: {
     element: 'spark',
     keeper: 'glimmoth',
-    w: [404, 236],
-    own: [486, 238],
+    tint: 0.06,
+    amb: ['#8e8ec6', '#5c5c9a', '#3c3c72'],
+    focus: 0.1,
+    hero: [84, 216, 1, 1],
+    w: [532, 226, 1.7, -1],
+    own: [606, 150, 0.7, -1],
     far: [
-      [300, 190, 0.5],
-      [562, 206, 0.6],
+      [236, 196, 0.5],
+      [372, 214, 0.6],
     ],
+    land() {
+      // A great sky: the cloud bank fills the top of the page, and the field under it is flat.
+      c.save();
+      c.fillStyle = '#211f3c';
+      c.fillRect(0, 0, 640, 96);
+      c.restore();
+      poly([-10, 100, -10, 90, 660, 86, 660, 100], '#34304e', 0, 1);
+      cloud(60, 74, 1.6);
+      cloud(250, 60, 2.1);
+      cloud(470, 70, 1.9);
+      cloud(620, 52, 1.5);
+      cloud(150, 34, 1.4);
+      cloud(380, 26, 1.6);
+      for (let i = 0; i < 8; i++)
+        line([20 + i * 84, 110 + (i % 3) * 3, 70 + i * 84, 110], '#4a4a66', 1.2, 0, 0.4);
+    },
     back() {
-      cloud(120, 62, 1.2);
-      cloud(330, 46, 1.5);
-      cloud(540, 64, 1.3);
-      line([318, 52, 304, 74, 318, 72, 300, 100], INK, 3.4, 0, 0.3);
-      line([318, 52, 304, 74, 318, 72, 300, 100], FROST_HEX, 1.6, 0, 0.3);
-      deadTree(52, 152, 0.9);
-      deadTree(604, 150, 1);
-      pylon(118, 190, 62);
-      pylon(250, 154, 50);
-      pylon(616, 172, 58);
-      // The cold light is strung pole to Hollow to the Warden's ring to Hollow, like wire.
-      wire(118, 128, 250, 104, 14);
-      wire(250, 104, 300, 165, 6);
-      wire(300, 165, 375, 180, 12);
-      wire(375, 180, 562, 176, 20);
-      wire(562, 176, 616, 114, 6);
+      line([268, 62, 250, 92, 268, 90, 244, 128], INK, 3.6, 0, 0.3);
+      line([268, 62, 250, 92, 268, 90, 244, 128], FROST_HEX, 1.7, 0, 0.3);
+      // Poles marching in from far away, each taller than the last, the wire running to the ring.
+      pylon(40, 126, 26);
+      pylon(128, 140, 38);
+      pylon(236, 162, 54);
+      pylon(372, 192, 76);
+      wire(40, 100, 128, 102, 4);
+      wire(128, 102, 236, 108, 7);
+      wire(236, 108, 372, 116, 10);
+      wire(372, 116, 499, 165, 16);
+      wire(499, 165, 606, 118, 10);
+    },
+    front() {
+      pylon(628, 300, 150);
     },
     fx(t) {
       for (let i = 0; i < 5; i++) {
         const s = Math.sin(t * 9 + i * 1.9);
-        if (s > 0.2) spark4(150 + i * 96, 112 + ((i * 37) % 40), 2 + s * 3, FROST_HEX);
+        if (s > 0.2) spark4(90 + i * 104, 100 + ((i * 37) % 24), 2 + s * 3, FROST_HEX);
       }
     },
   },
 };
 
-/** Where the traveller stands in a region plate. */
-const HERO_X = 152;
-const HERO_Y = 254;
-
 function regionPlate(id: string): StoryPlateSpec {
   const L = REGION[id]!;
-  const pal: GroundPalette = tintPalette(BLIGHT, EL[L.element], 0.1);
+  const pal: GroundPalette = tintPalette(BLIGHT, EL[L.element], L.tint);
   const w = warden(L.element);
   const own = companion(L.keeper);
+  const [hx, hy, hs, hd] = L.hero;
   return {
-    amb: AMB_BLIGHT,
+    amb: L.amb,
     vig: 0.7,
     t: 1.3,
-    focus: 0.42,
-    paint: (W, H) => ground(W, H, pal),
+    focus: L.focus,
+    paint(W, H) {
+      ground(W, H, pal);
+      L.land?.();
+    },
     draw(t, LS) {
       L.back(t, LS);
       // Two of the Warden's Hollows in the distance, the Warden and their own Hollow nearer.
@@ -930,25 +1081,25 @@ function regionPlate(id: string): StoryPlateSpec {
         put(hollow, x, y, k, i ? -1 : 1, t, { ph: 2 + i * 2 });
         frostHeart(LS, x, y, k, 0.5);
       }
-      const [wx, wy] = L.w;
-      put(own, L.own[0], L.own[1], 0.72, -1, t, { ph: 1 });
-      put(w, wx, wy, 1.55, -1, t, {});
+      const [wx, wy, ws, wd] = L.w;
+      const [ox, oy, os, od] = L.own;
+      put(own, ox, oy, os, od, t, { ph: 1 });
+      put(w, wx, wy, ws, wd, t, {});
       LS.push(
-        [wx - 19 * 1.55, wy - 36 * 1.55, 62, FROST, 0.8, 1],
-        [wx, wy, 96, FROST, 0.34, 0.42],
-        [L.own[0], L.own[1] - 30, 44, FROST, 0.55, 1],
+        [wx + wd * 19 * ws, wy - 36 * ws, 40 * ws, FROST, 0.8, 1],
+        [wx, wy, 62 * ws, FROST, 0.34, 0.42],
+        [ox, oy - 42 * os, 60 * os, FROST, 0.55, 1],
       );
-      // The traveller comes in at the edge of the page, small, with the only warm light here.
-      warmGround(HERO_X, HERO_Y, 104);
-      bands(HERO_X, HERO_Y, t, [1, 1, 1, 0]);
-      put(hero, HERO_X, HERO_Y, 1.12, 1, t, {});
-      lanternLight(LS, HERO_X, HERO_Y, 1.12, 1, 1, EMBER);
-      deadTree(34, 300, 1.3);
+      // The traveller comes in small, with the only warm light here.
+      warmGround(hx, hy, 104 * (hs / 1.12));
+      bands(hx, hy, t, [1, 1, 1, 0]);
+      put(hero, hx, hy, hs, hd, t, {});
+      lanternLight(LS, hx, hy, hs, hd, 1, EMBER);
       L.front?.(t, LS);
     },
     fx(t) {
       L.fx?.(t);
-      motes(HERO_X, HERO_Y, t, 6);
+      motes(hx, hy, t, 6);
       blightAir(t, 0, 640, 12);
     },
   };
