@@ -161,6 +161,15 @@ const CSS = /* css */ `
   clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%);
   animation: hw-hearth-arrow 900ms ease-in-out infinite;
 }
+/* The straw Hollow off the page while a try is asked for: the same arrowhead, smaller and gold,
+   because it is yours and safe. */
+.tc-overlay .hw-hearth-arrow[data-tone="gold"] {
+  filter: drop-shadow(0 0 2px var(--hw-ink)) drop-shadow(0 0 3px var(--hw-ink)) drop-shadow(0 0 14px rgba(255, 217, 131, 0.9));
+}
+.tc-overlay .hw-hearth-arrow[data-tone="gold"] i {
+  left: -56px; top: -38px; width: 90px; height: 76px; background: #f6b93b;
+}
+.tc-overlay .hw-hearth-arrow[hidden] { display: none; }
 @keyframes hw-hearth-arrow {
   0%, 100% { transform: translateX(-14px) scale(0.9); opacity: 0.8; }
   50% { transform: translateX(10px) scale(1.08); opacity: 1; }

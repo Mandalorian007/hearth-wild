@@ -5,7 +5,8 @@
  * hearth gaining a level: the line rolls out, then the shared moment says what it gave.
  *
  * Gold only. Nothing here is frost: the dark outside the light is not harm, only not yet home.
- * Everything drawn each frame reuses its scratch; nothing in `draw*` or `tick` allocates.
+ * Everything drawn each frame reuses its scratch; nothing in `draw*` or `tick` allocates (the
+ * page's boxes are read five times a second, and only while the next level's tag is up).
  */
 import type { Stage } from '../../art';
 import { BUILDING_DEFS } from '../../content/buildings';
@@ -48,6 +49,12 @@ const GROW_S = 1.5;
 const SKIP_AFTER = 0.8;
 /** The next level's ring stays this long after a level-up. */
 const RING_S = 2.4;
+/** The next level's tag keeps this far from every other box and from the page's edge, CSS px. */
+const TAG_GAP = 10;
+/** The page's boxes are read again this often while the tag is up, s. */
+const TAG_LOOK = 0.2;
+/** Boxes the tag steps clear of, at most. */
+const TAG_BOXES = 40;
 /** Rings of cells a level-up ticks through, at most. */
 const TICKS = 4;
 
@@ -160,6 +167,9 @@ export class Space {
     const t = this.tag;
     t.classList.add('hw-space-tag');
     t.dataset.role = 'next-level';
+    // A named box of the page (menus.md §6): it keeps clear of the others, and the fit test
+    // reads it with them.
+    t.dataset.hud = 'level';
     t.hidden = true;
     t.style.position = 'absolute';
     t.style.left = '0';
@@ -341,16 +351,39 @@ export class Space {
     const fade = build || this.growT >= 0 ? 1 : Math.min(1, this.ringT);
     g.ring(0, 0, r, r, GOLD, 3.5, 5, 15, t * 5, 0.7 * fade);
     // The tag rides the ring at the place nearest the middle of the view that is clear of the
-    // page's own furniture (sixteen places round it are tried).
+    // page's own furniture: every named box as the page lays it out now (thirty-two places
+    // round the ring are tried; none clear, and the tag waits).
     let sx = 0;
     let sy = 0;
     let best = Number.POSITIVE_INFINITY;
     if (!this.showing) {
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
+      if (t < this.lookAt || t - this.lookAt >= TAG_LOOK) {
+        this.lookAt = t;
+        this.look(w);
+      }
+      const edge = TAG_GAP / this.unit;
+      const hw = this.tagHalfW;
+      const hh = this.tagHalfH;
+      const boxes = this.boxes;
+      const n = this.boxN * 4;
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
         const px = w / 2 + (Math.cos(a) * r - camX) * zoom;
         const py = h / 2 + (Math.sin(a) * r - camY) * zoom;
-        if (px < 200 || px > w - 200 || py < 190 || py > h - 260) continue;
+        if (px - hw < edge || px + hw > w - edge || py - hh < edge || py + hh > h - edge) continue;
+        let clear = true;
+        for (let b = 0; b < n; b += 4) {
+          if (
+            px + hw > boxes[b]! &&
+            px - hw < boxes[b + 2]! &&
+            py + hh > boxes[b + 1]! &&
+            py - hh < boxes[b + 3]!
+          ) {
+            clear = false;
+            break;
+          }
+        }
+        if (!clear) continue;
         const score =
           Math.hypot(px - w / 2, py - h / 2) + (py > h / 2 ? 60 : 0) + (px > w / 2 ? 30 : 0);
         if (score < best) {
@@ -373,6 +406,52 @@ export class Space {
 
   private tagRank = -1;
   private tagLine = '';
+  /** The page's named boxes, each grown by the gap: x0, y0, x1, y1 in frame px. */
+  private readonly boxes = new Float32Array(TAG_BOXES * 4);
+  private boxN = 0;
+  private lookAt = -1;
+  /** CSS px to one frame px. */
+  private unit = 1;
+  /** Half the tag's own size, frame px (a guess until it has been seen). */
+  private tagHalfW = 84;
+  private tagHalfH = 30;
+
+  /**
+   * Read where the page's named boxes are (`data-hud`, and a thumb's `data-touch`), so the tag
+   * can stand clear of them. Not each frame: every `TAG_LOOK` seconds, and only while the ring
+   * shows. `w` is the page's width in frame px.
+   */
+  private look(w: number): void {
+    const root = this.root();
+    const frame = root.getBoundingClientRect();
+    if (frame.width <= 0 || w <= 0) return;
+    const unit = frame.width / w;
+    this.unit = unit;
+    const gap = TAG_GAP / unit;
+    const boxes = this.boxes;
+    let n = 0;
+    const all = (root.closest('.tc-overlay') ?? root).querySelectorAll<HTMLElement>(
+      '[data-hud], [data-touch]',
+    );
+    for (let i = 0; i < all.length && n < TAG_BOXES; i++) {
+      const el = all[i]!;
+      if (el.offsetParent === null) continue;
+      const box = el.getBoundingClientRect();
+      if (box.width <= 0 || box.height <= 0) continue;
+      if (el === this.tag) {
+        this.tagHalfW = box.width / unit / 2;
+        this.tagHalfH = box.height / unit / 2;
+        continue;
+      }
+      const at = n * 4;
+      boxes[at] = (box.left - frame.left) / unit - gap;
+      boxes[at + 1] = (box.top - frame.top) / unit - gap;
+      boxes[at + 2] = (box.right - frame.left) / unit + gap;
+      boxes[at + 3] = (box.bottom - frame.top) / unit + gap;
+      n++;
+    }
+    this.boxN = n;
+  }
 
   private putTag(on: boolean, x: number, y: number, text: string): void {
     const el = this.tag;

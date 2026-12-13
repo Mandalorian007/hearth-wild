@@ -241,6 +241,16 @@ export class GameFlow<S> {
     this.go('hearth', { tutorial: !this.save.get().progress.tutorialDone, woke });
   }
 
+  /**
+   * A thing said once in a story has been said (a free-form beat id, kept in the progress):
+   * a scene asks `hasBeat` before it says it again.
+   */
+  markSaid(beat: string): void {
+    this.mutate((d) => {
+      d.progress = markBeat(d.progress, beat);
+    });
+  }
+
   completeTutorial(): void {
     this.mutate((d) => {
       d.progress = completeTutorial(d.progress);
