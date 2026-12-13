@@ -14,6 +14,7 @@ _Updated by the PM._
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
 | story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
 | hearth-scene | 2 | ws/hearth-scene | ✅ merged: hearth scene with the playable first visit, building, jobs, hearthstone, rest; 761 unit / 49 e2e. Gamepad and frame rate unverified |
+| playtest / hearth-polish / expedition-polish / shell-docs | 3 | ws/<name> | 🏃 started 2026-12-12; briefs in docs/workstreams |
 | expedition-scene | 2 | ws/expedition-scene | ✅ merged: combat scene, HUD, Wardens, Ringworks, befriending meadow, dev `?bot=1`; 745 unit / 47 e2e. Feel, gamepad and frame rate unverified |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
 | plates | 2 | ws/plates | ✅ merged: 23 story plates, live title cover, atlas 186 → 75 MB (+3–16 MB on demand), parallax; 745 unit / 36 e2e |
