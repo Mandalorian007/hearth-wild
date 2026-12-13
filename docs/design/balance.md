@@ -24,7 +24,7 @@ are being reworked after first player feedback, and tuning them here would colli
 | Planting, berries per work day | `content/keepers.ts` | 5 | 4 | berry glut |
 | Gathering, berries per work day | `content/keepers.ts` | 8 | 7 | berry glut |
 | Store shelf level 3: cost, rank | `content/buildings.ts` | 16 wood, 12 stone, 4 ingots; rank 5 | 14 wood, 12 stone; rank 4 | pack level 2 was never reachable in time |
-| Pack level 2 (8 slots): cost | `content/gear.ts` | 10 wood, 8 fibre, 4 ingots | 8 wood, 8 fibre, 20 berries | reachable before the forge; a use for spare berries |
+| Pack level 2 (8 slots): cost | `content/gear.ts` | 10 wood, 8 fibre, 4 ingots | 6 wood, 8 fibre, 20 berries | reachable before the forge; a use for spare berries |
 
 New assertions in `rules/campaign.test.ts` (attentive player, every seed): the pack carried into
 the Ringworks is the 8-slot one and full; the store never holds more than 110 berries at a

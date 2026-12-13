@@ -327,7 +327,7 @@ export async function playFirstVisit(
   const foe = await hearthPoint(page, 'goal');
   expect(foe, 'the first Hollow is marked').not.toBeNull();
   if (!foe) return;
-  await walk(page, foe, nearPoint(page, foe[0], foe[1], 190));
+  await walk(page, foe, nearPoint(page, foe[0], foe[1], 60));
   await beat('first-visit-hollow');
   for (let i = 0; i < 24 && (await hearthFact(page, 'step')) === 'strikeHollow'; i++) {
     await tap(page, 'j');
@@ -597,7 +597,9 @@ export async function fillPackAtStore(page: Page): Promise<boolean> {
   await page.waitForTimeout(400);
   if (!(await walk(page, STORE, promptIs(page, 'store'), 25, false))) return false;
   await tap(page, 'e');
-  await expect(panel(page, 'hw-store-panel')).toBeVisible();
+  await page.waitForTimeout(300);
+  // One press tops the pack up when it has room and the store has food; otherwise it opens.
+  if ((await panel(page, 'hw-store-panel').count()) === 0) return true;
   const fill = action(page, 'pack-fill');
   const can = (await fill.count()) > 0 && (await fill.isEnabled());
   if (can) await fill.click();
@@ -611,6 +613,12 @@ export async function takeRoad(page: Page): Promise<void> {
   await page.waitForTimeout(400);
   await walk(page, ROAD_SIGN, promptIs(page, 'sign'), 40);
   await tap(page, 'e');
+  // A light pack is said once at the sign; it never stops the traveller leaving.
+  await page.waitForTimeout(300);
+  const anyway = page
+    .locator('.tc-panel.hw-confirm')
+    .getByRole('button', { name: 'Set out anyway' });
+  if ((await anyway.count()) > 0) await anyway.click();
   await expect(screen(page, 'map')).toBeVisible();
 }
 

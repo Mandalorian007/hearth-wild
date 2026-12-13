@@ -24,3 +24,11 @@ At 130% text and up, How to play drops its three place notes so the rule, the co
 ## D-015 Hearth polish rules (wave 3)
 At the hearth, pad Y opens plans (eating has no use there, so its pad button is freed). Scene news shows one line at a time and never over a panel; news raised inside a panel is a status line in that panel. When a night Hollow stands at the edge of the light it takes over the objective chip until it is broken or leaves.
 
+## D-016 Strike finds its target (feedback 1)
+Supersedes the aim-by-facing strike. Pressing strike picks the best live Hollow or Warden within 250 px in any direction, turns to it, steps in up to 130 px and swings (reach 140, half-arc 75°); a tap is remembered for 0.32 s and holding keeps swinging. Mouse or stick only leans the choice. A Warden's companion that is broken stays down and staggers the Warden; summons are capped. Warden guards were cut so the first Warden falls in about a minute. Why: the owner's first playtest found the staff hard to land, the first Warden long, and its respawning companion unclear. Details: `docs/workstreams/combat-feel.md`.
+
+## D-017 Gathering, berries and always a next thing at the hearth (feedback 1)
+One press picks; holding keeps picking (a gold ring fills). Picked berries fill the pack first, then the store; one press at the store or setting out at the sign tops the pack up. A light pack (fewer than 3) is said once at the sign with "Set out anyway" / "Pick more" and never blocks leaving. The objective chip always names a next thing, ending in "Set out: work carries on while you are away" and "Rest until morning". Holding the use key at a build or a bench speeds it. Pack level 2 costs 6 wood, 8 fibre, 20 berries (wood eased from 8 after the combat merge left one simulated seed short). Details: `docs/workstreams/hearth-loop.md`, `docs/design/balance.md`.
+
+## D-018 Touch is a first-class input (feedback 1)
+Supersedes D-005's "touch is parked". A left stick and right-hand buttons feed the same input actions as keys and pad (`ui/touch.ts`); there is no aim stick because strike finds its target (D-016). Prompts show the glyph of the device last used. Phone panels scale to the screen; portrait shows "Turn your device". Unverified on a real phone. Details: `docs/workstreams/touch.md`.
