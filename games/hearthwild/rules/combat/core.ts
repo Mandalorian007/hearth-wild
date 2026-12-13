@@ -33,7 +33,7 @@ import type {
   Telegraph,
   TelegraphEffect,
 } from './types';
-import { pushOutOfWalls } from './walls';
+import { clearLine, inWall, pushOutOfWalls } from './walls';
 
 /** How fast a shove travels, px/s. */
 const PUSH_SPEED = 1100;
@@ -73,6 +73,45 @@ export function resolveBody(
   else if (a.x > st.width - a.radius) a.x = st.width - a.radius;
   if (a.y < a.radius) a.y = a.radius;
   else if (a.y > st.height - a.radius) a.y = st.height - a.radius;
+}
+
+/** No part of a swept move is longer than this share of the body's radius (see `sweepBody`). */
+const SWEEP_STEP = 0.4;
+
+/**
+ * A body that has just gone from (x0, y0) to where it stands is put on open ground, on the side
+ * of every wall it came from (traversal §3.1: a Sidestep, a Gale Step and any shove stop at a
+ * wall). A plain `resolveBody` does for a move that ends where it honestly could; a move that
+ * would end across or inside a wall (a Gale Step covers more ground in a step than a hedge is
+ * thick) is walked again in steps shorter than the body's radius, kept out of the walls at each
+ * one, so it stops at the near face or slides along it.
+ */
+export function sweepBody(
+  s: CombatState,
+  a: { x: number; y: number; radius: number },
+  x0: number,
+  y0: number,
+  flies = false,
+): void {
+  const dx = a.x - x0;
+  const dy = a.y - y0;
+  resolveBody(s, a, flies);
+  if (s.walls.length === 0) return;
+  const step = a.radius * SWEEP_STEP;
+  const d2 = dx * dx + dy * dy;
+  if (d2 <= step * step) return;
+  if (clearLine(s, x0, y0, a.x, a.y, 1, flies) && !inWall(s, a.x, a.y, 0, flies)) return;
+  const n = Math.ceil(Math.sqrt(d2) / step);
+  a.x = x0;
+  a.y = y0;
+  pushOutOfWalls(s, a, flies);
+  for (let i = 0; i < n; i++) {
+    a.x += dx / n;
+    a.y += dy / n;
+    resolveBody(s, a, flies);
+    // An inner corner: out of one wall may be into the next.
+    pushOutOfWalls(s, a, flies);
+  }
 }
 
 /** Travel some of a pending shove. Returns true while still being pushed. */

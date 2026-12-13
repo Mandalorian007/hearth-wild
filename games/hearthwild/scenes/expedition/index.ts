@@ -93,6 +93,9 @@ const CHOICE_HOLD = 0.9;
 const HINT_SECONDS = 8;
 /** A lesson's clock runs this slow while Hollows stand, so it can be read between blows. */
 const HINT_FIGHT_PACE = 0.5;
+const RING_LESSON = 'expedition.lesson.ring';
+/** The ring lesson has been read once it has stood on the page this long, seconds. */
+const RING_READ = 3;
 /** Hint-clock seconds the dimmed note keeps when a fight lesson arrives over it (twice that in a fight). */
 const DIMMED_HOLD = 2;
 /** Wardens whose glade has no hint of its own: what to watch for, in the scene's words. */
@@ -253,6 +256,7 @@ class ExpeditionScene implements GameScene {
   private caught = 0;
   private called = 0;
   private ringsAnswered = 0;
+  private ringRead = 0;
   private stepped = false;
   /** Lessons already given in this glade, and the one waiting for the prompt to be free. */
   private taught = '';
@@ -1004,6 +1008,12 @@ class ExpeditionScene implements GameScene {
           ctx.sfx('gather', { pan: this.pan(p.shape.x), rate: 0.6, gain: 0.5 });
         else if (e.kind === 'bolt')
           ctx.sfx('telegraph', { pan: this.pan(p.shape.x), rate: 1.8, gain: 0.4 });
+        else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln')
+          ctx.sfx(e.kind === 'stone' ? 'stoneSkin' : 'flameLow', {
+            pan: this.pan(p.shape.x),
+            rate: e.kind === 'stone' ? 0.7 : 1.5,
+            gain: e.kind === 'kiln' ? 0.18 : 0.35,
+          });
         break;
       }
       case 'pulseLand': {
@@ -1018,9 +1028,30 @@ class ExpeditionScene implements GameScene {
         } else if (e.kind === 'bolt') {
           ctx.sfx('telegraphLand', { pan: this.pan(p.shape.x), rate: 1.7, gain: e.hit ? 1 : 0.55 });
           if (e.hit) this.teachOnce('expedition.lesson.bolt');
+        } else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln') {
+          if (e.kind !== 'kiln' || e.hit)
+            ctx.sfx(e.kind === 'stone' ? 'telegraphLand' : 'flameLow', {
+              pan: this.pan(p.shape.x),
+              rate: e.kind === 'stone' ? 0.6 : 0.9,
+              gain: e.hit ? 0.9 : 0.45,
+            });
+          if (e.hit) this.teachOnce(`expedition.lesson.${e.kind}`);
         }
         break;
       }
+      case 'front':
+        // The slide: a crack as it lets go, a blow when it catches, a settling when it is done.
+        this.hud.fact('front', e.what);
+        ctx.sfx(
+          e.what === 'catch' ? 'telegraphLand' : e.what === 'settle' ? 'buildDone' : 'stoneSkin',
+          {
+            pan: this.pan(e.x),
+            rate: 0.6,
+            gain: e.what === 'settle' ? 0.5 : 0.85,
+          },
+        );
+        if (e.what === 'warn') this.teachOnce('expedition.lesson.slide');
+        break;
       case 'stray':
         // The moth: two rising notes when it takes wing after you, one low one when it hides.
         this.hud.fact('stray', e.what);
@@ -1120,7 +1151,6 @@ class ExpeditionScene implements GameScene {
         break;
       }
       case 'wardenClosed': {
-        this.ringHintOff();
         const h = this.hollow(e.id);
         if (h && h.state !== 'kneel') {
           fx.add(FX.shut, h.x, h.y, 0.3, h.radius + 16);
@@ -1130,6 +1160,7 @@ class ExpeditionScene implements GameScene {
       }
       case 'wardenPhase': {
         this.ringHintOff();
+        this.ringLesson();
         const h = this.hollow(s.wardenId);
         // A round is won: warm light off the Warden, never a frost ring (frost is a blow coming,
         // and none comes until its line has been read).
@@ -1445,32 +1476,35 @@ class ExpeditionScene implements GameScene {
   }
 
   /**
-   * The Ringwright's guard is open on a ring whose blessing is in hand and ready: say which key
-   * cracks it, each opening until the first ring has been cracked that way.
+   * The Ringwright's ring is one whose blessing is in hand: say which key cracks it. Said when
+   * that ring's round begins and when its guard opens, until the line has been on the page long
+   * enough to read (a Warden's words, a low flame and frost all come before it) or a ring has
+   * been cracked that way. The slot itself lights for every such opening (`hud.sync`).
    */
   private ringLesson(): void {
     const s = this.s;
     const w = s.wardenId >= 0 ? this.hollow(s.wardenId) : null;
     const b = w?.boss;
-    if (!b || this.ringsAnswered > 0 || b.phase >= b.phases - 1) return;
+    if (!b || this.ringsAnswered > 0 || this.ringRead >= RING_READ) return;
+    if (b.phase >= b.phases - 1) return;
     const ring = WARDEN_DEFS[b.warden].phases[b.phase]?.ring;
     if (!ring) return;
     const slots = s.traveller.slots;
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      if (!slot || slot.cooldown > 0 || BLESSING_META[slot.blessing].element !== ring) continue;
+      if (!slot || BLESSING_META[slot.blessing].element !== ring) continue;
       const action = SLOT_ACTIONS[i];
       if (!action) return;
       const name = line(`blessing.${slot.blessing}.name`);
-      const text = line('expedition.lesson.ring', { name, key: keyText(this.ctx, action) });
-      this.hint('expedition.lesson.ring', text, 5);
+      const text = line(RING_LESSON, { name, key: keyText(this.ctx, action) });
+      this.hint(RING_LESSON, text, 5);
       return;
     }
   }
 
-  /** "Cast it now" is only true while that ring's guard is open: it goes when the guard shuts. */
+  /** The line names one ring's blessing: it goes when that ring does. */
   private ringHintOff(): void {
-    if (this.hintId === 'expedition.lesson.ring') this.hintT = 0;
+    if (this.hintId === RING_LESSON) this.hintT = 0;
   }
 
   /** The key that casts `blessing`, or null when it is not carried. */
@@ -1882,8 +1916,10 @@ class ExpeditionScene implements GameScene {
       hud.prompt('low.home', null, this.pLowHome, 'lantern');
     } else if (this.teach && !this.struck && live > 0 && !frost) {
       hud.prompt('lesson.strike', 'strike', this.pStrike, 'lantern');
-    } else if (this.hintT > 0 && hud.captionLeft <= 0) hud.prompt(this.hintId, null, this.hintText);
-    else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
+    } else if (this.hintT > 0 && hud.captionLeft <= 0) {
+      hud.prompt(this.hintId, null, this.hintText);
+      if (this.hintId === RING_LESSON) this.ringRead += dt;
+    } else if (s.status === 'cleared' && this.bannerT <= 0 && hud.captionLeft <= 0) {
       // Won, and nothing else to say: what to do next, for as long as it is true.
       hud.prompt('next', null, this.hasWarden ? this.pNextMeadow : this.pNextOn, 'lantern');
     } else hud.prompt(null);

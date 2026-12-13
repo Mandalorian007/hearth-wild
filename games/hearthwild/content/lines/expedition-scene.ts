@@ -33,6 +33,7 @@ export const LINES = {
   'expedition.slots': 'Blessings',
   'expedition.slots.none': 'Blessings · lent by keepers at your hearth',
   'expedition.slot.active': 'Shield up',
+  'expedition.slot.ring': 'Cast now',
   // A blessing press the rules let pass, or drop, says what happened.
   'expedition.slot.cooling': '{blessing} is not ready yet',
   'expedition.slot.dimmed':
@@ -94,7 +95,8 @@ export const LINES = {
   'expedition.lesson.caught': 'Its own blow threw its Hollow. The guard is wide open: strike.',
   'expedition.lesson.carrier':
     'Its Hollow carries the cold wick. Lead the wave over it, or still it.',
-  'expedition.lesson.ring': 'This ring is {name}’s. Cast it now ({key}) to crack the ring at once.',
+  'expedition.lesson.ring':
+    'This ring is {name}’s. Cast it ({key}) while the guard is open: the ring cracks at once.',
   'expedition.companion.stands': '{name}',
   'expedition.companion.lured': '{name}: in the frost',
   'expedition.companion.thrown': '{name}: thrown down',
@@ -157,6 +159,14 @@ export const LINES = {
   'expedition.lesson.moth': 'A moth follows your lamps. Light the way and it comes with you.',
   'expedition.order.wrong': 'They went out. Light them in order: one pip, then two, then three.',
   'expedition.exit.door': 'The door opens when its lamps are lit',
+
+  // Shalefall and the Cinder Steps (slice B).
+  'expedition.lesson.stone': 'A stone falls where the frost ring fills. Step out before it closes.',
+  'expedition.lesson.slide':
+    'The slope is coming down behind you. Keep ahead of the frost line, or step through a gold doorway.',
+  'expedition.lesson.vent': 'The vent burns on a beat. Cross while it rests.',
+  'expedition.lesson.kiln':
+    'The kiln breath turns one way. Walk round behind it and hold {key} at the lamp by its foot.',
 } as const;
 
 export type ExpeditionSceneLineId = keyof typeof LINES;

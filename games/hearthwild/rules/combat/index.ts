@@ -23,6 +23,7 @@ export {
   wardenOpenLeft,
   wardenPhase,
   wardenPhases,
+  wardenRingOpen,
   wardenRoundLeft,
   wardenSnagged,
   wardenTired,

@@ -436,3 +436,15 @@ code as it is.
 - **Status:** Accepted
 - **Decision:** The operating rules in `docs/workstreams/_round8.md`: a lane runs `pnpm check` and only the specs that cover its change; the whole browser suite and the whole-story walker run once, on the merged branch, on a quiet machine; `ws/tests-r8` owns the suite's make and the gate. A tap walk that ends in a wind lane is carried like any standing traveller.
 - **Why:** Eight lanes running every suite at once put the machine at load 13, left lanes waiting on their shells, and made tests fail that pass alone.
+
+## D-064 Befriending happens in the Warden's glade
+- **Date:** 2026-12-13
+- **Status:** Accepted (building on `ws/befriend-r8`); replaces the separate meadow scene of D-036's staging, keeps its rules (D-036, D-040, D-051)
+- **Decision:** When a Warden falls there is no scene change: the glade mends where the player stands (blight and frost drain, warm light spreads, the ground turns prettier and safe), a ring of warm light brings the freed creature, and the befriending game is played there with the road's controls. Then home, as before. The meadow scene leaves the flow.
+- **Why:** "capturing the pets should probably happen right after the warden. Do a little ring animation or something to spawn the pet and then go through the capture thing there with terrain changing to be prettier ... I feel like the separate state doesn't offer something."
+
+## D-065 Ship when better than live; the tester fixes small things
+- **Date:** 2026-12-13
+- **Status:** Accepted (amends D-063)
+- **Decision:** A version goes live when it is better than what is live and the story can be finished on it; it does not wait for every lane. Lanes run `pnpm check` and at most one spec file. The tester lane runs the whole suite in batches on the merged branch and fixes small failures itself, in tests and in product code.
+- **Why:** The fighting kit at home was built in round 6 and asked for a fourth time because it never shipped. "If you are wasting too much time testing then batch testing and have tester resolve small issues."
