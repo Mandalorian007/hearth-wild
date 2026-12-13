@@ -2,7 +2,7 @@
 
 Round 8. Spec: `docs/design/menus.md`. Branch `ws/menus-r8`, from `pm/merge-hearth` at `625a59a`.
 
-**Commit 0 (the contract; lane B branches from it): `COMMIT0`**
+**Commit 0 (the contract; lane B branches from it): `61d73ff`**
 
 ## The contract (commit 0)
 
