@@ -12,6 +12,7 @@ export const SHELL_LINES = {
   'shell.settings': 'Settings',
   'shell.close': 'Close',
   'shell.back': 'Back',
+  'shell.panel.more': 'More below',
 
   'shell.newStory.confirmTitle': 'Begin a new story?',
   'shell.newStory.confirmBody':
@@ -89,7 +90,7 @@ export const SHELL_LINES = {
   'shell.how.menus.pad': 'D-pad, then A. B goes back.',
 
   'shell.story.turn': 'Turn the page',
-  'shell.story.last': 'Close the chapter',
+  'shell.story.last': 'Begin',
   'shell.story.skip': 'Skip',
   'shell.story.page': 'Page {n} of {total}',
 

@@ -171,8 +171,7 @@ async function startStoryByTouch(page: Page): Promise<void> {
   await expect(story).toBeVisible();
   for (let i = 0; i < 12 && (await story.count()) > 0; i++) {
     const turn = action(page, 'turn-page');
-    // The last page's button closes the chapter (the story lane may call it "Begin").
-    const last = ['Close the chapter', 'Begin'].includes((await turn.textContent())?.trim() ?? '');
+    const last = (await turn.textContent())?.trim() === 'Begin';
     await turn.tap();
     if (last) break;
   }
@@ -1125,7 +1124,8 @@ test.describe('touch', () => {
     await expect(rows.getByLabel('Left-handed buttons')).not.toBeChecked();
     await expect(rows.getByLabel('Buzz on press')).toBeChecked();
     await shot(page, 'touch-arpg/844-settings-touch');
-    // The rows are part of the page: after Comfort, before the row that ends it.
+    // The rows are part of the page: first while playing by touch (panels-r5), before the row
+    // that ends it.
     const order = await settings.evaluate((el) => {
       const all = [...el.querySelectorAll('h3, [data-action="reset-story"], button')];
       const at = (pick: (e: Element) => boolean) => all.findIndex(pick);
@@ -1137,7 +1137,7 @@ test.describe('touch', () => {
       };
     });
     expect(order.comfort).toBeGreaterThanOrEqual(0);
-    expect(order.touch).toBeGreaterThan(order.comfort);
+    expect(order.comfort).toBeGreaterThan(order.touch);
     expect(order.reset).toBeGreaterThan(order.touch);
     expect(order.close).toBeGreaterThan(order.touch);
 

@@ -642,7 +642,7 @@ export async function readOpenChapter(page: Page): Promise<string> {
   const here = page.locator(`.hw-screen[data-screen="story"][data-chapter="${chapter}"]`);
   for (let i = 0; i < 14; i++) {
     const turn = here.locator('[data-action="turn-page"]');
-    const last = (await turn.textContent()) === 'Close the chapter';
+    const last = (await turn.textContent()) === 'Begin';
     await turn.click();
     if (last) break;
   }

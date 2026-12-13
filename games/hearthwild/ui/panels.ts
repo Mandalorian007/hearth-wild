@@ -170,16 +170,20 @@ function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
   // The touch rows, only where there is a touch screen: a keyboard player has no use for them,
   // and rows that are in the page but hidden would still be stops for the Tab key.
   const root = ctx.ui.root;
-  const touch = 'touchable' in root.dataset || inputMode(ctx.input.lastDevice) === 'touch';
+  // Played by touch, the touch rows come first: they are what a phone player came here for.
+  const touching = inputMode(ctx.input.lastDevice) === 'touch';
+  const touch = touching || 'touchable' in root.dataset;
+  const touchRows = touch ? [touchSettingsSection(ctx)] : [];
 
   return h(
     'div',
     { class: 'hw-settings' },
+    ...(touching ? touchRows : []),
     h('h3', null, line('shell.settings.sound')),
     h('div', { class: 'hw-col' }, ...volumes),
     h('h3', null, line('shell.settings.comfort')),
     h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element, effectsRow),
-    ...(touch ? [touchSettingsSection(ctx)] : []),
+    ...(touching ? [] : touchRows),
     h(
       'div',
       { class: 'hw-row', 'data-split': '' },
@@ -339,6 +343,10 @@ export function createPanels(ctx: GameCtx): Panels {
 
   // Up and down arrows walk the controls of the top panel, wrapping (Tab works too; a gamepad is
   // handled by the engine's pad navigation). On a slider, left and right still change the value.
+  // Deliberate, keep it: the engine's PanelStack hands Up/Down to a focused slider (it changes
+  // the value), so in Settings the arrows would get stuck on the first slider. This listener runs
+  // first (on the overlay root, before the stack's document listener) so Up/Down always moves
+  // between rows, the way a menu reads.
   ctx.ui.root.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -423,6 +431,8 @@ export function createPanels(ctx: GameCtx): Panels {
         ),
         initialFocus: stay,
         className: 'hw-confirm',
+        // Two answers side by side: left and right move between them too.
+        arrowNav: 'both',
         // Staying (the button, Esc, a click outside) closes the question and the menu.
         onClose: finish,
       });

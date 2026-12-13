@@ -25,7 +25,7 @@ test.describe('new story', () => {
     await expect(story.locator('.hw-page-count')).toHaveText('Page 2 of 3');
     await action(page, 'turn-page').click();
     await expect(story.locator('.hw-page-closing')).not.toBeEmpty();
-    await expect(action(page, 'turn-page')).toHaveText('Close the chapter');
+    await expect(action(page, 'turn-page')).toHaveText('Begin');
 
     await action(page, 'turn-page').click();
     await expect(screen(page, 'hearth')).toBeVisible();

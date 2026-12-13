@@ -44,7 +44,7 @@ export async function readStory(page: Page): Promise<void> {
   const story = screen(page, 'story');
   for (let i = 0; i < 12 && (await story.count()) > 0; i++) {
     const turn = action(page, 'turn-page');
-    const last = (await turn.textContent()) === 'Close the chapter';
+    const last = (await turn.textContent()) === 'Begin';
     await turn.click();
     if (last) break;
   }
