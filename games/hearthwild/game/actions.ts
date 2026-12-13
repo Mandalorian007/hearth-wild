@@ -1,7 +1,9 @@
 /**
  * Input actions and default bindings (game-design §2). One table for the whole game: scenes read
  * actions, never keys. Pad buttons use the standard mapping (0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB,
- * 6 LT, 7 RT, 8 Select/View, 9 Start, 12-15 d-pad; axes 0/1 left stick).
+ * 6 LT, 7 RT, 8 Select/View, 9 Start, 10 L3, 11 R3 (the sticks pressed in), 12-15 d-pad; axes
+ * 0/1 left stick). No pad button means two things: the fighting kit is the same at the hearth
+ * and on the road (D-046).
  */
 
 import type { Binding } from '@thunderclap-engine/engine/input';
@@ -68,9 +70,9 @@ export const BINDINGS: Record<Action, Binding[]> = {
   interact: [{ key: 'KeyE' }, { padButton: 0 }],
   eat: [{ key: 'KeyQ' }, { padButton: 3 }],
   ledger: [{ key: 'Tab' }, { padButton: 8 }],
-  // Plans are pad Y at the hearth. On the road Y eats and nothing reads `build`; the hearth's
-  // own context takes `eat` off Y while it is open.
-  build: [{ key: 'KeyB' }, { padButton: 3 }],
+  // Plans are R3 (the right stick pressed in): Y eats everywhere (D-046). Only the hearth reads
+  // `build`.
+  build: [{ key: 'KeyB' }, { padButton: 11 }],
   pause: [{ key: 'Escape' }, { padButton: 9 }],
   menuUp: [
     { key: 'ArrowUp' },

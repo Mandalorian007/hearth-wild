@@ -157,8 +157,13 @@ test.describe('homecoming', () => {
     await expect(report.locator('[data-role="headline"]')).toContainText('guttered');
     await expect(report.locator('[data-role="new-keeper"]')).toHaveCount(0);
     await shot(page, 'homecoming-fell');
-    // Escape closes the report like its button.
+    // The report follows a fight: once it has settled its button has the focus, Escape (a
+    // fighting hand's key) does not close it, and Enter on the button does.
+    await expect(report).not.toHaveAttribute('data-settling', '');
+    await expect(action(page, 'close-homecoming')).toBeFocused();
     await tap(page, 'Escape');
+    await expect(report).toBeVisible();
+    await tap(page, 'Enter');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
 
     await openMap(page);
@@ -198,8 +203,7 @@ test.describe('a keeper left waiting', () => {
     await shot(page, 'homecoming-keeper-waits');
 
     // The map says the same, and setting out goes straight back to the meadow.
-    await tap(page, 'Escape');
-    await expect(page.locator('.tc-panel')).toHaveCount(0);
+    await closeHomecoming(page, null);
     await openMap(page);
     await expect(screen(page, 'map').locator('.hw-map-detail')).toHaveAttribute(
       'data-state',

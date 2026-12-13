@@ -11,14 +11,7 @@ import {
   turnSequence,
   wardenLines,
 } from './story';
-import {
-  CHIP_MAX,
-  HOWTO_CONTROLS,
-  PROMPT_MAX,
-  TUTORIAL,
-  TUTORIAL_KEYS,
-  TUTORIAL_PARAMS,
-} from './tutorial';
+import { CHIP_MAX, PROMPT_MAX, TUTORIAL, TUTORIAL_KEYS, TUTORIAL_PARAMS } from './tutorial';
 import {
   blessingBlurb,
   blessingName,
@@ -253,7 +246,6 @@ describe('story, tutorial and ui copy', () => {
 
   it('carries the pitch word for word where the pitch gives the words', () => {
     expect(STORY['story.prologue.3.rule']).toBe('Warm light is home. Cold light is harm.');
-    expect(TUTORIAL['tutorial.howto.rule']).toBe(STORY['story.prologue.3.rule']);
     expect(UI['ui.homecoming.title']).toBe('When you come home');
     expect(TUTORIAL['tutorial.prompt.offerBerry']).toBe('Hold {key} to offer a berry');
     expect(TUTORIAL['tutorial.objective.ringworks']).toBe('Six blessings against six stolen rings');
@@ -374,11 +366,6 @@ describe('typed lookups and fmt', () => {
       expect(UI[keeperJoins(k)]).toContain(lends[k]);
       expect(UI[keeperJoins(k)]).toContain(UI[keeperName(k)]);
     }
-  });
-
-  it('lists a control row for each how-to-play action', () => {
-    expect(HOWTO_CONTROLS.length).toBe(9);
-    for (const row of HOWTO_CONTROLS) expect(TUTORIAL[row.line]).toBeTruthy();
   });
 
   it('fills params and leaves a missing one visible', () => {

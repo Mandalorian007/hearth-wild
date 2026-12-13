@@ -1,21 +1,22 @@
 # Status
 
-_Updated by the PM. Last brought up to date by `docs-r6` on 2026-12-13, against `main` at `8826ef4`._
+_Updated by the PM. Last brought up to date by `join-r7` on 2026-12-13, against `pm/merge-hearth` at `67ca6f2` (every round-6 lane merged)._
 
 ## Now
 
 - **Live on GitHub Pages:** round 4 (night-Hollow arrow, one Escape per layer, tap a Hollow, the meadow's free lesson, the Effects setting; D-039).
-- **Merged on `main`, being pushed live:** round 5 (meadow, touch, engine conventions, hearth, road, panels, follow-ups; D-040 to D-044). `origin/main` in this clone is at `8826ef4`; nobody has yet recorded opening the published page for it.
-- **In flight:** round 6, ten lanes ([workstreams/_round6.md](workstreams/_round6.md)). The biggest item is a player request: the whole fighting kit (Strike, Sidestep, every carried blessing, Eat) works at the hearth, with one interaction model for home and road.
-- **Decisions taken:** D-001 to D-044.
+- **Merged, on its way to `main`:** round 5 (D-040 to D-044) and all of round 6: the whole fighting kit at the hearth on the road's keys, pad buttons and touch buttons, with the gold Use button in its own place (hearth-r6, D-046); a gamepad plays every scene and prompts name the pad in hand (gamepad-r6, D-047); pages after a fight ignore presses in flight (shell-r6); the meadow keeps a mistimed berry (meadow-r6, D-051); road, journey, audio, late-game, perf and docs lanes; and the shared "you got something" moment (moment-r7, D-050), built and not yet called by a scene. Nobody has recorded opening the published page for any of it.
+- **Joined:** `join-r7` closed the seams between those lanes: Plans is R3 and Y is Eat everywhere, in the bindings, the glyphs, How to play and the docs; the meadow's prompt reads "Offer" as its button does; the road's arrow stays clear of Use for a left-handed thumb; How to play on a small phone shows one column for the hand in use. See [workstreams/join-r7.md](workstreams/join-r7.md).
+- **In flight:** round 7 ([workstreams/_round7.md](workstreams/_round7.md)), from the player's third playtest (D-048, D-049). craft-r7: gear is started in a second and the bench works on its own, finished gear lands with the moment, the gear page reads at a glance. space-r7: the edge of the warm light is drawn, the hearth says how it grows, buildings can be moved. wardens-r7: each Warden has lines, phases and openings the player earns. perf-r7 follows them: sprite options, no per-frame strings, sounds built off the boot path.
+- **Decisions taken:** D-001 to D-051.
 
 ## What is checked, and how
 
 | What | Evidence |
 |---|---|
-| Unit tests: 1035 in 49 files | `pnpm check` in `workstreams/followups-r5.md`; run again by `docs-r6` on `main` at `8826ef4` (1035 passed) |
-| Browser suite: 138 tests in 14 spec files (137 quick, plus the whole story) | The count is `playwright test --list` on `main`. The PM's merge gate had all 138 pass before the follow-ups merge. No full run on `main` after that merge is on record: the follow-ups lane ran four specs (expedition, touch, befriend, hearth; 65 tests, three runs) and the whole story (1 passed, 16.8 min) on its own branch |
-| Tests that failed under load in round 5 | `hearth.spec.ts` `raiseNest` (2 failures in one run of three) and two that passed on retry (hearth "while work is under way", touch "a tap on a Hollow strikes it"). All passed alone. `raiseNest` is hearth-r6 item 1; until it lands the suite is not proven sturdy under load |
+| Unit tests: 1403 in 60 files | `pnpm check` on `ws/join-r7` (1403 passed) |
+| Browser suite: 220 tests in 18 spec files (219 quick, plus the whole story) | E2E_ROW |
+| Tests that failed under load | LOAD_ROW |
 | Import boundaries, public-repo check, production-build check | Part of `pnpm check` and `pnpm build` ([testing.md](testing.md)) |
 | Warden numbers | Measured headless on 8 seeds by road-r5 and follow-ups, not changed (D-043) |
 | The live site | Opened once in a WebGPU browser after an early deploy: boots, no console errors, no outside requests, dev hook absent. Not repeated for rounds 4 or 5 |
@@ -25,8 +26,8 @@ _Updated by the PM. Last brought up to date by `docs-r6` on 2026-12-13, against 
 Every check above is a machine checking a machine. The full list is in [testing.md](testing.md#never-verified-by-a-person-or-on-real-hardware). In short:
 
 - **A real phone or tablet.** Touch is checked in Chromium emulation only, at 667×375, 844×390, 932×430 and 1180×820.
-- **A real gamepad.** One scripted standard-layout pad plays one glade in `expedition.spec.ts`; no controller has been held. gamepad-r6 is the first lane to play the whole game by (mocked) pad.
-- **An integrated GPU.** No frame rate has been measured on a real display. perf-r6 measures headless with CPU throttling, which is still not a GPU.
+- **A real gamepad.** `gamepad.spec.ts` plays every scene with a scripted standard-layout pad, and reads the PlayStation and Nintendo names from the pad's id; no controller has been held.
+- **An integrated GPU.** No frame rate has been measured on a real display. `perf.spec.ts` guards allocation and CPU time per frame headless, which is still not a GPU.
 - **Sound on speakers.** Every sound is rendered and measured; none has been listened to, including the round-5 "curious" chirp, the "no" and the late-supper sound.
 - **A person playing.** The owner has played and sent feedback three times ([PLAN.md](PLAN.md)): on the first build, on the build before round 1 went live, and the round-6 request, for which the build played is not recorded. Nobody is recorded as having played the later regions or the ending. The cold reviews are agents playing headless.
 - **Browsers other than Chromium**, and the browser suite on Linux or GitHub's runners.
@@ -61,8 +62,12 @@ Every check above is a machine checking a machine. The full list is in [testing.
 | road-r5 | feedback 5 | ws/road-r5b | ✅ merged (D-043): Warden targeting and one strip, dash lane chevrons, brambles never frost, no silent press, carry line counts banked loot |
 | panels-r5 | feedback 5 | ws/panels-r5b | ✅ merged (D-044): one panel shape that fits a phone, pinned buttons, 44 px floor under touch, words match the device; `panels.spec.ts` (14 panels, four sizes, two text sizes) |
 | followups-r5 | feedback 5 | ws/followups-r5 | ✅ merged: touch mirrors dimmed slots, the whole-story bot follows the new hearth steps, a "curious" chirp, how to play. 1035 unit; whole story 1 passed |
-| hearth-r6 / road-r6 / journey-r6 / perf-r6 / audio-r6 / gamepad-r6 / late-game-r6 / docs-r6 | feedback 6 | ws/<name> | 🔵 in flight: the whole fighting kit at the hearth (player request) and hearth smalls; boulder sprite, hurt flash, later fights read cold; shell read cold and the ending; per-frame allocations and frame time; sound levels and loop seams; gamepad end to end; late game by bot and by hand; these docs |
-| cold-keys-3 / cold-touch-3 | feedback 6 | docs only | 🔵 in flight: third cold reviews (keys and mouse; touch at 844×390 and 667×375), no code |
+| hearth-r6 / road-r6 / journey-r6 / shell-r6 / meadow-r6 / perf-r6 / audio-r6 / gamepad-r6 / late-game-r6 / docs-r6 | feedback 6 | ws/<name> | ✅ merged (D-045 to D-047, D-051): the whole fighting kit at the hearth and Use in its own place on touch; boulder sprite, hurt flash, later fights read cold; shell read cold and the ending; pages after a fight ignore presses in flight; a mistimed offer keeps the berry; a frame cost guard (`perf.spec.ts`); sound levels and loop seams; gamepad end to end (`gamepad.spec.ts`); late game by bot and by hand; the docs. Mocked pad and emulated touch only |
+| moment-r7 | feedback 7 | ws/moment-r7 | ✅ merged (D-050): `showMoment`, its dev room and `moment.spec.ts`. No scene calls it yet |
+| join-r7 | feedback 7 | ws/join-r7 | ✅ ready to merge: the seams between the round-6 lanes (pad map, words, the meadow glyph, the left-handed arrow, How to play on a small phone), the whole suite run before and after, docs brought up to date |
+| craft-r7 / space-r7 / wardens-r7 | feedback 7 | ws/<name> | 🔵 in flight: the bench works on its own and gear lands with a moment; the lit area's edge and growth, moving buildings; Warden lines, phases and earned openings (D-048, D-049) |
+| perf-r7 | feedback 7 | ws/perf-r7 | ⏳ after the three above merge: `spriteOpts()` everywhere, no per-frame strings, sounds built off the boot path |
+| cold-keys-3 / cold-touch-3 | feedback 6 | docs only | ✅ third cold reviews (keys and mouse; touch at 844×390 and 667×375), no code; their findings drove rounds 6 and 7 |
 | perf-audit / cold-keys | feedback 2 | docs only | ✅ `docs/workstreams/perf-audit.md` (CPU 0.08–0.26 ms a frame headless; GPU unmeasured on an integrated chip), `docs/workstreams/cold-keys.md` (17.5 min cold play, top-ten list) |
 | expedition-scene | 2 | ws/expedition-scene | ✅ merged: combat scene, HUD, Wardens, Ringworks, befriending meadow, dev `?bot=1`; 745 unit / 47 e2e. Feel, gamepad and frame rate unverified |
 | journey | 2 | ws/journey | ✅ merged: run banking (C9), map, homecoming, ending, chapters in the flow; 721 unit / 36 e2e |
@@ -70,13 +75,13 @@ Every check above is a machine checking a machine. The full list is in [testing.
 
 ## Notes
 
-Open now. Round 6 owns most of these; see [workstreams/_round6.md](workstreams/_round6.md).
+Open now. Some of the round-6 items below may be closed by the lane named; check that lane's log before acting on one. Round 7 is in [workstreams/_round7.md](workstreams/_round7.md).
 
 - Live: https://mandalorian007.github.io/hearth-wild/ (Pages deploys on every push to `main`). Before each push: scan the diff for secrets and personal data (`pnpm check:public` does part of it).
 - This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.
 - The GitHub e2e workflow runs by hand only and is not a gate (software WebGPU is too slow, D-039). The gate is the local suite on macOS.
 - Open from round 5, now round-6 items: `raiseNest` fails under load (hearth-r6 1); keeper chip 32 px on phones (hearth-r6 2); second Plans card cut off at 667 px (hearth-r6 3); "Something is in the way" names nothing (hearth-r6 4); a click in placement sets the plan at the ghost, not the cursor (hearth-r6 6); boulders reuse the gatherable stone, greyed (road-r6 1); the map's bare "dimmed" (journey-r6 1); homecoming advice ordered by CSS, not in the page (journey-r6 2); `followChip` gives up at `buildWork` and `makeGear` (late-game-r6 2); the "Sidestep" word at 844×390 was reported clipped and not rechecked (road-r6 5).
-- Open and not in a round-6 brief: `docs/design/game-design.md` §4 does not yet carry D-040's befriending numbers (meadow-r5 request); a traveller build rate of 3 needs the campaign lantern band and the Warden time bound retuned first (D-042); "Hold Use" is said where the touch button reads "Gather" (panels-r5 request to `ui/touch.ts`).
+- Open and not in a round-6 brief: `docs/design/game-design.md` §4 does not yet carry D-040's befriending numbers (meadow-r5 request); a traveller build rate of 3 needs the campaign lantern band and the Warden time bound retuned first (D-042). Closed by join-r7: "Hold Use" said where the touch button reads "Gather" (How to play now shows the button's own word).
 - Mismatches between the docs, the game's own How to play page and the line files, found by docs-r6, are requests in [workstreams/docs-r6.md](workstreams/docs-r6.md).
 - Balance to revisit with a person at the keys: standing still and holding Strike falls to Warden Gale's dashes every time, by design (D-043); Shalefall glade 2 is soft; late berry glut; pack level 2 is rarely worth making; a careless hearth makes the finale tight. late-game-r6 measures the late game.
 - Art: big figures (`hollow.<keeper>`, `warden.<element>`, `ringwright`) are baked lazily: scenes call `ctx.art.stage.prepare([...])` while loading or the figure misses its first frame. Softer ink above 1080p.

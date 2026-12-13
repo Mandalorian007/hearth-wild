@@ -20,7 +20,7 @@ import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
 import { EFFECTS_LEVELS, TEXT_SCALES } from '../game/save';
 import { button, confirmPanel, keyboardLabel, keyGlyph, openPanel, padLabel, toast } from './kit';
-import { inputMode, touchLabel, touchSettingsSection } from './touch';
+import { inputMode, promptVerb, touchLabel, touchSettingsSection } from './touch';
 
 /** What a scene on the road adds to the pause panel's "walk home?" question. */
 export interface WalkHomeQuestion {
@@ -201,13 +201,42 @@ const HOW_GLYPHS: Readonly<Record<string, Action>> = {
   eat: 'eat',
 };
 
-/** A line with `{use}`-style marks turned into the glyph of the device in hand (`keyGlyph`). */
+/**
+ * A line with `{use}`-style marks turned into the glyph of the device in hand (`keyGlyph`).
+ * On touch the gold button never reads "Use": it names the job, the verb after "to" in the
+ * prompt beside it ("Hold … to gather" lights it as "Gather"). The glyph here reads the same
+ * word by the same rule (`promptVerb`), so the page shows the button the player will see.
+ */
 function withGlyphs(ctx: GameCtx, text: string): (string | Node)[] {
-  return text.split(/\{(\w+)\}/).map((part, i) => {
+  const parts = text.split(/\{(\w+)\}/);
+  return parts.map((part, i) => {
     if (i % 2 === 0) return part;
     const action = HOW_GLYPHS[part];
-    return action ? keyGlyph(ctx, action) : `{${part}}`;
+    if (!action) return `{${part}}`;
+    const glyph = keyGlyph(ctx, action);
+    if (action === 'interact') {
+      const verb = promptVerb(parts[i + 1] ?? '');
+      const tapped = glyph.querySelector<HTMLElement>('[data-for="touch"]');
+      if (verb && tapped) tapped.textContent = verb;
+    }
+    return glyph;
   });
+}
+
+/** The pad's own name for an action in a key cap; the kit renames it when the pad changes. */
+function padCap(ctx: GameCtx, action: Action): HTMLElement | null {
+  const name = padLabel(ctx, action);
+  return name ? h('kbd', { class: 'hw-key', 'data-pad-act': action }, name) : null;
+}
+
+/** A gamepad line with `{confirm}`-style marks turned into the pad's names (A, Cross). */
+function withPadCaps(ctx: GameCtx, text: string): HTMLElement {
+  const out = h('span', { class: 'hw-keys-words' });
+  text.split(/\{(\w+)\}/).forEach((part, i) => {
+    if (i % 2 === 0) out.append(part);
+    else out.append(padCap(ctx, part as Action) ?? '');
+  });
+  return out;
 }
 
 const key = (label: string): HTMLElement => h('kbd', { class: 'hw-key' }, label);
@@ -225,14 +254,15 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
   };
   // Each pad glyph carries its action, so the kit names it again in the pad's own words
   // (Cross, Circle) once a pad is in hand.
-  const pad = (...actions: Action[]): Cell => {
+  const padCaps = (...actions: Action[]): HTMLElement | null => {
     const caps: HTMLElement[] = [];
     for (const a of actions) {
-      const name = padLabel(ctx, a);
-      if (name) caps.push(h('kbd', { class: 'hw-key', 'data-pad-act': a }, name));
+      const cap = padCap(ctx, a);
+      if (cap) caps.push(cap);
     }
-    return caps.length > 0 ? h('span', { class: 'hw-keys' }, ...caps) : none;
+    return caps.length > 0 ? h('span', { class: 'hw-keys' }, ...caps) : null;
   };
+  const pad = (...actions: Action[]): Cell => padCaps(...actions) ?? none;
   // On touch the button carries its name: the same round gold glyph the prompts use. The Use
   // button is the one that does not: it shows what it will do here ("Gather"), so words say so.
   const touch = (a: Action): Cell => {
@@ -250,6 +280,10 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
   ];
   const withWords = (glyphs: HTMLElement, words: string): HTMLElement =>
     h('span', { class: 'hw-keys-words' }, glyphs, words);
+  const padBuild = (): Cell => {
+    const caps = padCaps('build');
+    return caps ? withWords(caps, line('shell.how.build.pad')) : none;
+  };
   const blessings: Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 
   // What the hearth, the road and the meadow really read (game/actions.ts), in the order a
@@ -272,13 +306,14 @@ function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
     both(line('shell.how.sidestep'), 'sidestep'),
     [line('shell.how.blessings'), kb(...blessings), pad(...blessings), line('touch.how.blessings')],
     both(line('shell.how.eat'), 'eat'),
-    both(line('shell.how.build'), 'build'),
+    // Plans is the right stick pressed in: two letters on a cap do not say that, so words do.
+    [line('shell.how.build'), kb('build'), padBuild(), touch('build')],
     both(line('shell.how.ledger'), 'ledger'),
     both(line('shell.how.pause'), 'pause'),
     [
       line('shell.how.menus'),
       line('shell.how.menus.keys'),
-      line('shell.how.menus.pad'),
+      withPadCaps(ctx, line('shell.how.menus.pad')),
       line('touch.how.menus'),
     ],
   ];
