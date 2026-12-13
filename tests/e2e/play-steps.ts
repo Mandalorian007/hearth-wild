@@ -694,7 +694,11 @@ export interface MeadowNote {
   seconds: number;
 }
 
-/** The keeper's meadow by real keys: walk up, hold to offer, let go when it startles. */
+/**
+ * The keeper's meadow by real keys, read the way a player reads it: walk up while it is
+ * looking, stand still while it is not, offer when it is curious, step back from a berry set
+ * down. Every key follows a fact on the page; a look that turns first only costs a beat.
+ */
 export async function playMeadow(
   page: Page,
   beat: (name: string) => Promise<unknown> = async () => {},
@@ -702,40 +706,67 @@ export async function playMeadow(
   const root = screen(page, 'befriend');
   await expect(root).toBeVisible();
   const keeper = (await root.getAttribute('data-keeper')) ?? '';
-  const mood = () => root.getAttribute('data-mood').catch(() => null);
+  const facts = () =>
+    root
+      .evaluate((el) => ({
+        mood: el.getAttribute('data-mood') ?? '',
+        near: el.hasAttribute('data-near'),
+        turning: el.hasAttribute('data-turning'),
+        laid: el.hasAttribute('data-laid'),
+        prompt: el.getAttribute('data-prompt') ?? '',
+        startles: Number(el.getAttribute('data-startles') ?? 0),
+      }))
+      .catch(() => null);
   const t0 = Date.now();
-  await page.keyboard.down('KeyD');
-  await expect(root).toHaveAttribute('data-near', '', { timeout: 20_000 });
-  await page.keyboard.up('KeyD');
+  let held = '';
+  const hold = async (key: string) => {
+    if (key === held) return;
+    if (held !== '') await page.keyboard.up(held);
+    if (key !== '') await page.keyboard.down(key);
+    held = key;
+  };
 
   let startles = 0;
   let shown = false;
+  // The meadow cannot be failed and ends inside two minutes whatever is done.
   const end = Date.now() + 170_000;
-  while (Date.now() < end) {
-    if ((await root.count()) === 0) break;
-    const now = await mood();
-    if (now === 'friends' || now === null) break;
-    if (now === 'calm') {
-      await page.keyboard.down('KeyE');
-      await page.waitForFunction(
-        () => {
-          const el = document.querySelector('.hw-screen[data-screen="befriend"]');
-          return el?.getAttribute('data-mood') !== 'calm';
-        },
-        undefined,
-        { timeout: 60_000 },
-      );
-      if (!shown) {
-        shown = true;
-        await beat(`meadow-${keeper}`);
+  try {
+    while (Date.now() < end) {
+      const now = await facts();
+      if (!now || now.mood === 'friends') break;
+      startles = now.startles;
+      const looking = now.mood === 'curious' && !now.turning;
+      if (now.laid) {
+        // It will not eat from the hand: back out of the ring.
+        await hold('KeyA');
+      } else if (looking && !now.near && now.prompt !== 'befriend.prompt.drawn') {
+        await hold('KeyD');
+      } else {
+        await hold('');
+        if (looking && now.near) {
+          if (!shown) {
+            shown = true;
+            await beat(`meadow-${keeper}`);
+          }
+          await tap(page, 'KeyE');
+          // The offer is answered (glad, set down, or friends) before the next is thought of.
+          await expect
+            .poll(
+              async () => {
+                const f = await facts();
+                return !f || f.mood !== 'curious' || f.laid;
+              },
+              { timeout: 10_000, intervals: [50] },
+            )
+            .toBe(true);
+          continue;
+        }
       }
-    } else {
-      startles += 1;
-      await page.keyboard.up('KeyE');
-      await expect(root).not.toHaveAttribute('data-mood', 'startled', { timeout: 20_000 });
+      await page.waitForTimeout(50);
     }
+  } finally {
+    await hold('');
   }
-  await page.keyboard.up('KeyE');
   // Friends: the plate stays until the player chooses to walk home together.
   await root.locator('[data-action="walk-home"]').click({ timeout: 20_000 });
   await expect(root).toHaveCount(0, { timeout: 20_000 });

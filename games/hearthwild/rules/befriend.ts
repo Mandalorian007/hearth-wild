@@ -1,48 +1,86 @@
 /**
- * Making a friend (game-design §4): the ring of trust. Pure and deterministic.
+ * Making a friend (game-design §4): reading the creature. Pure and deterministic.
  *
- * Hold to offer a berry: the ring closes while you hold and the creature is calm. Every few
- * seconds it startles; keep holding through that and the ring springs open by a third. Let
- * go, give it a breath to settle, then hold again. It cannot be failed for good: a ring
- * sprung fully open just starts over with another berry.
+ * The creature turns between two looks, with a tell before each turn:
+ * - curious: it faces you. A berry offered now is taken gladly, and each well-timed berry in a
+ *   row is worth more than the last. It chews, then looks away to think it over.
+ * - wary: it looks away. Standing still earns a little trust. A berry pushed at it now is eaten
+ *   without thanks (little trust, the berry is gone); a second push, or walking about, and it
+ *   startles.
+ * - startled: it hops back and trust slips a little. It settles by itself; offering again
+ *   while it is startled only makes it worse.
+ *
+ * It cannot be failed. With no berries an open hand is worth half a berry, standing still
+ * through the wary looks is always worth something, and whatever the traveller does the
+ * creature gets used to them: trust never sits below a line that rises to full
+ * (`BEFRIEND_RULES.usedFrom`..`usedFull`). Trust reads full only once they are friends.
  */
-import { BEFRIEND, BEFRIEND_RULES } from '../content/befriend';
-import { chance, createRng, range } from './rng';
+import { BEFRIEND, BEFRIEND_RULES, type Temperament } from '../content/befriend';
+import { createRng, range } from './rng';
 import type { KeeperId, Rng } from './types';
 
+/** `glad` is the happy beat: chewing a berry it wanted. */
+export type BefriendMood = 'curious' | 'wary' | 'startled' | 'glad';
+
 export type BefriendEvent =
-  /** A berry is offered (one per attempt). */
-  | { type: 'attemptStart'; attempt: number }
-  | { type: 'startle' }
-  /** Held through a startle: the ring sprang open by a third. */
-  | { type: 'sprung'; trust: number }
-  | { type: 'settled' }
-  /** The ring sprang fully open: the next hold is a new attempt. */
-  | { type: 'restart' }
+  /** The look changed. */
+  | { type: 'mood'; mood: BefriendMood }
+  /** The tell: the look it has now is about to end. */
+  | { type: 'tell'; from: 'curious' | 'wary' }
+  /** Well timed: taken gladly. `streak` counts this one; `hand` is an open hand, no berry. */
+  | { type: 'glad'; gain: number; streak: number; hand: boolean }
+  /** Offered while wary: eaten without thanks. */
+  | { type: 'grudging'; gain: number; hand: boolean }
+  /** It startled: you walked on it (`rushed`) or pushed a second offer at it (`pushed`). */
+  | { type: 'startle'; why: 'rushed' | 'pushed'; loss: number }
+  /** Offered while it was startled. */
+  | { type: 'shied'; loss: number }
+  /** `setDown`: the berry is on the ground; step back out of the ring. */
+  | { type: 'laid' }
+  /** An offer that did nothing and cost nothing: out of reach, or its mouth is full. */
+  | { type: 'tooFar' }
+  | { type: 'busy' }
   | { type: 'done' };
+
+/** What the traveller does in one step. The scene reuses one object. */
+export interface BefriendInput {
+  /** The offer button was pressed this step (an edge, not a hold). */
+  offer: boolean;
+  /** The traveller is walking. */
+  moving: boolean;
+  /** How far the traveller stands from the creature's own spot, px. */
+  gap: number;
+}
 
 export interface BefriendState {
   keeper: KeeperId;
   rng: Rng;
-  /** How far the ring has closed, 0..1. */
+  /** 0..1. Below 1 until `done`. */
   trust: number;
-  /** Calm: the ring is gold and closes while held. Startled: pale; let go. */
-  mood: 'calm' | 'startled';
-  /** True while a berry is on offer (an attempt is under way). */
-  offering: boolean;
-  holding: boolean;
-  /** Seconds of unbroken calm holding. */
-  held: number;
-  /** Seconds of calm holding until the next startle. */
-  startleIn: number;
-  /** While startled and held: seconds until the ring springs. */
-  springIn: number;
-  /** While startled and let go: 0..1 toward settling. */
-  settle: number;
-  /** How far the creature stands from the traveller, px. */
-  distance: number;
-  attempts: number;
+  mood: BefriendMood;
+  /** Seconds left of this look, and how long it is in all. */
+  moodFor: number;
+  moodLen: number;
+  /** The tell is showing: a curious or wary look is about to end. */
+  turning: boolean;
+  /** Well-timed berries in a row. */
+  streak: number;
+  /** Seconds walked during this wary look. */
+  walked: number;
+  /** A berry was already pushed at it during this wary look. */
+  pushed: boolean;
+  /** `drawn`: how far it has come toward the traveller, px. */
+  come: number;
+  /** `setDown`: a berry lies on the ground, and whether it was a berry or an open hand. */
+  laid: boolean;
+  laidHand: boolean;
+  /** Berries left in the pack, and how many were given. */
+  berries: number;
   berriesSpent: number;
+  /** Counts for the plate and the tests. */
+  offers: number;
+  wellTimed: number;
+  startles: number;
   done: boolean;
   /** Seconds since the meadow began. */
   elapsed: number;
@@ -50,136 +88,316 @@ export interface BefriendState {
   events: BefriendEvent[];
 }
 
-export function createBefriend(keeper: KeeperId, seed: number): BefriendState {
-  const rng = createRng(seed);
-  const p = BEFRIEND[keeper];
+export function createBefriend(keeper: KeeperId, seed: number, berries = 0): BefriendState {
+  const first = Math.min(BEFRIEND_RULES.firstWary, BEFRIEND[keeper].wary[0]);
   return {
     keeper,
-    rng,
+    rng: createRng(seed),
     trust: 0,
-    mood: 'calm',
-    offering: false,
-    holding: false,
-    held: 0,
-    startleIn: Math.max(BEFRIEND_RULES.firstCalm, range(rng, p.startle[0], p.startle[1])),
-    springIn: 0,
-    settle: 0,
-    distance: BEFRIEND_RULES.far,
-    attempts: 0,
+    mood: 'wary',
+    moodFor: first,
+    moodLen: first,
+    turning: false,
+    streak: 0,
+    walked: 0,
+    pushed: false,
+    come: 0,
+    laid: false,
+    laidHand: false,
+    berries: Math.max(0, Math.floor(berries)),
     berriesSpent: 0,
+    offers: 0,
+    wellTimed: 0,
+    startles: 0,
     done: false,
     elapsed: 0,
     events: [],
   };
 }
 
-/** Advance by `dt` seconds with the offer key held or not. Returns this step's events. */
-export function stepBefriend(s: BefriendState, holding: boolean, dt: number): BefriendEvent[] {
+/** The trust to show, in whole percent: 100 only once they are friends. */
+export function trustPercent(s: BefriendState): number {
+  return s.done ? 100 : Math.min(99, Math.floor(s.trust * 100));
+}
+
+/** Whether a traveller `gap` px from the creature's spot is close enough to offer. */
+export function inReach(s: BefriendState, gap: number): boolean {
+  return gap - s.come <= BEFRIEND[s.keeper].reach;
+}
+
+/** The least trust it has by now, whatever was done: it gets used to you. */
+export function usedTo(elapsed: number): number {
+  const r = BEFRIEND_RULES;
+  return Math.max(0, Math.min(1, (elapsed - r.usedFrom) / (r.usedFull - r.usedFrom)));
+}
+
+function look(s: BefriendState, mood: BefriendMood, seconds: number): void {
+  s.mood = mood;
+  s.moodFor = seconds;
+  s.moodLen = seconds;
+  s.turning = false;
+  s.walked = 0;
+  s.pushed = false;
+  s.events.push({ type: 'mood', mood });
+}
+
+function startle(s: BefriendState, t: Temperament, why: 'rushed' | 'pushed'): void {
+  const loss = Math.min(s.trust, t.slip);
+  s.trust -= loss;
+  s.streak = 0;
+  s.startles += 1;
+  s.come = Math.max(0, s.come - 90);
+  look(s, 'startled', t.settle);
+  s.events.push({ type: 'startle', why, loss });
+}
+
+/** Take one from the pack if there is one. True when the hand is empty. */
+function spend(s: BefriendState): boolean {
+  s.offers += 1;
+  if (s.berries <= 0) return true;
+  s.berries -= 1;
+  s.berriesSpent += 1;
+  return false;
+}
+
+function glad(s: BefriendState, t: Temperament, hand: boolean): void {
+  const r = BEFRIEND_RULES;
+  const gain = (t.good + t.streak * Math.min(r.streakCap, s.streak)) * (hand ? r.openHand : 1);
+  s.trust += gain;
+  s.streak += 1;
+  s.wellTimed += 1;
+  s.laid = false;
+  look(s, 'glad', r.chew);
+  s.events.push({ type: 'glad', gain, streak: s.streak, hand });
+}
+
+function grudging(s: BefriendState, t: Temperament, hand: boolean): void {
+  const gain = hand ? BEFRIEND_RULES.grudgingHand : t.grudging;
+  s.trust += gain;
+  s.streak = 0;
+  s.laid = false;
+  s.events.push({ type: 'grudging', gain, hand });
+}
+
+/** Advance by `dt` seconds. Returns this step's events (the array is reused). */
+export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number): BefriendEvent[] {
   s.events.length = 0;
   if (s.done) return s.events;
-  const p = BEFRIEND[s.keeper];
+  const t = BEFRIEND[s.keeper];
   const r = BEFRIEND_RULES;
   s.elapsed += dt;
-  s.holding = holding;
 
-  if (s.mood === 'calm') {
-    if (holding) {
-      if (!s.offering) {
-        s.offering = true;
-        s.attempts += 1;
-        s.berriesSpent += 1;
-        s.events.push({ type: 'attemptStart', attempt: s.attempts });
-      }
-      s.held += dt;
-      s.trust += (p.rate + Math.min(p.drawnCap, p.drawn * s.held)) * dt;
-      s.startleIn -= dt;
-      if (s.trust >= 1) {
-        s.trust = 1;
-        s.done = true;
-        s.events.push({ type: 'done' });
-      } else if (s.startleIn <= 0) {
-        s.mood = 'startled';
-        s.springIn = r.grace;
-        s.settle = 0;
-        s.held = 0;
-        s.events.push({ type: 'startle' });
+  // Drawn to a lantern held still; back where it was at a footstep.
+  if (t.come > 0 && s.mood !== 'startled') {
+    if (input.moving) s.come = Math.max(0, s.come - r.comeBack * dt);
+    else s.come = Math.max(s.come, Math.min(input.gap - r.comeTo, s.come + t.come * dt));
+    if (s.come < 0) s.come = 0;
+  }
+  const near = inReach(s, input.gap);
+
+  // The press is read before the look turns: a berry offered on the last beat still lands.
+  if (input.offer) {
+    if (!near) s.events.push({ type: 'tooFar' });
+    else if (s.mood === 'glad' || s.laid) s.events.push({ type: 'busy' });
+    else if (s.mood === 'curious') {
+      const hand = spend(s);
+      if (t.quirk === 'setDown') {
+        s.laid = true;
+        s.laidHand = hand;
+        if (s.moodFor < r.laidWindow) {
+          s.moodFor = r.laidWindow;
+          s.moodLen = Math.max(s.moodLen, r.laidWindow);
+          s.turning = false;
+        }
+        s.events.push({ type: 'laid' });
+      } else glad(s, t, hand);
+    } else if (s.mood === 'wary') {
+      if (s.pushed) startle(s, t, 'pushed');
+      else {
+        grudging(s, t, spend(s));
+        s.pushed = true;
       }
     } else {
-      s.held = 0;
-      s.trust = Math.max(0, s.trust - r.drift * dt);
-    }
-  } else if (holding) {
-    // Held through a startle: the ring springs open, and again if you keep at it.
-    s.settle = 0;
-    s.springIn -= dt;
-    if (s.springIn <= 0) {
-      s.springIn = r.springAgain;
-      s.trust = Math.max(0, s.trust - r.spring);
-      s.events.push({ type: 'sprung', trust: s.trust });
-      if (s.trust === 0 && s.offering) {
-        s.offering = false;
-        s.events.push({ type: 'restart' });
-      }
-    }
-  } else {
-    s.settle += dt / p.settle;
-    if (s.settle >= 1) {
-      s.settle = 0;
-      s.mood = 'calm';
-      s.startleIn = chance(s.rng, p.twice)
-        ? range(s.rng, 0.7, 1.2)
-        : range(s.rng, p.startle[0], p.startle[1]);
-      s.events.push({ type: 'settled' });
+      const loss = Math.min(s.trust, r.shy);
+      s.trust -= loss;
+      s.moodFor = Math.max(s.moodFor, r.shyHold);
+      s.moodLen = Math.max(s.moodLen, s.moodFor);
+      s.events.push({ type: 'shied', loss });
     }
   }
-  s.distance = r.far + (r.near - r.far) * s.trust + (s.mood === 'startled' ? r.hop : 0);
+
+  // The look runs its time.
+  s.moodFor -= dt;
+  if (s.mood === 'wary') {
+    if (input.moving) {
+      s.walked += dt;
+      if (s.walked >= t.nerve) startle(s, t, 'rushed');
+    } else {
+      s.trust += t.patience * dt;
+    }
+  }
+  if (s.mood === 'curious' && s.laid && input.gap - s.come > t.reach + r.stepOut) {
+    // It comes for the berry once the traveller is out of the ring.
+    glad(s, t, s.laidHand);
+  }
+  if (s.moodFor <= 0) {
+    if (s.mood === 'curious') {
+      // A berry still lying under the traveller's feet is snatched as it turns away.
+      if (s.laid) grudging(s, t, s.laidHand);
+      look(s, 'wary', range(s.rng, t.wary[0], t.wary[1]));
+    } else if (s.mood === 'wary') {
+      look(s, 'curious', range(s.rng, t.curious[0], t.curious[1]));
+    } else if (s.mood === 'glad') {
+      look(s, 'wary', range(s.rng, t.wary[0], t.wary[1]));
+    } else {
+      look(s, 'wary', range(s.rng, t.wary[0], t.wary[1]) * r.afterStartle);
+    }
+  } else if (!s.turning && (s.mood === 'curious' || s.mood === 'wary') && s.moodFor <= t.tell) {
+    s.turning = true;
+    s.events.push({ type: 'tell', from: s.mood });
+  }
+
+  const floor = usedTo(s.elapsed);
+  if (s.trust < floor) s.trust = floor;
+  if (s.trust >= 1) {
+    s.trust = 1;
+    s.done = true;
+    s.laid = false;
+    s.turning = false;
+    s.events.push({ type: 'done' });
+  }
   return s.events;
 }
 
-/** A simple player for tests and tuning: lets go `reaction` s after a startle, waits `breath` s once settled. */
+/**
+ * A scripted traveller, for tests and tuning. It walks a straight line to the creature and
+ * reads the looks as well as its numbers say.
+ */
 export interface BefriendPolicy {
+  /** Seconds after a curious look begins (and it is in reach) before the berry is offered. */
   reaction: number;
-  breath: number;
+  /** Keeps walking this long after a look turns wary (99 = never stops). */
+  overrun: number;
+  /** Pushes a berry this many seconds into every wary look (0 = never). */
+  eager: number;
+  /** On every second wary look, pushes again a second later. */
+  pushy: boolean;
+  /** Presses offer this often whatever the look (0 = never). */
+  mash: number;
+  /** Offers at all. A traveller who never does walks up and waits. */
+  offers: boolean;
+  /** Seconds before stepping back from a berry set down. */
+  stepBack: number;
 }
+
+/** Reads every look and every tell. */
+export const ATTENTIVE: BefriendPolicy = {
+  reaction: 0.45,
+  overrun: 0,
+  eager: 0,
+  pushy: false,
+  mash: 0,
+  offers: true,
+  stepBack: 0.2,
+};
+/** Slow to notice, a step too many, pushes a berry at every wary look and sometimes two. */
+export const CLUMSY: BefriendPolicy = {
+  reaction: 1.3,
+  overrun: 0.45,
+  eager: 1,
+  pushy: true,
+  mash: 0,
+  offers: true,
+  stepBack: 1.4,
+};
+/** Hammers the button and never stops walking. */
+export const MASHER: BefriendPolicy = {
+  reaction: 0,
+  overrun: 99,
+  eager: 0,
+  pushy: false,
+  mash: 0.35,
+  offers: true,
+  stepBack: 99,
+};
+/** Walks up when it is safe to, then stands and hammers the button. */
+export const HAMMER: BefriendPolicy = { ...MASHER, overrun: 0 };
+/** Walks up when it is safe to and then only waits. */
+export const PATIENT: BefriendPolicy = {
+  reaction: 0,
+  overrun: 0,
+  eager: 0,
+  pushy: false,
+  mash: 0,
+  offers: false,
+  stepBack: 0,
+};
 
 export interface BefriendRun {
   done: boolean;
   seconds: number;
-  attempts: number;
   berriesSpent: number;
-  sprung: number;
+  offers: number;
+  wellTimed: number;
+  startles: number;
 }
 
-/** Play the meadow with a policy (or by holding forever: `policy = null`). */
+/** Play the meadow with a policy and `berries` in the pack. */
 export function runBefriend(
   keeper: KeeperId,
   seed: number,
-  policy: BefriendPolicy | null,
+  policy: BefriendPolicy,
+  berries = 99,
   limit = 300,
 ): BefriendRun {
-  const s = createBefriend(keeper, seed);
+  const s = createBefriend(keeper, seed, berries);
+  const t = BEFRIEND[keeper];
+  const r = BEFRIEND_RULES;
   const dt = 1 / 30;
-  let since = 0; // seconds in the current mood
+  const input: BefriendInput = { offer: false, moving: false, gap: r.startGap };
+  const stand = Math.max(r.minGap, t.reach - 40);
+  let since = 0; // seconds in this look
   let mood = s.mood;
-  let sprung = 0;
+  let pressed = 0; // seconds since the last press
+  let laidFor = 0;
+  let waryLooks = 1;
   while (!s.done && s.elapsed < limit) {
-    let hold = true;
-    if (policy)
-      hold =
-        s.mood === 'calm' ? since >= policy.breath || s.attempts === 0 : since < policy.reaction;
-    for (const e of stepBefriend(s, hold, dt)) if (e.type === 'sprung') sprung += 1;
+    let dir = 0;
+    let offer = false;
+    const near = inReach(s, input.gap);
+    laidFor = s.laid ? laidFor + dt : 0;
+    if (s.laid) {
+      if (laidFor >= policy.stepBack && input.gap - s.come <= t.reach + r.stepOut + 12) dir = 1;
+    } else if (input.gap - s.come > stand && (t.come === 0 || !near)) {
+      if (policy.overrun >= 99) dir = -1;
+      else if (s.mood === 'curious' && !(policy.overrun === 0 && s.turning)) dir = -1;
+      else if (s.mood === 'wary' && since < policy.overrun) dir = -1;
+    }
+    if (policy.mash > 0) offer = pressed >= policy.mash;
+    else if (policy.offers && !s.laid && near && pressed >= 0.5) {
+      if (s.mood === 'curious') offer = dir === 0 && since >= policy.reaction;
+      else if (s.mood === 'wary' && policy.eager > 0) {
+        if (!s.pushed) offer = since >= policy.eager;
+        else offer = policy.pushy && waryLooks % 2 === 0 && since >= policy.eager + 1;
+      }
+    }
+    input.moving = dir !== 0;
+    input.gap = Math.max(r.minGap, input.gap + dir * r.walk * dt);
+    input.offer = offer;
+    pressed = offer ? 0 : pressed + dt;
+    stepBefriend(s, input, dt);
     if (s.mood !== mood) {
       mood = s.mood;
       since = 0;
-    } else {
-      since += dt;
-    }
+      if (mood === 'wary') waryLooks += 1;
+    } else since += dt;
   }
   return {
     done: s.done,
     seconds: s.elapsed,
-    attempts: s.attempts,
     berriesSpent: s.berriesSpent,
-    sprung,
+    offers: s.offers,
+    wellTimed: s.wellTimed,
+    startles: s.startles,
   };
 }

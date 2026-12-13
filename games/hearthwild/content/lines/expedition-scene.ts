@@ -69,12 +69,9 @@ export const LINES = {
   'expedition.retreat.yes': 'Walk home',
   'expedition.retreat.no': 'Stay',
 
-  // Making a friend.
-  'meadow.walk': 'Walk up to {keeper}',
+  // Making a friend (the rest of the meadow's words are in `befriend.ts`).
   'meadow.berries': 'Berries to offer',
-  'meadow.offer.none': 'No berries left. Hold {key} to hold out an open hand',
   'meadow.retreat.body': 'Walk home now? {keeper} will wait here in the meadow.',
-  'meadow.holding': 'Keep holding. The ring is closing.',
 } as const;
 
 export type ExpeditionSceneLineId = keyof typeof LINES;
