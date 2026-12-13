@@ -12,25 +12,33 @@ repository, and the built game makes no network calls after it has loaded.
 
 ## Play
 
-The game is published with GitHub Pages as a project page (served under `/hearth-wild/`). You need
-a browser with WebGPU: a current Chrome, Edge, Safari or Firefox on a desktop or laptop. Keyboard
-and mouse or a gamepad.
+**Play it here: <https://mandalorian007.github.io/hearth-wild/>**
 
-| To do this | Keys and mouse | Gamepad |
-|---|---|---|
-| Move | W A S D or arrows | Left stick or d-pad |
-| Use (hold to work) | E | A |
-| Lantern strike | J or left mouse (the mouse aims) | X |
-| Sidestep | Space | B |
-| Blessings | 1 2 3 4 | LB RB LT RT |
-| Eat on the road | Q | Y |
-| Plans, at the hearth | B | keyboard only |
-| Keeper ledger | Tab | Select |
-| Pause | Esc | Start |
-| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. |
+You need a browser with WebGPU: a current Chrome, Edge, Safari or Firefox. Play with keyboard and
+mouse, a gamepad, or touch on a phone or tablet held sideways. The game shows the buttons of
+whatever you used last.
+
+| To do this | Keys and mouse | Gamepad | Touch |
+|---|---|---|---|
+| Move | W A S D or arrows | Left stick or d-pad | Drag anywhere on the left |
+| Use (hold to work) | E | A | **Use** |
+| Lantern strike | J or left mouse | X | **Strike** |
+| Sidestep | Space | B | **Step** |
+| Blessings | 1 2 3 4 | LB RB LT RT | Tap its picture |
+| Eat on the road | Q | Y | **Eat** |
+| Plans, at the hearth | B | Y | **Plans** |
+| Keeper ledger | Tab | Select | **Ledger** |
+| Pause | Esc | Start | The pause button |
+| In menus | Arrows, then Enter. Esc goes back. | D-pad, then A. B goes back. | Tap what you want |
+
+You do not have to aim: a strike turns to a Hollow in reach.
 
 The same table is in the game under **How to play** (title screen and pause menu). A longer guide
 is in [docs/how-to-play.md](docs/how-to-play.md).
+
+The game has been tested by machine only on touch and gamepad: nobody has yet played it on a real
+phone or with a real controller. What has and has not been checked is in
+[docs/testing.md](docs/testing.md).
 
 Your story is saved in the browser's `localStorage`, on that device only. **Settings → Reset
 story** erases it and keeps your settings.
@@ -41,7 +49,7 @@ Node 22 or newer and pnpm.
 
 ```sh
 pnpm install
-pnpm dev        # Vite dev server
+pnpm dev        # Vite dev server (see the note on NODE_ENV below)
 pnpm build      # typecheck, then a production build in dist/
 pnpm preview    # serve dist/ locally
 ```
@@ -49,7 +57,9 @@ pnpm preview    # serve dist/ locally
 In a dev server (never in a production build) these routes open one screen directly, which is
 how screens are checked and photographed: `?scene=title`, `?scene=story&chapter=prologue`,
 `?scene=map`, `?scene=hearth`, `?scene=expedition`, `?scene=befriend`, `?scene=homecoming`,
-`?scene=ending`, and the workbenches `?scene=ui`, `?scene=gallery`, `?scene=audio`.
+`?scene=ending`, and the workbenches `?scene=ui`, `?scene=gallery`, `?scene=audio`. If your shell
+exports `NODE_ENV=production`, start the server with `NODE_ENV=development pnpm dev`, or these
+routes do nothing.
 
 ## Test it
 
@@ -66,10 +76,13 @@ The sounds are rendered and measured in tests, because nobody can listen in a te
 normal and at the largest text size, into `docs/design/screens/local/` (git-ignored), and fails if
 any of them spills off the frame or scrolls.
 
+Each gate, each browser spec, the known timing traps and the list of what no person has checked
+yet are in [docs/testing.md](docs/testing.md).
+
 ## Deploy it
 
 `.github/workflows/pages.yml` runs `pnpm check` and `pnpm build` on every push to `main` and
-publishes `dist/` to GitHub Pages. The build uses relative asset paths (`base: './'` in
+publishes `dist/` to GitHub Pages at <https://mandalorian007.github.io/hearth-wild/>. The build uses relative asset paths (`base: './'` in
 `vite.config.ts`), so it works under any sub-path without configuration. To stamp a release
 label into a build, run the workflow by hand and give it a label.
 
@@ -82,9 +95,14 @@ label into a build, run the workflow by hand and give it a label.
 | `games/hearthwild/scenes/` | Title, story pages, map, hearth, road, meadow, homecoming, ending |
 | `games/hearthwild/art/` | The painters: every picture, drawn by code |
 | `games/hearthwild/audio/` | The synth, the sounds and the music, made by code |
-| `games/hearthwild/ui/` | The paper-and-ink menus, settings, how to play, pause |
+| `games/hearthwild/game/` | The flow (every scene change and save), input bindings, save, settings |
+| `games/hearthwild/ui/` | The paper-and-ink menus, settings, how to play, pause, and the touch controls |
 | `tests/e2e/` | Playwright specs |
 | `docs/` | Design, architecture, decisions and the build log. Start at [docs/README.md](docs/README.md) |
+
+The design is in [docs/design/pitch.md](docs/design/pitch.md) (the canonical pitch) and
+[docs/design/game-design.md](docs/design/game-design.md) (the game derived from it, with the
+numbers the code uses).
 
 Built on the ThunderClap engine (`@thunderclap-engine/engine`, from npm).
 
