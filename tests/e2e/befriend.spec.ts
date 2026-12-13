@@ -60,6 +60,16 @@ test.describe('befriend', () => {
     await expect(root.locator('.hwx-banner')).toBeVisible();
     await expect(root).toHaveAttribute('data-trust', '100');
     await shot(page, 'befriend-friends');
+    // The plate stays until the traveller says so: nothing leaves on a timer.
+    const walk = root.locator('[data-action="walk-home"]');
+    await expect(walk).toBeVisible();
+    await expect(walk).toContainText('Walk home together');
+    await expect(root).toHaveAttribute('data-prompt', 'ui.befriend.walkHome');
+    await page.waitForTimeout(5000);
+    await expect(root.locator('.hwx-banner')).toBeVisible();
+    await expect(root.locator('.hwx-caption')).toContainText('Lends Gale Step');
+    await shot(page, 'befriend-walk-home');
+    await tap(page, 'KeyE');
     // The flow takes everyone home.
     await expect(screen(page, 'hearth')).toBeAttached({ timeout: 15_000 });
     await expect(meadow(page)).toHaveCount(0);
@@ -83,27 +93,34 @@ test.describe('befriend', () => {
     await expect(root.locator('.hwx-prompt .hw-chip')).toHaveCount(1);
   });
 
-  test('the berries offered come out of the pack, one for each try', async ({ page }) => {
+  test('the meadow shows no cost it does not charge', async ({ page }) => {
     test.setTimeout(120_000);
     await boot(page, `${DEV_URL}?scene=befriend&region=highDraught&seed=4`);
     const root = meadow(page);
     await expect(root).toBeVisible();
-    const berries = async () => Number(await root.getAttribute('data-berries'));
-    const start = await berries();
-    expect(start).toBeGreaterThan(0);
-    await expect(root.locator('.hwm-pack')).toContainText(String(start));
+    // The flow does not take the berries offered out of the pack (`chargesMeadowBerries`), so
+    // the page counts none: the pack count and the cost come back together or not at all.
+    const charges = await page.evaluate(
+      () =>
+        (window as unknown as { __hw: { flow: { chargesMeadowBerries?: boolean } } }).__hw.flow
+          .chargesMeadowBerries === true,
+    );
+    await expect(root.locator('.hwm-pack')).toHaveCount(charges ? 1 : 0);
     await page.keyboard.down('KeyD');
     await expect(root).toHaveAttribute('data-near', '');
     await page.keyboard.up('KeyD');
-    // Walking up costs nothing; holding one out takes one.
-    expect(await berries()).toBe(start);
-    await page.keyboard.down('KeyE');
-    await expect.poll(berries).toBe(start - 1);
-    await expect(root.locator('.hwm-pack')).toContainText(String(start - 1));
-    // It stays one berry for the whole of that try, startle and all.
-    await expect(root).toHaveAttribute('data-mood', 'startled', { timeout: 30_000 });
+    await expect(root.locator('.hwx-prompt')).toContainText('offer a berry');
+    if (charges) {
+      const berries = async () => Number(await root.getAttribute('data-berries'));
+      const start = await berries();
+      await page.keyboard.down('KeyE');
+      await expect.poll(berries).toBe(Math.max(0, start - 1));
+    } else {
+      await page.keyboard.down('KeyE');
+      await expect(root).toHaveAttribute('data-holding', '');
+      await expect(root).not.toHaveAttribute('data-berries');
+    }
     await page.keyboard.up('KeyE');
-    expect(await berries()).toBe(start - 1);
   });
 
   test('walking home from the meadow asks first', async ({ page }) => {

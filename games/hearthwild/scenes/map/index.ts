@@ -3,10 +3,11 @@
  *
  * Left, the map plate with a stop for each of the seven destinations; right, a note about the
  * stop that is picked (who holds it, who waits there, what the road teaches, why it is closed);
- * below, what the traveller carries. Picking a stop never sets out: "Set out" does.
+ * below, what the traveller carries.
  *
- * Mouse: click a stop, then Set out. Keys and pad: left and right walk the road, up and down
- * move through every control, confirm presses the focused one, cancel goes back to the hearth.
+ * Mouse: click a stop to read about it, then Set out. Keys and pad: left and right walk the road
+ * (the note follows the focused stop, so it has been read), and one confirm on an open stop sets
+ * out; up and down move through every control, cancel goes back to the hearth.
  */
 
 import type { Frame } from '@thunderclap-engine/engine/render';
@@ -15,6 +16,7 @@ import { line } from '../../content/lines';
 import { type JourneyLineId, journeyLine } from '../../content/lines/journey';
 import { STAGES } from '../../content/regions';
 import type { GameCtx, GameScene } from '../../game/ctx';
+import { awayDays } from '../../game/run';
 import { ensureSceneCss } from '../../game/scene-css';
 import {
   DESTINATIONS,
@@ -123,6 +125,7 @@ const CSS = /* css */ `
 .tc-overlay .hw-map-carry .hw-chip canvas { width: 40px; height: 40px; margin: -6px 0 -6px -8px; }
 .tc-overlay .hw-map-carry .hw-chip[data-empty] { border-style: dashed; background: rgba(230, 213, 174, 0.14); color: var(--hw-text); box-shadow: none; font-weight: 500; }
 .tc-overlay .hw-map-carry .hw-chip[data-dimmed] { background: #cdbf9f; }
+.tc-overlay .hw-map-carry p { margin: 0; font-size: 22px; line-height: 1.3; color: rgba(234, 220, 189, 0.86); }
 
 .tc-overlay .hw-map-detail {
   position: absolute; left: calc(1290px - var(--hw-grow) * 300px); top: calc(124px - var(--hw-grow) * 180px);
@@ -254,9 +257,15 @@ class MapScene implements GameScene {
       stop.style.left = `${(x / 640) * 100}%`;
       stop.style.top = `${(y / 360) * 100}%`;
       stop.addEventListener('focus', () => this.select(dest));
-      stop.addEventListener('click', () => {
-        ctx.sfx('chip');
+      stop.addEventListener('click', (e) => {
         this.select(dest);
+        // A key or pad confirm (a click with no pointer behind it) on a stop the road reaches
+        // sets out: the stop was already picked and its note read when focus landed on it.
+        if (e.detail === 0 && this.go?.dataset.action === `embark-${dest}` && !this.go.disabled) {
+          this.go.click();
+          return;
+        }
+        ctx.sfx('chip');
         if (this.go && !this.go.disabled) this.go.focus({ preventScroll: true });
       });
       this.stops.set(dest, stop);
@@ -462,11 +471,21 @@ class MapScene implements GameScene {
       h(
         'div',
         { class: 'hw-map-foot' },
-        ...(away ? [h('p', { class: 'hw-map-away' }, journeyLine('journey.map.away'))] : []),
+        ...(away ? [h('p', { class: 'hw-map-away', 'data-role': 'away' }, this.awayLine())] : []),
         go,
         back,
       ),
     );
+  }
+
+  /** When the traveller will be home, in the day numbers the hearth shows. */
+  private awayLine(): string {
+    const today = this.ctx.flow.hearth().day;
+    return journeyLine('journey.map.away', {
+      today,
+      back: today + awayDays('home'),
+      fell: today + awayDays('fell'),
+    });
   }
 
   /** What the traveller carries: flame, staff, blessings by slot, and the pack. */
@@ -519,12 +538,17 @@ class MapScene implements GameScene {
     pack.dataset.role = 'pack';
     if (packed === 0) pack.dataset.empty = '';
     row.append(pack);
-    return h(
+    const section = h(
       'section',
       { class: 'hw-map-carry', 'data-role': 'carry' },
       h('h3', null, journeyLine('journey.map.carry')),
       row,
     );
+    // Until a keeper is home, say once what a keeper and a blessing are.
+    if (this.progress.freed.length === 0) {
+      section.append(h('p', { 'data-role': 'gloss' }, journeyLine('journey.map.gloss')));
+    }
+    return section;
   }
 
   /** A fresh copy of an art icon (the art module caches its own canvas, which may be mounted elsewhere). */

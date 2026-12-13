@@ -46,7 +46,7 @@ export const JOURNEY = {
   'journey.map.teach.ringworks': 'Everything the road has taught you, then the Ringwright.',
   'journey.map.carry': 'You carry',
   'journey.map.carry.flame': 'Flame {flame}',
-  'journey.map.carry.staff': 'Staff Lv {level}',
+  'journey.map.carry.staff': 'Staff level {level}',
   'journey.map.carry.pack': 'Pack: {goods}',
   'journey.map.carry.packEmpty': 'Pack empty. Fill it at the store first.',
   'journey.map.carry.noBlessing': 'No blessing yet. The first keeper lends one.',
@@ -54,7 +54,12 @@ export const JOURNEY = {
   'journey.map.carry.emptySlots': '{n} empty slots. Set blessings at the hearthstone.',
   'journey.map.carry.dimmed': '{blessing} {tier}, dimmed',
   'journey.map.carry.blessing': '{blessing} {tier}',
-  'journey.map.away': 'You will be away two days. The hearth does not wait.',
+  // `{back}` and `{fell}` are today plus the days away (`awayDays`), as the hearth will show them.
+  'journey.map.away':
+    'It is Day {today}. You come home on Day {back}, or Day {fell} if you fall. The hearth does not wait.',
+  // Shown until the first keeper is home: the two words the road is about, once each.
+  'journey.map.gloss':
+    'A keeper is a creature that lives and works at your hearth. Its blessing is a power you call in a fight.',
   'journey.map.lastPage': 'Turn to the last page',
   'journey.map.pick': 'Pick a stop on the road',
   'journey.map.keys': 'Move along the road',
@@ -68,18 +73,32 @@ export const JOURNEY = {
   'journey.home.brought.goods': 'You carried in {goods}.',
   'journey.home.brought.light': 'You carried in {light} Light.',
   'journey.home.brought.nothing': 'You carried nothing in.',
+  'journey.home.title.fell': 'You fell on the road',
+  // The day numbers are the ones the hearth shows ("Day 6"); the report line below says how long.
+  'journey.home.days': 'You left on Day {from}. It is the morning of Day {to}.',
+  'journey.home.days.fell':
+    'You left on Day {from} and woke on the morning of Day {to}. A fall cuts the road short.',
   'journey.home.kept': 'Everything you gathered came home with you.',
+  'journey.home.resume':
+    'Stages you cleared stay cleared. Stage {stage} of {total} starts again from its beginning.',
+  'journey.home.resume.keeper': 'The Warden stays broken. {keeper} is still waiting in its meadow.',
+  'journey.home.lightGloss':
+    'Light comes from broken Hollows. It warms the hearth and raises your Hearth level.',
+  'journey.home.firstKeeper':
+    'A keeper lives and works at your hearth. A blessing is a power it lends you for the fight.',
   'journey.home.left': 'The store is full: {goods} did not fit.',
   'journey.home.while': 'While you were away',
   'journey.home.more': 'And {n} more like these. The keeper ledger at the hearth lists them all.',
-  'journey.home.newKeeper': 'New at the hearth',
+  'journey.home.newKeeper': 'A new keeper at the hearth',
   'journey.home.blessing': '{blessing}: {blurb}.',
   'journey.home.slot': 'A blessing slot opened at the hearthstone.',
-  'journey.home.rank': 'Hearth Lv {rank}',
+  'journey.home.rank': 'Hearth level {rank}',
   'journey.home.nextTitle': 'What to do next',
 
   'journey.next.slot': 'Set {blessing} in the empty slot at the hearthstone.',
-  'journey.next.nest': 'Build {keeper} a nest, so it can rest.',
+  'journey.next.nest': '{keeper} needs a nest. Open your plans and set one down.',
+  'journey.next.nestThenSlot':
+    '{keeper} needs a nest first. Then set {blessing} at the hearthstone.',
   'journey.next.build': 'Put a keeper to building, so the {building} gets raised.',
   'journey.next.food': 'Bring in more berries. Supper comes first.',
   'journey.next.plan': 'Set down the {building} plan, so {keeper} has work.',
