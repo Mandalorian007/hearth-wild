@@ -728,7 +728,8 @@ export async function playMeadow(
     }
   }
   await page.keyboard.up('KeyE');
-  // Friends: the banner shows, then the flow takes everyone home.
+  // Friends: the plate stays until the player chooses to walk home together.
+  await root.locator('[data-action="walk-home"]').click({ timeout: 20_000 });
   await expect(root).toHaveCount(0, { timeout: 20_000 });
   return { keeper, startles, seconds: (Date.now() - t0) / 1000 };
 }

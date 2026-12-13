@@ -376,6 +376,9 @@ export class GameFlow<S> {
 
   // ── befriend and homecoming ─────────────────────────────────────────────────────────────
 
+  /** The meadow may show and spend pack berries: `finishBefriend` takes them from the pack. */
+  readonly chargesMeadowBerries = true;
+
   /** Berries in the pack on the road right now: what the last stage left, or what the kit holds. */
   berries(): number {
     const data = this.save.get();
