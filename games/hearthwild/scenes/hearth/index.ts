@@ -1665,7 +1665,7 @@ class HearthScene implements GameScene {
         break;
       }
       case 'site':
-      case 'place': {
+      case 'building': {
         const b = buildingOf(state, s.id);
         if (!b) break;
         this.look(s.kind === 'site' ? 'site' : b.kind, s.kind);
