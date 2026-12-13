@@ -14,7 +14,6 @@ import {
   BLESSING_NAMES,
   BUILDING_NAMES,
   GEAR_NAMES,
-  goodsList,
   hearthLine,
   JOB_NAMES,
   KEEPER_NAMES,
@@ -38,7 +37,6 @@ import {
   ledgerRows,
   openSlots,
   packCapacity,
-  planCost,
   queueUpgrade,
   setLoadout,
   setPin,
@@ -263,6 +261,10 @@ export class HomePanels {
       (root) => {
         const state = this.host.state();
         root.append(p('hw-lead', line('ui.plans.lead')));
+        // Before the first keeper there is little here: say why, so it does not read as a fault.
+        if (state.keepers.length === 0) {
+          root.append(p('hw-dim', line('hearthScene.plans.early')));
+        }
         const rows = availablePlans(state);
         const raising = state.buildings.filter((b) => underWork(b));
         if (rows.length === 0 && raising.length === 0) {
@@ -500,7 +502,11 @@ export class HomePanels {
       const state = this.host.state();
       const rows = ledgerRows(state);
       if (rows.length === 0) {
-        root.append(p(null, line('ui.ledger.empty')), this.closeRow());
+        root.append(
+          p(null, line('ui.ledger.empty')),
+          p('hw-dim', line('hearthScene.ledger.early')),
+          this.closeRow(),
+        );
         return;
       }
       const comfort = line(`ui.ledger.comfort.${comfortOf(state)}`);
@@ -944,33 +950,6 @@ export class HomePanels {
           li.style.setProperty('--i', String(i++));
           list.append(li);
         }
-        // "Set down the plan" is only advice if the plan can be paid for: say what it lacks.
-        const state = this.host.state();
-        for (const l of report.lines) {
-          const kind = l.params?.building;
-          if (l.id !== 'home.idle.noBuilding' || typeof kind !== 'string') continue;
-          const cost = planCost(state, kind as BuildingId);
-          const lacks: Partial<Record<ResourceId, number>> = {};
-          let any = false;
-          for (const res of RESOURCES) {
-            const need = (cost[res] ?? 0) - state.stock[res];
-            if (need > 0) {
-              lacks[res] = need;
-              any = true;
-            }
-          }
-          if (!any) continue;
-          const li = h(
-            'li',
-            { 'data-tone': 'info', 'data-advice': kind },
-            line('hearthScene.morning.gather', {
-              building: BUILDING_NAMES[kind as BuildingId],
-              goods: goodsList(lacks),
-            }),
-          );
-          li.style.setProperty('--i', String(i++));
-          list.append(li);
-        }
         root.append(
           list,
           p('hw-dim', line('hearthScene.morning.day', { day: report.toDay })),
@@ -988,5 +967,10 @@ export class HomePanels {
 
 /** Advice to an idle keeper is a suggestion, not a fault: warning colour is for real trouble. */
 function fixTone(state: string): string {
-  return state === 'state.idle' || state === 'state.content' ? 'hw-advice' : 'hw-why';
+  return state === 'state.idle' ||
+    state === 'state.waiting' ||
+    state === 'state.foraging' ||
+    state === 'state.content'
+    ? 'hw-advice'
+    : 'hw-why';
 }

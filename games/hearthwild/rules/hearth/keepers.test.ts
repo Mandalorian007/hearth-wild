@@ -591,7 +591,7 @@ describe('fetching loose goods from the meadow', () => {
     run(state, 3);
     const out = ledgerRows(state)[0]!;
     expect(out.doing.id).toBe('doing.foraging');
-    expect(out.state.id).toBe('state.working');
+    expect(out.state.id).toBe('state.foraging');
     expect(out.fix?.id).toBe('fix.planShort');
     expect(keeperOf(state, 'twigjack')?.target.place).toBe('wild');
     const node = state.nodes.find((n) => n.id === keeperOf(state, 'twigjack')?.target.uid)!;

@@ -37,7 +37,7 @@ const KEYS = ['w', 'a', 's', 'd'] as const;
  */
 async function walk(
   page: Page,
-  target: [number, number] | 'goal',
+  target: [number, number] | 'goal' | (() => Promise<[number, number]>),
   done: () => Promise<boolean>,
   seconds = 14,
 ): Promise<void> {
@@ -60,7 +60,12 @@ async function walk(
     while (Date.now() < until) {
       if (await done()) return;
       const hero = await point(page, 'hero');
-      const to = target === 'goal' ? await point(page, 'goal') : target;
+      const to =
+        target === 'goal'
+          ? await point(page, 'goal')
+          : typeof target === 'function'
+            ? await target()
+            : target;
       if (hero && to) {
         const dx = to[0] - hero[0];
         const dy = to[1] - hero[1];
@@ -92,7 +97,8 @@ async function walk(
     for (const key of KEYS) await set(key, false);
   }
   const where = `hero ${await data(page, 'hero')}, prompt "${await data(page, 'prompt')}"`;
-  expect(await done(), `walked to ${String(target)} in ${seconds}s (${where})`).toBe(true);
+  const to = typeof target === 'function' ? 'a moving thing' : String(target);
+  expect(await done(), `walked to ${to} in ${seconds}s (${where})`).toBe(true);
 }
 
 const promptIs =
@@ -213,6 +219,33 @@ async function nodeAt(page: Page, res: string): Promise<[number, number]> {
     }
     return best;
   }, res);
+}
+
+/** Start noting the highest the hold ring gets, as an eye on the prompt would. */
+async function watchHold(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __peakHold: number; __holdWatch?: MutationObserver };
+    const root = document.querySelector<HTMLElement>('.hw-screen[data-screen="hearth"]');
+    w.__peakHold = 0;
+    w.__holdWatch?.disconnect();
+    if (!root) return;
+    w.__holdWatch = new MutationObserver(() => {
+      w.__peakHold = Math.max(w.__peakHold, Number(root.dataset.hold ?? 0));
+    });
+    w.__holdWatch.observe(root, { attributes: true, attributeFilter: ['data-hold'] });
+  });
+}
+
+const peakHold = (page: Page): Promise<number> =>
+  page.evaluate(() => (window as unknown as { __peakHold: number }).__peakHold);
+
+/** Where a keeper stands right now. */
+async function keeperAt(page: Page): Promise<[number, number]> {
+  return page.evaluate(() => {
+    const hook = (window as unknown as { __hwHearth: HearthHook }).__hwHearth;
+    const spot = hook.scene.spots.slice(0, hook.scene.spotN).find((s) => s.kind === 'keeper');
+    return spot ? [spot.x, spot.y] : [0, 0];
+  });
 }
 
 const packChip = (page: Page): Locator => hud(page).locator('.hw-hearth-pack [data-berries]');
@@ -433,9 +466,11 @@ test.describe('the hearth', () => {
     await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(/Hold.+to pick berries/);
 
     // A tap alone picks nothing: the ring starts, then drains away.
+    await watchHold(page);
     await tap(page, 'e');
     await page.waitForTimeout(700);
     expect(await berries()).toBe(0);
+    expect(await peakHold(page)).toBeGreaterThan(0.05);
     await expect(hud(page)).toHaveAttribute('data-hold', '0');
 
     // Holding fills the ring, and no sooner than the one hold time the goods pop: into the
@@ -568,9 +603,27 @@ test.describe('the hearth', () => {
       await expect(action(page, 'plan-sawmill')).toBeVisible({ timeout: 1000 });
     }).toPass({ timeout: 10_000 });
     await action(page, 'plan-sawmill').click();
-    await walk(page, [520, 520], async () => (await data(page, 'fits')) === '1', 20);
+    // Out past the warm light it fits, and it is cold: the warning comes before any cost, and
+    // one press only asks again.
+    const stockNow = (): Promise<Record<string, number>> =>
+      page.evaluate(() => ({
+        ...(window as unknown as { __hwHearth: HearthHook }).__hwHearth.state().stock,
+      }));
+    const before = await stockNow();
+    await walk(page, [520, 520], async () => (await data(page, 'cold')) === 'ask', 20);
+    await expect(hud(page)).toHaveAttribute('data-prompt', 'place-cold');
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText('Outside the warm light');
+    await shot(page, 'hearth-place-cold');
+    await tap(page, 'Enter');
+    await expect(hud(page)).toHaveAttribute('data-cold', 'sure');
+    await expect(hud(page)).toHaveAttribute('data-placing', 'sawmill');
+    expect(await stockNow()).toEqual(before);
+    expect((await peek(page)).buildings.some((b) => b.kind === 'sawmill')).toBe(false);
+    // The second press is the yes.
     await tap(page, 'Enter');
     await expect(hud(page)).toHaveAttribute('data-placing', '');
+    await expect(hud(page)).toHaveAttribute('data-cold', '');
+    expect((await peek(page)).buildings.some((b) => b.kind === 'sawmill')).toBe(true);
 
     // The sawmill is going up: lend a hand, and the hands show.
     await expect.poll(() => data(page, 'step'), { timeout: 10_000 }).toMatch(/raisePlan|helpRaise/);
@@ -591,5 +644,48 @@ test.describe('the hearth', () => {
     // Still a thing to do, never a quiet chip.
     await expect(hud(page)).not.toHaveAttribute('data-step', 'stay');
     await expect(hud(page).locator('.hw-objective')).not.toBeEmpty();
+  });
+
+  test('a keeper: a hold greets it, a tap opens its card, and it is never idle', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await laterDay(page);
+
+    // Nothing built yet, and Twigjack is already out fetching: its row says so.
+    await expect(hud(page).locator('.hw-hearth-keeper').first()).toContainText(/Fetching|Foraging/);
+    await expect(hud(page).locator('.hw-hearth-keeper').first()).not.toContainText('Idle');
+
+    // Beside it, the prompt offers the greeting. It wanders, so follow it.
+    await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 40);
+    await expect(hud(page).locator('.hw-hearth-prompt')).toContainText(/Hold.+to greet Twigjack/);
+
+    // A tap shows the ring start; it does not greet. It opens the card.
+    const greeted = async () => Number((await data(page, 'greeted')) || 0);
+    // (It waits a moment for you, then goes back to work: walk up again if it has.)
+    await expect(async () => {
+      await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 12);
+      await watchHold(page);
+      await tap(page, 'e');
+      await expect(panel(page, 'hw-keeper-panel')).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 40_000 });
+    expect(await peakHold(page)).toBeGreaterThan(0);
+    expect(await greeted()).toBe(0);
+    await action(page, 'close').click();
+    await expect(panel(page, 'hw-keeper-panel')).toHaveCount(0);
+
+    // A hold greets it: once per hold, and it says so.
+    await expect(async () => {
+      await walk(page, () => keeperAt(page), promptIs(page, 'keeper'), 12);
+      await page.keyboard.down('e');
+      try {
+        await expect.poll(greeted, { timeout: 2500, intervals: [30] }).toBeGreaterThan(0);
+      } finally {
+        await page.keyboard.up('e');
+      }
+    }).toPass({ timeout: 60_000 });
+    await shot(page, 'hearth-greet');
+    await expect(hud(page)).toContainText('Twigjack');
+    expect(await greeted()).toBe(1);
   });
 });

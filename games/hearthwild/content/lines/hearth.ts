@@ -209,6 +209,8 @@ export const HEARTH_LINES = {
   'state.needsBerries': 'Needs berries',
   'state.siteFull': 'Site full',
   'state.idle': 'Idle: nothing to do',
+  'state.waiting': 'Waiting for a {building}',
+  'state.foraging': 'Foraging until it has a {building}',
 
   // ── The ledger: what would fix it ──────────────────────────────────────────────────
   'fix.food': 'Keep berries in the store. It eats at dusk.',
@@ -246,7 +248,7 @@ export const HEARTH_LINES = {
   'no.slots': 'That slot is not open yet.',
   'no.needsBuilding': 'Needs the {building}.',
   'no.needsBuildingLevel': 'Build up the {building} first.',
-  'no.nothingToGather': 'Nothing left to pick. It grows back.',
+  'no.nothingToGather': 'Nothing left here. It grows back.',
   'no.nothingToHaul': 'Nothing is waiting here.',
   'no.storeEmpty': 'There is no food in the store.',
 

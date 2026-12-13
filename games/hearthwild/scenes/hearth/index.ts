@@ -9,7 +9,7 @@
  * objective chip always says what to do next (`guide.ts`), with a gold trail leading there.
  */
 import type { Camera, Frame } from '@thunderclap-engine/engine/render';
-import type { SpriteOpts, Stage } from '../../art';
+import { AMBIENT, effects, type SpriteOpts, type Stage } from '../../art';
 import { TRAVELLER } from '../../content/blessings';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { HOLLOW_DEFS } from '../../content/enemies';
@@ -39,6 +39,7 @@ import {
   addLight,
   buildingOf,
   canPlace,
+  chooseTask,
   craftAt,
   createHearth,
   dayFraction,
@@ -47,12 +48,15 @@ import {
   gatherByHand,
   type HearthEvent,
   type HearthState,
+  type HollowOutcome,
   haulByHand,
   helpBuild,
   helpCraft,
+  type LedgerRow,
   ledgerRows,
   packCapacity,
   packRoom,
+  phaseOf,
   placePlan,
   planCost,
   restUntilMorning,
@@ -64,7 +68,7 @@ import {
   warmthProgress,
 } from '../../rules/hearth';
 import { nextDestination } from '../../rules/progress';
-import type { BuildingId, KeeperId, ResourceId } from '../../rules/types';
+import { type BuildingId, type KeeperId, RESOURCES, type ResourceId } from '../../rules/types';
 import { confirmPanel } from '../../ui/kit';
 import { GATHER_RING, holdRing } from '../hold-ring';
 import {
@@ -108,6 +112,8 @@ const ZOOM = 0.8;
 /** The treeline's horizon, above the meadow's top edge. */
 const HORIZON = MEADOW.y0 - 150;
 const GOLD = '#ffd983';
+/** Frost: harm, and nothing else (the footprint of a plan carried out into the cold). */
+const FROST = '#bfeee6';
 const INK = '#3a2e3f';
 const PATH = '#e8cf9c';
 const LIGHT_HOLD = 1.2;
@@ -129,7 +135,23 @@ const TROUBLE: ReadonlySet<string> = new Set([
   'state.siteFull',
   'state.storeFull',
 ]);
+/** A changed hearth is saved this often; an unchanged one only for the clock, far less often. */
 const SAVE_EVERY = 10;
+const SAVE_IDLE = 60;
+/** The sim steps once a second: the HUD is read again that often, and at once on any change. */
+const HUD_EVERY = 1;
+/** `data-hero` (tap-to-walk and the tests judge arrival from it) is refreshed this often. */
+const HERO_EVERY = 0.08;
+/** Hold this long beside a keeper to greet it; the hop and hearts last `GREET_SECONDS`. */
+const GREET_HOLD = 0.6;
+const GREET_SECONDS = 0.9;
+/** How long a keeper waits beside the traveller before it goes back to what it was doing. */
+const LINGER_SECONDS = 2.5;
+/** A press at a hold prompt starts the ring this far, and it falls back over `KICK_SECONDS`. */
+const KICK = 0.2;
+const KICK_SECONDS = 0.3;
+/** How long "too far" stays up after a strike that missed a Hollow. */
+const MISS_SECONDS = 1.6;
 
 const NODE_SPRITE: Record<string, string> = {
   berries: 'berryBush',
@@ -176,21 +198,6 @@ interface Foe {
 }
 
 type Opts = { -readonly [K in keyof SpriteOpts]: SpriteOpts[K] | undefined };
-
-/**
- * The art module's drawing helpers. Loaded on its own chunk (as `main.ts` loads it), so the
- * scene names its types only and asks for the module once the page is up.
- */
-type ArtModule = typeof import('../../art');
-let artModule: ArtModule | null = null;
-let artAsked = false;
-function askForArt(): void {
-  if (artAsked) return;
-  artAsked = true;
-  void import('../../art').then((m) => {
-    artModule = m;
-  });
-}
 
 type SayTone = 'info' | 'success' | 'warn';
 /** One line of news waiting its turn at the top of the page. */
@@ -250,6 +257,9 @@ class HearthScene implements GameScene {
   /** World px still to step toward a soft-aimed Hollow before the swing lands. */
   private lunge = 0;
   private lungeFrom = 1;
+  /** The swing in flight turned to a Hollow: walking does not turn it away again. */
+  private aimed = false;
+  private missT = 0;
   private lastSwing = -1;
   private comboT = 0;
   private strikeBuffer = 0;
@@ -267,6 +277,28 @@ class HearthScene implements GameScene {
   private holdT = 0;
   private holdArmed = true;
   private knockT = 0;
+  /** A hold was under way last frame (so letting go early is a tap). */
+  private holding = false;
+  private kickT = 0;
+  /** The keeper being greeted (its place in the list) and how far through, or -1. */
+  private greetI = -1;
+  private greetT = -1;
+  /** Use has been let go since the last greeting: one hold greets once. */
+  private greetArmed = true;
+  /** The keeper that stands still to be greeted (its index), or -1. */
+  private stayI = -1;
+  /** The keeper that has noticed the traveller beside it and waits a moment (index), or -1. */
+  private lingerI = -1;
+  private lingerT = 0;
+  // The hint for this frame, gathered as `interact` runs and written once at its end.
+  private hintText = '';
+  private hintKey: KeyOf | null = null;
+  private hintTone: PromptTone = 'plain';
+  // Lines with parameters, kept while what they speak of is unchanged (0 prompt, 1 hint).
+  private readonly keptId: [string, string] = ['', ''];
+  private readonly keptA: [unknown, unknown] = [null, null];
+  private readonly keptB: [number, number] = [0, 0];
+  private readonly keptText: [string, string] = ['', ''];
   private readonly move: [number, number] = [0, 0];
 
   // The first visit.
@@ -296,6 +328,11 @@ class HearthScene implements GameScene {
   private placing: BuildingId | null = null;
   private readonly cell: Vec = { x: 0, y: 0 };
   private fits = false;
+  /** The carried plan fits, but outside the warm light; and the first confirm has been given. */
+  private cold = false;
+  private coldArmed = false;
+  private coldX = 0;
+  private coldY = 0;
   private goal: Goal | null = null;
   private readonly goalAt: Vec = { x: 0, y: 0 };
   private hasGoalAt = false;
@@ -332,17 +369,37 @@ class HearthScene implements GameScene {
     atHearthstone: false,
     ledgerSeen: false,
     roadAhead: false,
+    rows: undefined as readonly LedgerRow[] | undefined,
   };
 
   // Housekeeping.
   private readonly events: HearthEvent[] = [];
   private readonly sky: Sky = { from: 'day', to: 'day', u: 0, dark: 0 };
   private readonly scratch: Vec = { x: 0, y: 0 };
-  private readonly o: Opts = {};
+  // Every numeric field starts as a number and stays one (`so` never writes `undefined`), so
+  // setting them each frame allocates nothing. `tint` and `frame` are never set here.
+  private readonly o: Opts = {
+    pose: 'idle',
+    flip: false,
+    scale: 1.5,
+    alpha: 0.5,
+    hop: 0.5,
+    progress: 0.5,
+    phase: 0.5,
+    flash: 0.5,
+    grey: 0.5,
+    reveal: 0.5,
+    emissive: 0.5,
+    sortY: 0.5,
+  };
   private readonly keeperRows: KeeperChip[] = [];
   private camX = 0;
   private camY = 0;
   private hudT = 0;
+  private heroT = 0;
+  private heroX = Number.NaN;
+  private heroY = Number.NaN;
+  private idleT = SAVE_IDLE;
   private saveT = SAVE_EVERY;
   private dirty = false;
   private modalCool = 0;
@@ -373,12 +430,12 @@ class HearthScene implements GameScene {
     this.ctx.flow.saveHearth(structuredClone(this.state));
     this.dirty = false;
     this.saveT = SAVE_EVERY;
+    this.idleT = SAVE_IDLE;
   }
 
   enter(): void {
     const ctx = this.ctx;
     ensureHearthStyles(document);
-    askForArt();
     this.bindPad();
     this.hud = new HearthHud(ctx, {
       plans: () => this.togglePlans(),
@@ -533,6 +590,10 @@ class HearthScene implements GameScene {
       if (this.state.keepers.some((k) => k.id === id)) continue;
       if (addKeeper(this.state, id).ok) {
         any = true;
+        // It finds something to do at once (a hauler with nothing to carry goes foraging), so
+        // its card never says "nothing to do" while the traveller gathers for its building.
+        const k = this.state.keepers[this.state.keepers.length - 1];
+        if (k) chooseTask(this.state, k, phaseOf(this.state));
         // A first-time word on what a keeper is, by name.
         this.note('hearthScene.note.keeper', { keeper: KEEPER_NAMES[id] });
       }
@@ -572,9 +633,13 @@ class HearthScene implements GameScene {
       if (this.pickRes) this.endPicking();
       this.modalCool = MODAL_COOL;
       this.holdArmed = false;
+      this.holding = false;
+      this.kickT = 0;
+      this.stayI = -1;
       this.hud.setPrompt('', null, 'plain');
       this.hud.setHint('', null, 'plain');
       this.hud.setHold(0);
+      this.hud.point(false);
       this.follow(dt);
       return;
     }
@@ -612,14 +677,57 @@ class HearthScene implements GameScene {
 
     this.hudT -= dt;
     if (this.hudT <= 0) this.refreshHud();
+    this.heroT -= dt;
+    if (this.heroT <= 0) this.markHero();
+    // Saved when something changed; with nothing changed only the clock has, so far less often.
     this.saveT -= dt;
+    this.idleT -= dt;
     if (this.saveT <= 0) {
-      if (this.dirty || this.step === null) this.save();
+      if (this.dirty || (this.idleT <= 0 && this.step === null)) this.save();
       else this.saveT = SAVE_EVERY;
     }
     // Counted down last: the frame a panel closes in is the only one that drops its key.
     if (this.modalCool > 0) this.modalCool -= dt;
     this.follow(dt);
+    this.pointFoe();
+  }
+
+  /** Where the traveller stands, for tap-to-walk and the tests: written only when it changes. */
+  private markHero(): void {
+    this.heroT = HERO_EVERY;
+    const x = Math.round(this.hero.x);
+    const y = Math.round(this.hero.y);
+    if (x === this.heroX && y === this.heroY) return;
+    this.heroX = x;
+    this.heroY = y;
+    this.hud.root.dataset.hero = `${x},${y}`;
+  }
+
+  /** A frost arrow at the page's edge toward a Hollow that is off it. */
+  private pointFoe(): void {
+    const f = this.foe;
+    if (!f.on || f.broken >= 0 || this.placing) {
+      this.hud.point(false);
+      return;
+    }
+    const screen = this.ctx.camera.screen;
+    const w = screen.width;
+    const h = screen.height;
+    const sx = w / 2 + (f.x - this.camX) * ZOOM;
+    const sy = h / 2 + (f.y - 60 - this.camY) * ZOOM;
+    if (sx >= 60 && sx <= w - 60 && sy >= 170 && sy <= h - 200) {
+      this.hud.point(false);
+      return;
+    }
+    // It stands in the clear middle of the page, clear of the chips, notes and prompts.
+    const cx = w / 2;
+    const cy = h / 2 - 20;
+    const a = Math.atan2(sy - cy, sx - cx);
+    const k = Math.min(
+      (w / 2 - 330) / Math.max(0.001, Math.abs(Math.cos(a))),
+      (h / 2 - 300) / Math.max(0.001, Math.abs(Math.sin(a))),
+    );
+    this.hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a);
   }
 
   private tickEffects(dt: number): void {
@@ -640,6 +748,12 @@ class HearthScene implements GameScene {
       if (this.pickT >= 1) this.pickT = -1;
     }
     if (this.glanceT > 0) this.glanceT -= dt;
+    if (this.kickT > 0) this.kickT -= dt;
+    if (this.missT > 0) this.missT -= dt;
+    if (this.greetT >= 0) {
+      this.greetT += dt / GREET_SECONDS;
+      if (this.greetT >= 1) this.greetT = -1;
+    }
   }
 
   private moveHero(dt: number): void {
@@ -654,10 +768,13 @@ class HearthScene implements GameScene {
     }
     this.walking = len > 0.15;
     if (!this.walking) return;
-    const l = Math.hypot(mx, my);
-    this.faceX = mx / l;
-    this.faceY = my / l;
-    if (Math.abs(mx) > 0.1) this.flip = mx < 0;
+    // A swing that has turned to a Hollow keeps its aim: walking does not make it miss.
+    if (!(this.swing >= 0 && this.aimed)) {
+      const l = Math.hypot(mx, my);
+      this.faceX = mx / l;
+      this.faceY = my / l;
+      if (Math.abs(mx) > 0.1) this.flip = mx < 0;
+    }
     const speed = TRAVELLER.speed * (this.swing >= 0 ? TRAVELLER.swingMoveFactor : 1);
     const x0 = this.hero.x;
     const y0 = this.hero.y;
@@ -720,18 +837,22 @@ class HearthScene implements GameScene {
       this.swingT = 0;
       this.swingHit = false;
       this.lunge = 0;
-      // Soft aim: turn toward the Hollow when it is close and roughly ahead.
+      this.aimed = false;
+      // The road's auto-target, at home: a strike turns to the Hollow from as far as it does out
+      // there (edge distance), and steps in as far, so a swing that looks as if it lands does.
       const f = this.foe;
       if (f.on && f.broken < 0) {
         const dx = f.x - this.hero.x;
         const dy = f.y - this.hero.y;
         const d = Math.hypot(dx, dy);
-        if (d > 1 && d < TRAVELLER.softAimRange) {
+        const gap = d - HOLLOW_DEFS.stalker.radius;
+        if (d > 1 && gap < TRAVELLER.autoAim.range) {
           this.faceX = dx / d;
           this.faceY = dy / d;
           this.flip = dx < 0;
-          // A swing from a little too far steps in, so it lands.
-          this.lunge = Math.max(0, d - (TRAVELLER.strikeReach - 10));
+          this.aimed = true;
+          const si = TRAVELLER.stepIn;
+          this.lunge = Math.min(si.distance, Math.max(0, gap - (TRAVELLER.strikeReach - si.stop)));
           this.lungeFrom = Math.max(1, this.lunge);
         }
       }
@@ -745,10 +866,15 @@ class HearthScene implements GameScene {
     const dx = f.x - this.hero.x;
     const dy = f.y - this.hero.y;
     const d = Math.hypot(dx, dy);
-    if (d > TRAVELLER.strikeReach + HOLLOW_DEFS.stalker.radius) return;
-    if (d > 1 && (dx * this.faceX + dy * this.faceY) / d < Math.cos(TRAVELLER.strikeHalfArc)) {
+    if (
+      d > TRAVELLER.strikeReach + HOLLOW_DEFS.stalker.radius ||
+      (d > 1 && (dx * this.faceX + dy * this.faceY) / d < Math.cos(TRAVELLER.strikeHalfArc))
+    ) {
+      // A swing at a Hollow that did not reach says so, and says what to do about it.
+      if (d < 900) this.missT = MISS_SECONDS;
       return;
     }
+    this.missT = 0;
     f.hp -= damage;
     f.hurt = 0.22;
     this.sparkT = 0;
@@ -839,6 +965,14 @@ class HearthScene implements GameScene {
       this.bodies.push({ x: 0, y: 0, flip: false, moving: false, placed: false });
     }
     this.bodies.length = keepers.length;
+    // A keeper with its prompt up has noticed the traveller: it waits a moment to be greeted.
+    const beside = this.near && this.near.kind === 'keeper' ? this.near.id : -1;
+    if (beside !== this.lingerI) {
+      this.lingerI = beside;
+      this.lingerT = LINGER_SECONDS;
+    } else if (this.lingerT > 0) {
+      this.lingerT -= dt;
+    }
     for (let i = 0; i < keepers.length; i++) {
       const body = this.bodies[i]!;
       const to = keeperSpot(this.state, keepers[i]!, i, this.scratch);
@@ -862,6 +996,16 @@ class HearthScene implements GameScene {
         body.y = to.y;
         body.placed = true;
         body.moving = false;
+        continue;
+      }
+      // Being greeted, it stops and turns to the traveller.
+      if (
+        i === this.stayI ||
+        (i === this.greetI && this.greetT >= 0) ||
+        (i === this.lingerI && this.lingerT > 0)
+      ) {
+        body.moving = false;
+        body.flip = this.hero.x < body.x;
         continue;
       }
       const dx = to.x - body.x;
@@ -907,7 +1051,10 @@ class HearthScene implements GameScene {
     const input = this.ctx.input;
     const s = this.near;
     const hud = this.hud;
-    hud.setHint('', null, 'plain');
+    this.hintText = '';
+    this.hintKey = null;
+    this.hintTone = 'plain';
+    this.stayI = -1;
     const ready = this.modalCool <= 0;
     // What Use would pick from here: a wild node in reach with something on it, or -1.
     let pick = -1;
@@ -926,11 +1073,21 @@ class HearthScene implements GameScene {
         this.prompt('', null, 'plain', '');
       }
       this.holdT = 0;
+      this.holding = false;
       this.ringU = 0;
       this.stepGather(false, -1, dt);
+      if (this.missT > 0 && nearFoe) this.hint(line('hearthScene.hint.miss'), null, 'why');
+      hud.setHint(this.hintText, this.hintKey, this.hintTone);
       hud.setHold(0);
       return;
     }
+    // A press at a hold prompt shows at once: the ring starts, and falls back if let go.
+    const holdSpot =
+      (s.kind === 'hearthstone' && !this.lit) ||
+      s.kind === 'node' ||
+      s.kind === 'site' ||
+      s.kind === 'keeper';
+    if (pressed && holdSpot) this.kickT = KICK_SECONDS;
 
     const state = this.state;
     switch (s.kind) {
@@ -941,7 +1098,8 @@ class HearthScene implements GameScene {
             this.holdT += dt;
             if (this.holdT >= LIGHT_HOLD) this.lightHearthstone();
           } else {
-            this.holdT = 0;
+            // Let go early and the ring falls back; it does not vanish.
+            this.holdT = Math.max(0, this.holdT - dt * (LIGHT_HOLD / KICK_SECONDS));
           }
           hold = this.holdT / LIGHT_HOLD;
         } else {
@@ -975,12 +1133,21 @@ class HearthScene implements GameScene {
             this.prompt(line('hearthScene.prompt.grows'), null, 'quiet', 'empty');
           }
         } else {
-          const text =
-            node.res !== 'berries'
-              ? line('hearthScene.prompt.gather', { what: RESOURCE_NAMES[node.res][1] })
-              : packRoom(state) > 0
-                ? line('tutorial.prompt.gather')
-                : line('hearthScene.prompt.packFull');
+          let text: string;
+          if (node.res !== 'berries') {
+            text =
+              this.kept(0, 'hearthScene.prompt.gather', node.res, 0) ??
+              this.keep(
+                0,
+                line('hearthScene.prompt.gather', { what: RESOURCE_NAMES[node.res][1] }),
+              );
+          } else if (packRoom(state) > 0) {
+            text = line('tutorial.prompt.gather');
+          } else {
+            text = line('hearthScene.prompt.packFull');
+            // "The store" is a place: say where it is and what it is for.
+            if (this.step === null) this.hint(line('hearthScene.hint.store'), null, 'plain');
+          }
           this.prompt(text, 'interact', 'gold', s.kind);
           pick = node.id;
         }
@@ -989,6 +1156,8 @@ class HearthScene implements GameScene {
       case 'site': {
         const b = buildingOf(state, s.id);
         this.prompt(line('tutorial.prompt.helpBuild'), 'interact', 'gold', s.kind);
+        // A tap knocks once: the spark and the sound say the press was taken.
+        if (pressed) this.knockT = 0;
         if (b && held) {
           this.holdT += dt;
           this.knockT -= dt;
@@ -1003,7 +1172,7 @@ class HearthScene implements GameScene {
           this.flip = s.x < this.hero.x;
           helpBuild(state, s.id, dt);
           this.dirty = true;
-          hud.setHint(line('hearthScene.hint.helping'), null, 'plain');
+          this.hint(line('hearthScene.hint.helping'), null, 'plain');
         } else {
           this.holdT = 0;
         }
@@ -1020,7 +1189,8 @@ class HearthScene implements GameScene {
         }
         const def = GEAR_DEFS[job.gear][job.toLevel - 1]!;
         this.prompt(
-          line('hearthScene.prompt.craft', { keeper: KEEPER_NAMES[def.maker] }),
+          this.kept(0, 'hearthScene.prompt.craft', def.maker, 0) ??
+            this.keep(0, line('hearthScene.prompt.craft', { keeper: KEEPER_NAMES[def.maker] })),
           'interact',
           'gold',
           s.kind,
@@ -1040,7 +1210,7 @@ class HearthScene implements GameScene {
             this.flip = s.x < this.hero.x;
             helpCraft(state, s.id, dt);
             this.dirty = true;
-            hud.setHint(line('hearthScene.hint.helping'), null, 'plain');
+            this.hint(line('hearthScene.hint.helping'), null, 'plain');
           }
         } else {
           const tapped = this.holdT > 0 && this.holdT < TAP_SECONDS;
@@ -1051,12 +1221,23 @@ class HearthScene implements GameScene {
       }
       case 'haul': {
         const b = buildingOf(state, s.id);
+        let sum = 0;
+        if (b) {
+          for (let i = 0; i < RESOURCES.length; i++) {
+            sum = sum * 37 + Math.floor(b.waiting[RESOURCES[i]!] ?? 0);
+          }
+        }
         this.prompt(
-          line('hearthScene.prompt.haul', { goods: b ? goodsList(b.waiting) : '' }),
+          this.kept(0, 'hearthScene.prompt.haul', s.id, sum) ??
+            this.keep(0, line('hearthScene.prompt.haul', { goods: b ? goodsList(b.waiting) : '' })),
           'interact',
           'gold',
           s.kind,
         );
+        // The same spot is a bench once it is cleared: say so, so the prompt's change is no puzzle.
+        if (b && GEAR_BENCHES.has(b.kind) && state.keepers.length > 0) {
+          this.hint(line('hearthScene.hint.thenGear'), null, 'plain');
+        }
         if (pressed) {
           const r = haulByHand(state, s.id);
           if (r.ok) {
@@ -1077,19 +1258,49 @@ class HearthScene implements GameScene {
       case 'keeper': {
         const k = state.keepers[s.id];
         if (!k) break;
+        // Asleep, it is left to sleep: the card only.
+        if (k.activity === 'sleep') {
+          this.prompt(
+            this.kept(0, 'hearthScene.prompt.keeperCard', k.id, 0) ??
+              this.keep(0, line('hearthScene.prompt.keeperCard', { keeper: KEEPER_NAMES[k.id] })),
+            'interact',
+            'gold',
+            s.kind,
+          );
+          this.holdT = 0;
+          this.holding = false;
+          if (pressed) this.panels.keeper(k.id);
+          break;
+        }
         this.prompt(
-          line('hearthScene.prompt.keeper', { keeper: KEEPER_NAMES[k.id] }),
+          this.kept(0, 'hearthScene.prompt.keeper', k.id, 0) ??
+            this.keep(0, line('hearthScene.prompt.keeper', { keeper: KEEPER_NAMES[k.id] })),
           'interact',
           'gold',
           s.kind,
         );
-        if (pressed) this.panels.keeper(k.id);
+        // Hold to greet it (a hop and a heart, nothing more); a short press opens its card.
+        if (!input.held('interact')) this.greetArmed = true;
+        if (held && this.greetArmed) {
+          this.holding = true;
+          this.holdT += dt;
+          this.stayI = s.id;
+          this.flip = s.x < this.hero.x;
+          if (this.holdT >= GREET_HOLD) this.greet(s.id, k.id);
+        } else {
+          const tapped = this.holding && this.holdT < TAP_SECONDS;
+          this.holding = false;
+          this.holdT = tapped ? 0 : Math.max(0, this.holdT - dt * (GREET_HOLD / KICK_SECONDS));
+          if (tapped && this.modalCool <= 0) this.panels.keeper(k.id);
+        }
+        hold = this.holdT / GREET_HOLD;
         break;
       }
       case 'sign': {
         if (this.step !== null) {
           this.prompt(
-            line('hearthScene.prompt.signNotYet', { objective: this.objective }),
+            this.kept(0, 'hearthScene.prompt.signNotYet', this.objective, 0) ??
+              this.keep(0, line('hearthScene.prompt.signNotYet', { objective: this.objective })),
             null,
             'why',
             'sign-wait',
@@ -1115,22 +1326,31 @@ class HearthScene implements GameScene {
           // What leaving means, said where you leave: a light pack, and work that carries on.
           const have = state.pack.berries + state.pack.tonics;
           if (packLight(state) && !this.canTopUp()) {
-            hud.setHint(
+            this.hint(
               have === 0
                 ? line('hearthScene.hint.none')
-                : line('hearthScene.hint.few', { goods: this.packGoods() }),
+                : (this.kept(1, 'hearthScene.hint.few', null, state.pack.berries * 64 + have) ??
+                    this.keep(1, line('hearthScene.hint.few', { goods: this.packGoods() }))),
               null,
               'why',
             );
           } else if (workUnderWay(state)) {
-            hud.setHint(line('hearthScene.hint.away'), null, 'plain');
+            this.hint(line('hearthScene.hint.away'), null, 'plain');
           }
           if (pressed) this.setOut();
         }
         break;
       }
     }
-    if (s.kind !== 'hearthstone' && s.kind !== 'site' && s.kind !== 'craft') this.holdT = 0;
+    if (
+      s.kind !== 'hearthstone' &&
+      s.kind !== 'site' &&
+      s.kind !== 'craft' &&
+      s.kind !== 'keeper'
+    ) {
+      this.holdT = 0;
+      this.holding = false;
+    }
     // Gathering: hold in reach and the ring fills; full, the goods pop and the next pick starts.
     this.stepGather(held, pick, dt);
     if (s.kind === 'node' && this.gather.holdNode === s.id) {
@@ -1138,11 +1358,54 @@ class HearthScene implements GameScene {
       if (hold > 0 && !this.walking) this.flip = s.x < this.hero.x;
     }
     // A Hollow in reach is said even with something else to hand.
-    if (nearFoe || this.step === 'strikeHollow') {
-      hud.setHint(line('tutorial.prompt.strike'), 'strike', 'plain');
+    if (this.missT > 0 && nearFoe) {
+      this.hint(line('hearthScene.hint.miss'), null, 'why');
+    } else if (nearFoe || this.step === 'strikeHollow') {
+      this.hint(line('tutorial.prompt.strike'), 'strike', 'plain');
+    }
+    hud.setHint(this.hintText, this.hintKey, this.hintTone);
+    if (holdSpot && this.kickT > 0) {
+      const kick = KICK * (this.kickT / KICK_SECONDS);
+      if (kick > hold) hold = kick;
     }
     this.ringU = hold;
     hud.setHold(hold);
+  }
+
+  /** The hint for this frame (written to the page once, at the end of `interact`). */
+  private hint(text: string, key: KeyOf | null, tone: PromptTone): void {
+    this.hintText = text;
+    this.hintKey = key;
+    this.hintTone = tone;
+  }
+
+  /** The line kept in `slot` if it still speaks of the same thing, else null (then `keep`). */
+  private kept(slot: 0 | 1, id: string, a: unknown, b: number): string | null {
+    if (this.keptId[slot] === id && this.keptA[slot] === a && this.keptB[slot] === b) {
+      return this.keptText[slot];
+    }
+    this.keptId[slot] = id;
+    this.keptA[slot] = a;
+    this.keptB[slot] = b;
+    return null;
+  }
+
+  private keep(slot: 0 | 1, text: string): string {
+    this.keptText[slot] = text;
+    return text;
+  }
+
+  /** A greeting: the keeper hops, a heart rises, and that is all. Nothing is won or lost. */
+  private greet(index: number, id: KeeperId): void {
+    this.holdT = 0;
+    this.holding = false;
+    this.greetArmed = false;
+    this.greetI = index;
+    this.greetT = 0;
+    this.ctx.sfx('trustUp', { gain: 0.5 });
+    this.say(line('hearthScene.toast.greeted', { keeper: KEEPER_NAMES[id] }), 'info', 2.2);
+    const root = this.hud.root;
+    root.dataset.greeted = String(Number(root.dataset.greeted ?? 0) + 1);
   }
 
   /** The pack has room and the store has food for it. */
@@ -1247,7 +1510,7 @@ class HearthScene implements GameScene {
       this.endPicking();
       return;
     }
-    this.ctx.sfx('gather');
+    this.ctx.sfx('gatherDone');
     let left = 0;
     for (let i = 0; i < state.nodes.length; i++) {
       const n = state.nodes[i]!;
@@ -1324,6 +1587,8 @@ class HearthScene implements GameScene {
   private startPlacing(kind: BuildingId): void {
     this.placing = kind;
     this.fits = false;
+    this.cold = false;
+    this.coldArmed = false;
     this.refreshHud();
   }
 
@@ -1335,18 +1600,35 @@ class HearthScene implements GameScene {
     ghostCell(this.hero.x, this.hero.y, this.faceX, this.faceY, kind, this.cell);
     const r = canPlace(this.state, kind, this.cell.x, this.cell.y);
     this.fits = r.ok;
+    this.cold = r.ok && !r.lit;
+    // A cold spot is chosen on purpose: the first press only asks, and moving on unasks.
+    if (!this.cold || this.cell.x !== this.coldX || this.cell.y !== this.coldY) {
+      this.coldArmed = false;
+    }
+    this.coldX = this.cell.x;
+    this.coldY = this.cell.y;
     hud.setHold(0);
-    if (r.ok) {
+    if (!r.ok) {
       hud.setHint(
-        r.lit ? line('ui.plans.fits') : line('hearthScene.place.cold'),
+        this.kept(1, r.reason, this.cell.x * 1000 + this.cell.y, 0) ??
+          this.keep(1, hearthLine(r.reason, r.params)),
         null,
-        r.lit ? 'plain' : 'why',
+        'why',
       );
+      this.prompt(line('hearthScene.prompt.putAway'), 'build', 'plain', 'put-away');
+    } else if (r.lit) {
+      hud.setHint(line('ui.plans.fits'), null, 'plain');
       this.prompt(line('tutorial.prompt.placePlan'), 'confirm', 'gold', 'place');
     } else {
-      hud.setHint(hearthLine(r.reason, r.params), null, 'why');
-      this.prompt(line('hearthScene.prompt.putAway'), 'build', 'plain', 'put-away');
+      // Frost: this is the one place a plan can come to harm, said before it costs anything.
+      hud.setHint(line('hearthScene.place.cold'), null, 'cold');
+      if (this.coldArmed) {
+        this.prompt(line('hearthScene.place.coldConfirm'), 'confirm', 'plain', 'place-cold-sure');
+      } else {
+        this.prompt(line('hearthScene.place.coldAsk'), 'confirm', 'plain', 'place-cold');
+      }
     }
+    this.markPlacing();
     if (this.modalCool > 0) return;
     if (input.pressed('cancel') && !input.pressed('pause')) {
       this.togglePlans();
@@ -1357,6 +1639,13 @@ class HearthScene implements GameScene {
       this.ctx.sfx('deny');
       return;
     }
+    if (this.cold && !this.coldArmed) {
+      // Nothing is spent yet: the warning is read, and the next press sets it down.
+      this.coldArmed = true;
+      this.ctx.sfx('deny');
+      this.prompt(line('hearthScene.place.coldConfirm'), 'confirm', 'plain', 'place-cold-sure');
+      return;
+    }
     const free = Object.keys(planCost(this.state, kind)).length === 0;
     const placed = placePlan(this.state, kind, this.cell.x, this.cell.y);
     if (!placed.ok) {
@@ -1365,6 +1654,8 @@ class HearthScene implements GameScene {
       return;
     }
     this.placing = null;
+    this.cold = false;
+    this.coldArmed = false;
     this.holdArmed = false;
     this.modalCool = 0.2;
     this.ctx.sfx('buildKnock');
@@ -1434,7 +1725,7 @@ class HearthScene implements GameScene {
           ctx.sfx('lampsOn');
           break;
         case 'hollow':
-          this.say(line('hearthScene.toast.hollowNear'), 'warn', 6);
+          this.sayHollow(e.outcome, e.kind, e.lost);
           break;
         case 'hauled':
           if (e.by !== 'traveller') ctx.sfx('haulDrop', { gain: 0.5 });
@@ -1484,6 +1775,32 @@ class HearthScene implements GameScene {
     this.dirty = true;
     this.panels.refresh();
     this.refreshHud();
+  }
+
+  /** What tonight's Hollow did, and what striking it is worth: said as it happens. */
+  private sayHollow(
+    outcome: HollowOutcome,
+    kind: BuildingId | null,
+    lost: Partial<Record<ResourceId, number>>,
+  ): void {
+    if (outcome === 'snuffed' && kind) {
+      this.say(
+        line('hearthScene.toast.hollowSnuffed', {
+          goods: goodsList(lost),
+          building: BUILDING_NAMES[kind],
+        }),
+        'warn',
+        7,
+      );
+    } else if (outcome === 'prowled' && kind) {
+      this.say(
+        line('hearthScene.toast.hollowProwled', { building: BUILDING_NAMES[kind] }),
+        'warn',
+        7,
+      );
+    } else if (outcome === 'light') {
+      this.say(line('hearthScene.toast.hollowNear'), 'warn', 6);
+    }
   }
 
   /** A dab of warm light where something was just raised. */
@@ -1570,6 +1887,7 @@ class HearthScene implements GameScene {
         this.view.atHearthstone = this.panels.open === 'hearthstone';
         this.view.ledgerSeen = this.ledgerSeen;
         this.view.roadAhead = nextDestination(this.ctx.save.get().progress) !== null;
+        this.view.rows = this.rows;
         return nextGoal(state, this.view);
     }
   }
@@ -1691,6 +2009,26 @@ class HearthScene implements GameScene {
         }
         break;
       }
+      case 'helpGear': {
+        text = line('hearthScene.objective.helpGear', {
+          gear: GEAR_NAMES[goal.gear][goal.level]?.toLowerCase() ?? '',
+        });
+        const b = buildingOf(state, goal.uid);
+        if (b) {
+          const def = BUILDING_DEFS[b.kind];
+          this.pointAt((b.x + def.w / 2) * CELL, (b.y + def.h) * CELL);
+        }
+        break;
+      }
+      case 'gatherForGear': {
+        text = line('hearthScene.objective.gatherForGear', {
+          goods: `${goal.short} ${RESOURCE_NAMES[goal.res][goal.short === 1 ? 0 : 1]}`,
+          gear: GEAR_NAMES[goal.gear][goal.level]?.toLowerCase() ?? '',
+        });
+        const n = nearestNode(state, goal.res, this.hero.x, this.hero.y);
+        if (n) this.pointAt(n.x, n.y);
+        break;
+      }
       case 'haul': {
         text = line('hearthScene.objective.haul');
         const b = buildingOf(state, goal.uid);
@@ -1732,39 +2070,76 @@ class HearthScene implements GameScene {
     hud.setObjective(text);
     hud.setCount(count);
     hud.setWant(want);
-    const root = hud.root;
-    root.dataset.step = step;
-    root.dataset.ended = this.ctx.save.get().progress.ending !== null ? 'true' : 'false';
-    root.dataset.goal = this.hasGoalAt
-      ? `${Math.round(this.goalAt.x)},${Math.round(this.goalAt.y)}`
-      : '';
+    const data = hud.root.dataset;
+    if (data.step !== step) data.step = step;
+    const ended = this.ctx.save.get().progress.ending !== null ? 'true' : 'false';
+    if (data.ended !== ended) data.ended = ended;
+    const gx = this.hasGoalAt ? Math.round(this.goalAt.x) : Number.NaN;
+    const gy = this.hasGoalAt ? Math.round(this.goalAt.y) : Number.NaN;
+    if (!Object.is(gx, this.goalX) || !Object.is(gy, this.goalY)) {
+      this.goalX = gx;
+      this.goalY = gy;
+      data.goal = this.hasGoalAt ? `${gx},${gy}` : '';
+    }
+  }
+  private goalX = Number.NaN;
+  private goalY = Number.NaN;
+  private rows: readonly LedgerRow[] | undefined;
+
+  /** What is carried and whether it fits: written when it changes, as the plan is walked about. */
+  private markPlacing(): void {
+    const data = this.hud.root.dataset;
+    const placing = this.placing ?? '';
+    if (data.placing !== placing) data.placing = placing;
+    const fits = this.placing && this.fits ? '1' : '';
+    if (data.fits !== fits) data.fits = fits;
+    const cold = this.placing && this.cold ? (this.coldArmed ? 'sure' : 'ask') : '';
+    if (data.cold !== cold) data.cold = cold;
   }
 
   private refreshHud(): void {
     const hud = this.hud;
     if (!hud) return;
-    this.hudT = 0.2;
+    this.hudT = HUD_EVERY;
     const state = this.state;
     if (this.pendingNote) {
       hud.setNote(this.pendingNote);
       this.pendingNote = '';
     }
+    // The ledger's rows are worked out once, for the goal and for the keepers' chips.
+    const rows = ledgerRows(state);
+    this.rows = rows;
     const fo = this.foe;
     const night = this.step === null && fo.on && !fo.first && fo.broken < 0 && !this.placing;
     const goal = this.currentGoal();
+    this.rows = undefined;
     if (night) {
-      // Tonight's Hollow comes before the day's errands: say so, and lead there.
+      // Tonight's Hollow comes before the day's errands: say what it is worth, and lead there.
       if (!this.nightGoal) {
         this.nightGoal = true;
         this.goal = null;
         this.pointAt(fo.homeX, fo.homeY);
-        this.showGoal(line('hearthScene.objective.nightHollow'), '', '', 'nightHollow');
+        const light = HOLLOW_DEFS.stalker.light[0];
+        const at =
+          state.hollow && state.hollow.target >= 0 ? buildingOf(state, state.hollow.target) : null;
+        this.showGoal(
+          at
+            ? line('hearthScene.objective.nightHollowAt', {
+                building: BUILDING_NAMES[at.kind],
+                light,
+              })
+            : line('hearthScene.objective.nightHollow', { light }),
+          '',
+          '',
+          'nightHollow',
+        );
       }
     } else if (
       this.nightGoal ||
       !sameGoal(this.goal, goal) ||
       goal.step === 'pickBerries' ||
-      goal.step === 'gatherFor'
+      goal.step === 'gatherFor' ||
+      goal.step === 'gatherForGear'
     ) {
       this.nightGoal = false;
       this.goal = goal;
@@ -1779,7 +2154,6 @@ class HearthScene implements GameScene {
     const w = warmthProgress(state);
     hud.setRank(state.rank, w.warmth, RANK_AT[state.rank - 1] ?? 0, w.next, state.light);
     hud.setPack(state.pack.berries, state.pack.tonics, packCapacity(state));
-    const rows = ledgerRows(state);
     const chips = this.keeperRows;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]!;
@@ -1796,12 +2170,12 @@ class HearthScene implements GameScene {
     }
     chips.length = rows.length;
     hud.setKeepers(this.keeperRows);
-    const root = hud.root;
-    root.dataset.hero = `${Math.round(this.hero.x)},${Math.round(this.hero.y)}`;
-    root.dataset.phase = phase;
-    root.dataset.placing = this.placing ?? '';
-    root.dataset.fits = this.placing && this.fits ? '1' : '';
-    root.dataset.lit = this.lit ? '1' : '';
+    this.markHero();
+    this.markPlacing();
+    const data = hud.root.dataset;
+    if (data.phase !== phase) data.phase = phase;
+    const lit = this.lit ? '1' : '';
+    if (data.lit !== lit) data.lit = lit;
     const mood = this.lit && (phase === 'night' || phase === 'dusk') ? 'hearthNight' : 'hearthDay';
     if (mood !== this.mood) {
       this.mood = mood;
@@ -1857,24 +2231,51 @@ class HearthScene implements GameScene {
     o.flip = false;
     o.scale = 1;
     o.alpha = 1;
-    o.tint = undefined;
     o.hop = 0;
-    o.frame = undefined;
-    o.progress = undefined;
+    o.progress = 0;
     o.phase = 0;
     o.flash = 0;
     o.grey = 0;
     o.reveal = 1;
     o.emissive = 0;
-    o.sortY = undefined;
     return o;
+  }
+
+  /** Draw a sprite with the shared options, sorted by its feet unless `sortY` says otherwise. */
+  private draw(s: Stage, id: string, x: number, y: number, o: Opts, sortY: number = y): void {
+    o.sortY = sortY;
+    s.sprite(id, x, y, o as SpriteOpts);
+  }
+
+  /** A greeting answered: two warm hearts rise and gold sparks open round them. */
+  private greetMarks(s: Stage, x: number, y: number, u: number): void {
+    for (let i = 0; i < 2; i++) {
+      const ph = Math.min(1, u * 1.15 - i * 0.2);
+      if (ph <= 0) continue;
+      const o = this.so();
+      o.alpha = 1 - ph * ph;
+      o.scale = 2 + ph * 0.8;
+      const side = i === 0 ? -24 : 26;
+      s.fx.sprite(
+        'fx.heart',
+        x + side + Math.sin(ph * 5 + i * 2) * 10,
+        y - ph * 70,
+        o as SpriteOpts,
+      );
+    }
+    for (let i = 0; i < 3; i++) {
+      const o = this.so();
+      o.alpha = 1 - u;
+      o.scale = 2.4;
+      const a = -Math.PI / 2 + (i - 1) * 0.9;
+      const r = 46 + u * 44;
+      s.fx.sprite('fx.spark', x + Math.cos(a) * r, y + 10 + Math.sin(a) * r, o as SpriteOpts);
+    }
   }
 
   render(frame: Frame, camera: Camera): void {
     const art = this.ctx.art;
-    const mod = artModule;
-    if (!art || !mod) return;
-    const { AMBIENT, effects } = mod;
+    if (!art) return;
     const s = art.stage;
     const state = this.state;
     const calm = this.ctx.settings.reducedMotion;
@@ -1888,7 +2289,7 @@ class HearthScene implements GameScene {
     const dark = sky.dark;
 
     this.drawGround(s, t);
-    this.drawWorld(s, dark, t, effects);
+    this.drawWorld(s, dark, t);
 
     // Lights: the hearthstone's circle is the rule, drawn as it is.
     if (this.lit) {
@@ -1980,7 +2381,7 @@ class HearthScene implements GameScene {
       const y0 = this.cell.y * CELL;
       const w = def.w * CELL;
       const h = def.h * CELL;
-      const hex = this.fits ? GOLD : INK;
+      const hex = !this.fits ? INK : this.cold ? FROST : GOLD;
       const a = this.fits ? 0.95 : 0.6;
       g.dab(x0 + w / 2, y0 + h / 2, w * 0.56, h * 0.56, hex, this.fits ? 0.22 : 0.16, 0.2);
       g.dab(x0 + w / 2, y0, w * 0.52, 5, hex, a);
@@ -2012,7 +2413,7 @@ class HearthScene implements GameScene {
     }
   }
 
-  private drawWorld(s: Stage, dark: number, t: number, effects: ArtModule['effects']): void {
+  private drawWorld(s: Stage, dark: number, t: number): void {
     const state = this.state;
     const hero = this.hero;
 
@@ -2022,7 +2423,7 @@ class HearthScene implements GameScene {
       const o = this.so();
       o.scale = tree.scale;
       o.flip = tree.flip;
-      s.sprite(tree.id, tree.x, tree.y, o as SpriteOpts);
+      this.draw(s, tree.id, tree.x, tree.y, o);
     }
 
     // The hearthstone.
@@ -2031,12 +2432,12 @@ class HearthScene implements GameScene {
       o.pose = this.lit ? 'idle' : 'cold';
       o.scale = 0.9;
       o.emissive = this.lit ? 0.16 + dark * 0.3 : 0;
-      s.sprite('hearth', 0, 40, o as SpriteOpts);
+      this.draw(s, 'hearth', 0, 40, o);
     }
     {
       const o = this.so();
       o.scale = 1.25;
-      s.sprite('roadSign', SIGN.x, SIGN.y, o as SpriteOpts);
+      this.draw(s, 'roadSign', SIGN.x, SIGN.y, o);
     }
 
     const nodes = state.nodes;
@@ -2049,7 +2450,7 @@ class HearthScene implements GameScene {
         else o.alpha = 0.45;
       }
       o.scale = 0.95;
-      s.sprite(id, nodeX(n), nodeY(n) + 26, o as SpriteOpts);
+      this.draw(s, id, nodeX(n), nodeY(n) + 26, o);
     }
 
     const buildings = state.buildings;
@@ -2065,13 +2466,12 @@ class HearthScene implements GameScene {
         o.pose = 'plan';
         o.scale = scale;
         o.alpha = 0.9;
-        s.sprite(b.kind, x, y, o as SpriteOpts);
+        this.draw(s, b.kind, x, y, o);
         if (u > 0.02) {
           const r = this.so();
           r.scale = scale;
           r.reveal = u;
-          r.sortY = y + 1;
-          s.sprite(b.kind, x, y, r as SpriteOpts);
+          this.draw(s, b.kind, x, y, r, y + 1);
         }
         continue;
       }
@@ -2083,7 +2483,7 @@ class HearthScene implements GameScene {
         if (k.site === b.uid && k.activity === 'work' && !this.bodies[i]?.moving) busy = true;
       }
       if (busy) o.pose = 'work';
-      s.sprite(b.kind, x, y, o as SpriteOpts);
+      this.draw(s, b.kind, x, y, o);
       if (dark > 0.35 && (b.kind === 'nest' || b.kind === 'forge' || b.kind === 'storeShelf')) {
         s.light(x, y - 60, 170, 'warm', 0.35 * dark);
       }
@@ -2096,7 +2496,7 @@ class HearthScene implements GameScene {
         o.pose = state.lampsLit ? 'idle' : 'unlit';
         o.scale = 0.8;
         o.emissive = state.lampsLit ? 0.8 : 0;
-        s.sprite('lamp', p.x, p.y, o as SpriteOpts);
+        this.draw(s, 'lamp', p.x, p.y, o);
       }
     }
 
@@ -2108,7 +2508,12 @@ class HearthScene implements GameScene {
       o.pose = body.moving ? (k.haul ? 'carry' : 'walk') : keeperPose(k);
       o.flip = body.flip;
       o.phase = i * 0.37;
-      s.sprite(k.id, body.x, body.y, o as SpriteOpts);
+      const greeted = i === this.greetI && this.greetT >= 0;
+      if (greeted && !this.ctx.settings.reducedMotion) {
+        o.hop = Math.sin(Math.min(1, this.greetT * 1.6) * Math.PI) * 30;
+      }
+      this.draw(s, k.id, body.x, body.y, o);
+      if (greeted) this.greetMarks(s, body.x, body.y - 185 - (o.hop ?? 0), this.greetT);
       if (!body.moving && k.activity === 'sleep')
         effects.zz(s, body.x + 30, body.y - 90, t, i * 0.3);
     }
@@ -2125,7 +2530,7 @@ class HearthScene implements GameScene {
         o.pose = 'hurt';
         o.flash = Math.min(1, f.hurt / 0.22);
       }
-      s.sprite('stalker', f.x, f.y, o as SpriteOpts);
+      this.draw(s, 'stalker', f.x, f.y, o);
     }
 
     // The traveller.
@@ -2140,7 +2545,7 @@ class HearthScene implements GameScene {
       } else if (this.walking) {
         o.pose = 'walk';
       }
-      s.sprite('hero', hero.x, hero.y, o as SpriteOpts);
+      this.draw(s, 'hero', hero.x, hero.y, o);
     }
 
     // A carried plan, held out in front.
@@ -2151,15 +2556,24 @@ class HearthScene implements GameScene {
       o.scale = BUILDING_SCALE[this.placing] ?? 0.7;
       o.alpha = this.fits ? 0.95 : 0.55;
       o.grey = this.fits ? 0 : 1;
-      s.sprite(
+      this.draw(
+        s,
         this.placing,
         (this.cell.x + def.w / 2) * CELL,
         (this.cell.y + def.h) * CELL - 24,
-        o as SpriteOpts,
+        o,
       );
     }
   }
 }
+
+/** Buildings where gear is asked for (the forge and the sawmill make it). */
+const GEAR_BENCHES: ReadonlySet<BuildingId> = new Set([
+  'sawmill',
+  'forge',
+  'gardenBed',
+  'storeShelf',
+]);
 
 /** How big each building is drawn so it stands on its footprint. */
 const BUILDING_SCALE: Partial<Record<BuildingId, number>> = {

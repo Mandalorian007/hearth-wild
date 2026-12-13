@@ -152,7 +152,14 @@ function stateOf(state: HearthState, k: KeeperState): { state: LineRef; fix: Lin
       return { state: ref('state.siteFull'), fix: ref('fix.storeFull') };
     }
     const site = k.blockedJob ? JOB_DEFS[k.blockedJob].site : null;
-    if (k.blocked === 'noBuilding' && site) return { state: label, fix: planFix(state, site) };
+    if (k.blocked === 'noBuilding' && site) {
+      // Its building is the thing to do, so it is not "nothing to do": it is waiting for
+      // that building, and a hauler forages meanwhile.
+      return {
+        state: ref(stopgap ? 'state.foraging' : 'state.waiting', { building: site }),
+        fix: planFix(state, site),
+      };
+    }
     if (stopgap) return { state: label, fix: null };
     if (k.pin) return { state: label, fix: ref('fix.unpin', { job: k.pin }) };
     return { state: label, fix: null };

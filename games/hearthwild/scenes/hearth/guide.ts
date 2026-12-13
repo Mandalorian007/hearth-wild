@@ -9,8 +9,10 @@ import { HEARTH } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
 import {
   blessingStatus,
+  craftAt,
   gearRows,
   type HearthState,
+  type LedgerRow,
   ledgerRows,
   nestOf,
   openSlots,
@@ -18,6 +20,7 @@ import {
   packRoom,
   planCost,
   planLock,
+  suggest,
   underWork,
   waitingTotal,
 } from '../../rules/hearth';
@@ -57,6 +60,8 @@ export type Goal =
   | { step: 'buildWork'; building: BuildingId; keeper: KeeperId }
   | { step: 'makeGear'; gear: GearId; level: number; at: BuildingId }
   | { step: 'helpRaise'; building: BuildingId; uid: number }
+  | { step: 'helpGear'; gear: GearId; level: number; uid: number }
+  | { step: 'gatherForGear'; gear: GearId; level: number; res: ResourceId; short: number }
   | { step: 'haul'; uid: number }
   | { step: 'takeRoad'; working: boolean }
   | { step: 'rest' }
@@ -74,6 +79,8 @@ export interface GuideView {
   ledgerSeen: boolean;
   /** There is still a road to take. */
   roadAhead: boolean;
+  /** The ledger's rows, when the caller has them already (so they are not worked out twice). */
+  rows?: readonly LedgerRow[];
 }
 
 /** How many berries the first visit asks for: two handfuls, or what the pack holds. */
@@ -214,21 +221,25 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     return view.atHearthstone ? { step: 'carryBlessing', blessing } : { step: 'chooseBlessing' };
   }
 
-  if (!view.ledgerSeen && ledgerRows(state).some((r) => r.fix !== null)) {
+  if (!view.ledgerSeen && (view.rows ?? ledgerRows(state)).some((r) => r.fix !== null)) {
     return { step: 'openLedger' };
   }
 
-  // What the road will want: a place for each keeper to work, and gear, while they can be had.
-  const work = workPlanLacking(state);
-  if (work && !work.short) {
-    return { step: 'buildWork', building: work.building, keeper: work.keeper };
+  // What the road will want, as the ledger and the morning page say it (rules/hearth advice):
+  // a place for every keeper to work, and gear, while the store can pay for them.
+  const advice = suggest(state);
+  for (const a of advice) {
+    if (a.kind === 'setPlan') return { step: 'buildWork', building: a.building, keeper: a.keeper };
   }
-  const gear = gearToMake(state);
-  if (gear) return { step: 'makeGear', ...gear };
+  for (const a of advice) {
+    if (a.kind === 'makeGear') return { step: 'makeGear', gear: a.gear, level: a.level, at: a.at };
+  }
 
   // Something to do while work is under way: lend a hand, carry, gather for the next plan.
   const raising = planBeingRaised(state);
   if (raising) return { step: 'helpRaise', building: raising.kind, uid: raising.uid };
+  const making = gearBeingMade(state);
+  if (making) return { step: 'helpGear', ...making };
 
   for (const b of state.buildings) {
     if (b.built && b.kind !== 'storeShelf' && waitingTotal(b) >= HAUL_WORTH) {
@@ -244,16 +255,43 @@ export function nextGoal(state: HearthState, view: GuideView): Goal {
     }
   }
 
-  if (work?.short) {
-    const { res, short } = work.short;
-    if (state.nodes.some((n) => n.res === res && n.amount >= 1)) {
-      return { step: 'gatherFor', building: work.building, res, short };
+  // Nothing can be set down or asked for: gather what the next plan, then the next gear, lacks.
+  for (const a of advice) {
+    if (a.kind !== 'gatherForPlan' && a.kind !== 'gatherForGear') continue;
+    const lack = firstToGather(state, a.short);
+    if (!lack) continue;
+    if (a.kind === 'gatherForPlan') {
+      return { step: 'gatherFor', building: a.building, res: lack.res, short: lack.short };
     }
+    return { step: 'gatherForGear', gear: a.gear, level: a.level, ...lack };
   }
 
   const working = workUnderWay(state);
   if (view.roadAhead) return { step: 'takeRoad', working };
   return state.keepers.length > 0 ? { step: 'rest' } : { step: 'stay' };
+}
+
+/** Gear in the making at a bench: hands there make it go faster. */
+function gearBeingMade(state: HearthState): { gear: GearId; level: number; uid: number } | null {
+  for (const b of state.buildings) {
+    const job = b.built ? craftAt(state, b.uid) : null;
+    if (job) return { gear: job.gear, level: job.toLevel, uid: b.uid };
+  }
+  return null;
+}
+
+/** The first lacking resource the meadow has something of right now, or null. */
+function firstToGather(
+  state: HearthState,
+  short: Partial<Record<ResourceId, number>>,
+): { res: ResourceId; short: number } | null {
+  for (const res of RESOURCES) {
+    const n = short[res] ?? 0;
+    if (n > 0 && state.nodes.some((node) => node.res === res && node.amount >= 1)) {
+      return { res, short: n };
+    }
+  }
+  return null;
 }
 
 /** Two goals say the same thing (so the chip is not rewritten every tick). */

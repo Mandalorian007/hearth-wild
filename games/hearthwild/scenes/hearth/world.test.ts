@@ -61,6 +61,32 @@ describe('spots', () => {
     expect(far === null || far.kind === 'node').toBe(true);
   });
 
+  it('offers the hearthstone and the sign from where they are drawn (hearth-truth)', () => {
+    const state = createHearth(1);
+    const spots: Spot[] = [];
+    const n = collectSpots(state, [], spots);
+    // Below the stone, beside it, and at the sign's post from either side.
+    expect(nearestSpot(spots, n, 0, 200)?.kind).toBe('hearthstone');
+    expect(nearestSpot(spots, n, 150, 60)?.kind).toBe('hearthstone');
+    expect(nearestSpot(spots, n, SIGN.x - 90, SIGN.y)?.kind).toBe('sign');
+    expect(nearestSpot(spots, n, SIGN.x + 90, SIGN.y + 30)?.kind).toBe('sign');
+  });
+
+  it('never lets a picked-clean node mask a live thing in reach (hearth-truth)', () => {
+    const state = createHearth(1);
+    const spots: Spot[] = [];
+    const node = state.nodes[0]!;
+    node.amount = 0;
+    const n = collectSpots(state, [], spots);
+    const dull = spots.slice(0, n).find((s) => s.kind === 'node' && s.id === node.id)!;
+    expect(dull.dull).toBe(true);
+    // A live spot farther off, but in reach, wins over the empty node underfoot.
+    const live: Spot = { ...dull, kind: 'site', id: 99, x: dull.x + 120, dull: false, reach: 200 };
+    const both = [dull, live];
+    expect(nearestSpot(both, 2, dull.x, dull.y)?.kind).toBe('site');
+    expect(nearestSpot([dull], 1, dull.x, dull.y)?.kind).toBe('node');
+  });
+
   it('lists a plan going up as a site, and a keeper by its index', () => {
     const state = createHearth(1);
     addKeeper(state, 'twigjack');

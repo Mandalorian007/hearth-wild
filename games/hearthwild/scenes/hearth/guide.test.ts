@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { addKeeper, canPlace, createHearth, helpBuild, placePlan } from '../../rules/hearth';
+import {
+  addKeeper,
+  canPlace,
+  chooseTask,
+  createHearth,
+  helpBuild,
+  ledgerRows,
+  phaseOf,
+  placePlan,
+  queueUpgrade,
+} from '../../rules/hearth';
+import { build, clear, home, nestAll, run } from '../../rules/hearth/testkit';
+import { RESOURCES } from '../../rules/types';
 import {
   berriesWanted,
   type GuideView,
@@ -106,6 +118,69 @@ describe('what to do next', () => {
     }
     expect(workPlanLacking(createHearth(1))).toBeNull();
     expect(workUnderWay(createHearth(1))).toBe(false);
+  });
+});
+
+describe('never at a loose end (hearth-truth)', () => {
+  const settled = (stock: Parameters<typeof home>[1]) => {
+    const state = home(['twigjack'], stock);
+    nestAll(state);
+    state.pack.berries = 6;
+    state.loadout[0] = 'galeStep';
+    return state;
+  };
+
+  it('asks for the work building while the store can pay for it', () => {
+    const state = settled({ berries: 40, wood: 60, stone: 60, fibre: 60 });
+    expect(nextGoal(state, view())).toEqual({
+      step: 'buildWork',
+      building: 'sawmill',
+      keeper: 'twigjack',
+    });
+  });
+
+  it('asks for gear once its bench stands, then for a hand while it is made', () => {
+    const state = settled({ berries: 40, wood: 60, stone: 60, fibre: 60 });
+    const mill = build(state, 'sawmill');
+    run(state, 2);
+    expect(nextGoal(state, view())).toMatchObject({ step: 'makeGear', gear: 'staff', level: 1 });
+    expect(queueUpgrade(state, 'staff').ok).toBe(true);
+    run(state, 2);
+    expect(nextGoal(state, view())).toEqual({
+      step: 'helpGear',
+      gear: 'staff',
+      level: 1,
+      uid: mill.uid,
+    });
+  });
+
+  it('says what to gather for gear the store cannot pay for yet', () => {
+    const state = settled({ berries: 40 });
+    build(state, 'sawmill');
+    for (const res of RESOURCES) if (res !== 'berries') clear(state, res);
+    run(state, 2);
+    const goal = nextGoal(state, view({ roadAhead: false }));
+    expect(goal.step).toBe('gatherForGear');
+    if (goal.step === 'gatherForGear') {
+      expect(goal.short).toBeGreaterThan(0);
+      expect(state.nodes.some((n) => n.res === goal.res && n.amount >= 1)).toBe(true);
+    }
+  });
+
+  it('never calls a new keeper idle while its building is still to come', () => {
+    for (const id of ['twigjack', 'pailican'] as const) {
+      const state = createHearth(1);
+      addKeeper(state, id);
+      // The scene gives it its task as it moves in (scenes/hearth/index.ts reconcile).
+      chooseTask(state, state.keepers[0]!, phaseOf(state));
+      const row = ledgerRows(state)[0]!;
+      expect(row.state.id).toBe(id === 'twigjack' ? 'state.foraging' : 'state.waiting');
+      expect(row.fix?.id).toBe('fix.planShort');
+    }
+    const state = createHearth(1);
+    addKeeper(state, 'twigjack');
+    chooseTask(state, state.keepers[0]!, phaseOf(state));
+    expect(ledgerRows(state)[0]!.doing.id).toBe('doing.foraging');
   });
 });
 
