@@ -59,8 +59,17 @@ export const BEFRIEND_RULES = {
   chew: 1.5,
   /** Well-timed berries in a row that still add to the next one. */
   streakCap: 3,
-  /** An open hand (no berries left) is worth this much of a berry. */
-  openHand: 0.5,
+  /**
+   * An open hand (no berries left) is worth this much of a berry: a well-timed berry is worth
+   * about three open hands. Berries are the quick way; the hand is the slow one that never
+   * runs out.
+   */
+  openHand: 0.34,
+  /**
+   * Grace at both edges of the curious look, in the traveller's favour: an offer this long
+   * before it turns to look, or this long after it has turned away, still lands.
+   */
+  grace: 0.15,
   /** An open hand pushed at it while it is wary is worth this much trust. */
   grudgingHand: 0.01,
   /** Offering while it is startled: trust lost, and it stays startled at least this long. */

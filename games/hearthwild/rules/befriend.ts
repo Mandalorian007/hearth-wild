@@ -10,10 +10,17 @@
  * - startled: it hops back and trust slips a little. It settles by itself; offering again
  *   while it is startled only makes it worse.
  *
- * It cannot be failed. With no berries an open hand is worth half a berry, standing still
- * through the wary looks is always worth something, and whatever the traveller does the
+ * It cannot be failed. With no berries an open hand is worth about a third of a berry, standing
+ * still through the wary looks is always worth something, and whatever the traveller does the
  * creature gets used to them: trust never sits below a line that rises to full
  * (`BEFRIEND_RULES.usedFrom`..`usedFull`). Trust reads full only once they are friends.
+ *
+ * One look, one truth. `mood` is the look, and everything shown is read from it through
+ * `viewBefriend` in the same step: which way it faces, the thought over its head, the word on
+ * the chip, and whether an offer would be taken. The window an offer is really taken in
+ * (`takes`) is that look plus `BEFRIEND_RULES.grace` at both edges, in the traveller's favour.
+ * Before the first curious look, and while it is turning back ("not yet"), a press is ignored
+ * and nothing is spent.
  */
 import { BEFRIEND, BEFRIEND_RULES, type Temperament } from '../content/befriend';
 import { createRng, range } from './rng';
@@ -40,6 +47,8 @@ export type BefriendEvent =
   /** An offer that did nothing and cost nothing: out of reach, or its mouth is full. */
   | { type: 'tooFar' }
   | { type: 'busy' }
+  /** Pressed before it was time: it has not looked yet, or it is just turning back. Free. */
+  | { type: 'early'; why: 'arriving' | 'turning' }
   | { type: 'done' };
 
 /** What the traveller does in one step. The scene reuses one object. */
@@ -77,10 +86,20 @@ export interface BefriendState {
   /** Berries left in the pack, and how many were given. */
   berries: number;
   berriesSpent: number;
+  /** Curious looks begun. None yet: it has not looked at the traveller, and offers wait. */
+  looks: number;
+  /** Seconds of grace left after a curious look ran out: an offer now still lands. */
+  late: number;
+  /** The glad beat it is in was for an open hand, not a berry. */
+  gladHand: boolean;
   /** Counts for the plate and the tests. */
   offers: number;
   wellTimed: number;
   startles: number;
+  /** Berries eaten without thanks (pushed at it while it looked away, or left underfoot). */
+  wasted: number;
+  /** Open hands pushed at it while it looked away, and offers made while it was startled. */
+  mistimed: number;
   done: boolean;
   /** Seconds since the meadow began. */
   elapsed: number;
@@ -106,9 +125,14 @@ export function createBefriend(keeper: KeeperId, seed: number, berries = 0): Bef
     laidHand: false,
     berries: Math.max(0, Math.floor(berries)),
     berriesSpent: 0,
+    looks: 0,
+    late: 0,
+    gladHand: false,
     offers: 0,
     wellTimed: 0,
     startles: 0,
+    wasted: 0,
+    mistimed: 0,
     done: false,
     elapsed: 0,
     events: [],
@@ -131,7 +155,63 @@ export function usedTo(elapsed: number): number {
   return Math.max(0, Math.min(1, (elapsed - r.usedFrom) / (r.usedFull - r.usedFrom)));
 }
 
+/** What the creature shows this step. Every part is read from the one look, `mood`. */
+export interface BefriendView {
+  /** The word on the chip. */
+  look: BefriendMood | 'friends';
+  /** It faces the traveller. */
+  faces: boolean;
+  /** The thought over its head: a berry (it wants one), dots (wait), an ink mark, a heart. */
+  thought: 'berry' | 'dots' | 'mark' | 'heart' | 'none';
+  /** An offer made now, in reach, is taken gladly. True exactly while the look is curious. */
+  open: boolean;
+  /** How much of this look is left, 1 → 0. */
+  left: number;
+  /** How far through the tell, 0 → 1 (0 while there is none). */
+  tell: number;
+}
+
+export function createBefriendView(): BefriendView {
+  return { look: 'wary', faces: false, thought: 'dots', open: false, left: 1, tell: 0 };
+}
+
+/** Fill `out` with what the creature shows now. Allocates nothing. */
+export function viewBefriend(s: BefriendState, out: BefriendView): BefriendView {
+  const t = BEFRIEND[s.keeper];
+  out.left = s.moodLen > 0 ? Math.max(0, Math.min(1, s.moodFor / s.moodLen)) : 0;
+  out.tell = s.turning ? Math.max(0.01, Math.min(1, 1 - s.moodFor / t.tell)) : 0;
+  if (s.done) {
+    out.look = 'friends';
+    out.faces = true;
+    out.thought = 'none';
+    out.open = false;
+    out.left = 0;
+    out.tell = 0;
+    return out;
+  }
+  out.look = s.mood;
+  out.faces = s.mood !== 'wary';
+  out.open = s.mood === 'curious' && !s.laid;
+  if (s.mood === 'curious') out.thought = 'berry';
+  else if (s.mood === 'glad') out.thought = 'heart';
+  else if (s.mood === 'startled') out.thought = 'mark';
+  else out.thought = s.walked / Math.max(0.01, t.nerve) > 0.05 ? 'mark' : 'dots';
+  return out;
+}
+
+/**
+ * Whether an offer made now (in reach) is taken gladly: the curious look, and a moment of
+ * grace before it begins and after it ends.
+ */
+export function takes(s: BefriendState): boolean {
+  if (s.done || s.laid) return false;
+  if (s.mood === 'curious') return true;
+  return s.mood === 'wary' && (s.late > 0 || s.moodFor <= BEFRIEND_RULES.grace);
+}
+
 function look(s: BefriendState, mood: BefriendMood, seconds: number): void {
+  if (mood === 'curious') s.looks += 1;
+  s.late = 0;
   s.mood = mood;
   s.moodFor = seconds;
   s.moodLen = seconds;
@@ -167,6 +247,7 @@ function glad(s: BefriendState, t: Temperament, hand: boolean): void {
   s.streak += 1;
   s.wellTimed += 1;
   s.laid = false;
+  s.gladHand = hand;
   look(s, 'glad', r.chew);
   s.events.push({ type: 'glad', gain, streak: s.streak, hand });
 }
@@ -176,6 +257,8 @@ function grudging(s: BefriendState, t: Temperament, hand: boolean): void {
   s.trust += gain;
   s.streak = 0;
   s.laid = false;
+  if (hand) s.mistimed += 1;
+  else s.wasted += 1;
   s.events.push({ type: 'grudging', gain, hand });
 }
 
@@ -199,7 +282,11 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
   if (input.offer) {
     if (!near) s.events.push({ type: 'tooFar' });
     else if (s.mood === 'glad' || s.laid) s.events.push({ type: 'busy' });
-    else if (s.mood === 'curious') {
+    else if (takes(s)) {
+      // Grace: a press a moment early turns it; a press a moment late catches it turning away.
+      if (s.mood === 'wary') {
+        look(s, 'curious', s.late > 0 ? 0 : range(s.rng, t.curious[0], t.curious[1]));
+      }
       const hand = spend(s);
       if (t.quirk === 'setDown') {
         s.laid = true;
@@ -212,7 +299,10 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
         s.events.push({ type: 'laid' });
       } else glad(s, t, hand);
     } else if (s.mood === 'wary') {
-      if (s.pushed) startle(s, t, 'pushed');
+      // Not yet: it has not looked at the traveller, or it is just turning back. Nothing spent.
+      if (s.looks === 0) s.events.push({ type: 'early', why: 'arriving' });
+      else if (s.turning) s.events.push({ type: 'early', why: 'turning' });
+      else if (s.pushed) startle(s, t, 'pushed');
       else {
         grudging(s, t, spend(s));
         s.pushed = true;
@@ -220,6 +310,7 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
     } else {
       const loss = Math.min(s.trust, r.shy);
       s.trust -= loss;
+      s.mistimed += 1;
       s.moodFor = Math.max(s.moodFor, r.shyHold);
       s.moodLen = Math.max(s.moodLen, s.moodFor);
       s.events.push({ type: 'shied', loss });
@@ -227,6 +318,7 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
   }
 
   // The look runs its time.
+  if (s.late > 0) s.late = Math.max(0, s.late - dt);
   s.moodFor -= dt;
   if (s.mood === 'wary') {
     if (input.moving) {
@@ -243,8 +335,10 @@ export function stepBefriend(s: BefriendState, input: BefriendInput, dt: number)
   if (s.moodFor <= 0) {
     if (s.mood === 'curious') {
       // A berry still lying under the traveller's feet is snatched as it turns away.
-      if (s.laid) grudging(s, t, s.laidHand);
+      const snatched = s.laid;
+      if (snatched) grudging(s, t, s.laidHand);
       look(s, 'wary', range(s.rng, t.wary[0], t.wary[1]));
+      if (!snatched) s.late = r.grace;
     } else if (s.mood === 'wary') {
       look(s, 'curious', range(s.rng, t.curious[0], t.curious[1]));
     } else if (s.mood === 'glad') {
@@ -340,6 +434,7 @@ export interface BefriendRun {
   offers: number;
   wellTimed: number;
   startles: number;
+  wasted: number;
 }
 
 /** Play the meadow with a policy and `berries` in the pack. */
@@ -399,5 +494,6 @@ export function runBefriend(
     offers: s.offers,
     wellTimed: s.wellTimed,
     startles: s.startles,
+    wasted: s.wasted,
   };
 }
