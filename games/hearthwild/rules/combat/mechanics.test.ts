@@ -624,6 +624,8 @@ describe('Wardens', () => {
     const s = setup(loadout);
     const w = spawnWarden(s, id, s.traveller.x + 110, s.traveller.y, 0);
     const comp = s.hollows.find((h) => h.companion)!;
+    // These tests are about what a blow does once it lands: hold the guard open.
+    w.boss!.openFor = 1e9;
     return { s, w, comp };
   }
 
@@ -650,7 +652,8 @@ describe('Wardens', () => {
   });
 
   it('a stilled companion stays down for the fight, and its Warden reels', () => {
-    const { s, w, comp } = withWarden('gale');
+    const { s, w, comp } = withWarden('briar');
+    w.boss!.openFor = 0;
     damageHollow(s, comp, 99999, 'strike');
     expect(comp.state).toBe('still');
     expect(comp.broken).toBe(false);
@@ -666,11 +669,12 @@ describe('Wardens', () => {
   it('summons are finite: a long fight calls up only so many Wicks and flits', () => {
     for (const [id, kind, most] of [
       ['sluice', 'wick', MOVE_RULES.summonWick.total],
-      ['glass', 'flit', MOVE_RULES.summonFlits.total * MOVE_RULES.summonFlits.count],
+      ['glass', 'flit', MOVE_RULES.summonFlits.total * MOVE_RULES.summonFlits.most],
     ] as const) {
       const { s, w } = withWarden(id, []);
       // Into its last phase, where it calls for help.
       for (let i = 1; i < WARDEN_DEFS[id].phases.length; i++) damageHollow(s, w, 99999, 'strike');
+      w.boss!.openFor = 0;
       s.traveller.maxFlame = 1e9;
       s.traveller.flame = 1e9;
       const ev = run(s, 240);

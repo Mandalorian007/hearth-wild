@@ -18,7 +18,10 @@ import {
   isHarm,
   type Shape,
   type Telegraph,
-  wardenTired,
+  type WardenGuard,
+  wardenGuard,
+  wardenOpenLeft,
+  wardenSnagged,
 } from '../../rules/combat';
 import type { ResourceId } from '../../rules/types';
 import { GATHER_RING, holdRing } from '../hold-ring';
@@ -55,6 +58,30 @@ export function setRoadQuality(level: 0 | 1 | 2): void {
 }
 /** The aim mark: pale, neither gold (the Warden's name, the way on) nor frost. */
 const AIM = PALETTE.cream;
+/** The pale edge that lets a dark ring be seen on dark ground, and a stone shell. */
+const SHUT_EDGE = '#8b8494';
+const SHELL = '#a59c90';
+/** The middle of a Warden's ground (`wardenStage`: the Warden's own encounter). */
+const ARENA_X = 1800;
+const ARENA_Y = 800;
+/** The arena's own paints: none of them gold (yours) or frost (harm). */
+const KITE = '#d9d2c4';
+const BED = '#2f3a30';
+const BUD = '#e9c9c0';
+const GATE = '#4a4658';
+const WATER_DIM = '#2e3a48';
+const WATER_PALE = '#9fb4c2';
+const BLOCK = '#6b6672';
+const ASH = '#e6e0d4';
+/** How much darker each round is, by Warden (round one, two, three). */
+const SHADE = {
+  gale: [0, 0.1, 0.1],
+  briar: [0, 0.08, 0.05],
+  sluice: [0, 0.06, 0.16],
+  cairn: [0, 0.07, 0.04],
+  ashmother: [0, 0.05, 0.1],
+  glass: [0.06, 0.1, 0.18],
+} as const;
 /** How strongly a Warden's edge shows through the traveller standing in front of it. */
 const RIM_ALPHA = 0.6;
 /** How far in front of a Warden's feet the traveller still stands over its picture, world px. */
@@ -271,6 +298,11 @@ export class StageDraw {
   /** What each obstacle is once the colour is back: the dead trees are in leaf. */
   private readonly obstacleWarm: string[] = [];
   private frostLights = 0;
+  /** Whose ground this is (a Warden's glade), or '' on the road. */
+  private arenaOf: keyof typeof WARDEN_DEFS | '' = '';
+  /** The round the arena is drawn for, eased so a change sweeps across instead of snapping. */
+  private arenaPhase = 0;
+  private shadeNow = 0;
 
   constructor(private readonly s: CombatState) {
     const dest = s.stage.destination;
@@ -281,6 +313,12 @@ export class StageDraw {
       const sprite = stones || i % 3 === 2 ? BOULDER : 'deadTree';
       this.obstacleSprite.push(sprite);
       this.obstacleWarm.push(sprite === 'deadTree' ? LIVING[i % LIVING.length]! : sprite);
+    }
+    if (s.stage.ground !== 'glade') {
+      for (const id of Object.keys(WARDEN_DEFS) as (keyof typeof WARDEN_DEFS)[]) {
+        if (WARDEN_DEFS[id].region === dest) this.arenaOf = id;
+      }
+      if (s.stage.ground === 'finale') this.arenaOf = 'ringwright';
     }
     this.tpx = this.tx = s.traveller.x;
     this.tpy = this.ty = s.traveller.y;
@@ -362,6 +400,10 @@ export class StageDraw {
     const ty = this.ty;
 
     stage.field(v.freed ? this.gold : this.blight, -70);
+    if (this.arenaOf) {
+      this.shade(stage, v);
+      this.arena(stage, v, calm ? 0 : time);
+    }
 
     // ---- ground ----
     for (const hz of s.hazards) this.hazard(stage, hz, time);
@@ -380,7 +422,10 @@ export class StageDraw {
       stage.fx.streak(px + 26, py - 196 + bob, px, py - 170 + bob, 7, GOLD, 0.95);
     }
     this.frostLights = 0;
-    this.tired = wardenTired(s);
+    this.guard = wardenGuard(s);
+    this.tired = this.guard === 'open';
+    this.openLeft = this.tired ? wardenOpenLeft(s) : 0;
+    this.snagged = this.tired && wardenSnagged(s);
     for (const tg of s.telegraphs) {
       if (tg.t < 0) continue;
       const u = Math.min(1, tg.t / tg.duration);
@@ -390,6 +435,15 @@ export class StageDraw {
         this.telegraph(stage, tg.shape, u, bold);
         if ((tg.attack === 'wardenDash' || tg.attack === 'charge') && tg.shape.kind === 'band')
           this.rush(stage, tg.shape, u);
+        if (tg.order) this.orderPips(stage, tg.shape, tg.order);
+        if (tg.turn !== undefined) {
+          // The lash will catch in the Warden's own bramble: that patch is yours to use.
+          for (const hz of s.hazards) {
+            if (hz.id !== tg.turn || hz.shape.kind !== 'circle') continue;
+            const r = hz.shape.r + 8;
+            stage.ground.ring(hz.shape.x, hz.shape.y, r, r, GOLD, 2.4 * U, 6 * U, 5 * U, 0, 0.9);
+          }
+        }
       }
     }
     this.effectsGround(stage);
@@ -611,14 +665,12 @@ export class StageDraw {
     if (h.kind === 'flit' && !quiet) lift = 26 + (calm ? 0 : Math.sin(time * 5 + h.id) * 6);
     if (h.state === 'stagger' && !calm) lift += Math.abs(Math.sin(time * 30)) * 3;
     so.hop = lift;
+    // Open: the Warden is down on one knee until the opening runs out.
+    if (h.boss && this.tired && h.state !== 'rising' && stage.has(sprite, 'broken'))
+      pose = 'broken';
     so.pose = stage.has(sprite, pose) ? pose : 'idle';
     put(stage, sprite, x, y, so);
-    if (h.boss && !quiet && this.tired) {
-      // Between its moves the Warden is spent: a warm ring opens at its feet (the one time
-      // gold touches it: this is yours to take), and its cold heart dims.
-      const r = h.radius + 46 + (calm ? 0 : Math.sin(time * 5) * 6);
-      stage.ground.ring(x, y, r, r * 0.42, GOLD, 4 * U, 0, 0, 0, 0.9);
-    }
+    if (h.boss && !quiet) this.guardRing(stage, h, x, y, time, calm);
     if (h.boss && !quiet) {
       // The traveller is drawn over a Warden it stands in front of: the Warden's edge still
       // shows through, in frost, so its shape (and its wind-up) is never lost behind you.
@@ -688,7 +740,9 @@ export class StageDraw {
     if (h.boss && h.boss.shell > 0) {
       for (let i = 0; i < h.boss.shell; i++) {
         const r = h.radius + 22 + i * 12;
-        stage.fx.ring(x, y - tall * 0.45, r, r, FROST, 2 * U, 0.8);
+        // Stone, not frost: a shell is in the way, it does not hurt.
+        stage.fx.ring(x, y - tall * 0.45, r, r, INK, 4 * U, 0.9);
+        stage.fx.ring(x, y - tall * 0.45, r, r, SHELL, 2 * U, 0.95);
       }
     }
     if (h.rooted > 0)
@@ -732,8 +786,301 @@ export class StageDraw {
    * A gust is wind, not a blow: it shoves and never hurts, so it is not frost. Pale streaks
    * run the way it will blow, thicker as it comes.
    */
-  /** The Warden is between moves this frame (`wardenTired`): drawn open. */
+  /** The Warden's guard is open this frame: drawn open (the same picture on every Warden). */
   private tired = false;
+  private guard: WardenGuard = 'absent';
+  private openLeft = 0;
+  private snagged = false;
+
+  /**
+   * The Warden's guard, at its feet. Two pictures, the same on all seven. Closed: a tight dark
+   * ring that does not move (no frost: a closed ring harms nobody). Open: a loose gold ring
+   * turning slowly, and a gold arc round it that runs out with the opening.
+   */
+  private guardRing(stage: Stage, h: Hollow, x: number, y: number, time: number, calm: boolean) {
+    if (this.tired) {
+      const r = h.radius + 52;
+      const w = this.snagged ? 4.4 : 3.2;
+      stage.light(x, y, r * 2.2, 'warm', 0.55, 0.5);
+      stage.ground.ring(x, y, r, r * 0.42, GOLD, w * U, 9 * U, 6 * U, calm ? 0 : time * 36, 0.95);
+      const o = r + 20;
+      stage.ground.ring(x, y, o, o * 0.42, INK, 7 * U, 0, 0, 0, 0.5);
+      stage.ground.ring(
+        x,
+        y,
+        o,
+        o * 0.42,
+        GOLD,
+        4.5 * U,
+        0,
+        0,
+        0,
+        1,
+        Math.max(0.02, this.openLeft),
+      );
+      return;
+    }
+    if (this.guard === 'absent' || this.guard === 'down') return;
+    const r = h.radius + 24;
+    stage.ground.ring(x, y, r + 8, (r + 8) * 0.42, SHUT_EDGE, 4 * U, 0, 0, 0, 0.95);
+    stage.ground.ring(x, y, r, r * 0.42, INK, 7 * U, 0, 0, 0, 0.95);
+  }
+
+  /** The Warden on this ground, once it has risen. */
+  private warden(): Hollow | null {
+    const id = this.s.wardenId;
+    if (id < 0) return null;
+    for (const h of this.s.hollows) if (h.id === id) return h;
+    return null;
+  }
+
+  /**
+   * The Warden's ground, which changes with the round (docs/design/wardens.md, "Arena, light,
+   * music"). Everything here is a mark on the floor or a small thing in the air: it is a
+   * picture of the place and never stands in the way, so none of it is frost and none is gold
+   * until the ring breaks.
+   */
+  private arena(stage: Stage, v: View, time: number): void {
+    const w = this.warden();
+    const b = w?.boss ?? null;
+    const target = b ? (v.freed || v.over ? b.phases : b.phase) : 0;
+    this.arenaPhase += (target - this.arenaPhase) * 0.04;
+    const p = this.arenaPhase;
+    const free = v.freed;
+    const cx = ARENA_X;
+    const cy = ARENA_Y;
+    const g = stage.ground;
+    switch (this.arenaOf) {
+      case 'gale': {
+        // Six kites on long strings, stiff in a wind that never changes. Round two: the wind
+        // turns round, and two strings snap.
+        const lean = free ? 0 : (1 - Math.min(1, p) * 2) * 150;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + 0.5;
+          const px = cx + Math.cos(a) * 780;
+          const py = cy + Math.sin(a) * 430;
+          g.dab(px, py, 12, 7, INK, 0.8);
+          const snapped = (i === 1 || i === 4) && p > 0.5;
+          if (snapped && !free) {
+            // Down on the grass where it tumbled to.
+            const lx = px - 190;
+            g.dab(lx, py + 40, 34, 16, KITE, 0.7);
+            g.ring(lx, py + 40, 34, 16, INK, 1.6 * U, 0, 0, 0, 0.8);
+            continue;
+          }
+          const high = free ? 150 : 330;
+          const sway = free ? Math.sin(time * 1.1 + i) * 14 : Math.sin(time * 7 + i * 2) * 5;
+          const kx = px + lean + sway;
+          const ky = py - high;
+          stage.fx.streak(px, py, kx, ky, 3, INK, 0.55);
+          stage.fx.streak(kx - 22, ky, kx, ky - 30, 9, free ? GOLD : KITE, 0.85);
+          stage.fx.streak(kx + 22, ky, kx, ky - 30, 9, free ? GOLD : KITE, 0.85);
+          stage.fx.streak(kx - 22, ky, kx, ky + 38, 9, free ? GOLD : KITE, 0.85);
+          stage.fx.streak(kx + 22, ky, kx, ky + 38, 9, free ? GOLD : KITE, 0.85);
+        }
+        break;
+      }
+      case 'briar': {
+        // Garden beds, every one full and still. Round two: they heave up into cane. Round
+        // three: buds, still shut. Freed: every bud opens at once.
+        const up = Math.max(0, Math.min(1, p));
+        const bud = Math.max(0, Math.min(1, p - 1));
+        for (let i = 0; i < 10; i++) {
+          const top = i < 5;
+          const bx = cx - 720 + (i % 5) * 360;
+          const by = cy + (top ? -500 : 500);
+          g.dab(bx, by, 130, 46, BED, 0.75, 0.25);
+          g.ring(bx, by, 130, 46, INK, 2 * U, 0, 0, 0, 0.7);
+          for (let k = 0; k < 4; k++) {
+            const ox = (k - 1.5) * 58;
+            const r = 20 + up * 26 + (k % 2) * 6;
+            g.ring(
+              bx + ox,
+              by - 4,
+              r,
+              r * 0.55,
+              BRAMBLE_BARK,
+              (1.6 + up * 1.6) * U,
+              0,
+              0,
+              0,
+              0.9,
+              0.5,
+            );
+            if (free) g.dab(bx + ox, by - 8 - r * 0.4, 11, 9, GOLD, 0.95);
+            else if (bud > 0.05) g.dab(bx + ox, by - 8 - r * 0.4, 6 * bud, 6 * bud, BUD, 0.9);
+          }
+        }
+        if (free) stage.light(cx, cy, 700, 'warm', 0.35, 0.6);
+        else if (bud > 0.05) stage.light(cx, cy, 520, 'warm', 0.18 * bud, 0.6);
+        break;
+      }
+      case 'sluice': {
+        // A lock floor between two gates with the water standing behind them. Round two: the
+        // side gate cracks and the floor films over. Round three: only the lantern and the wicks.
+        const wet = Math.max(0, Math.min(1, p));
+        for (let i = 0; i < 2; i++) {
+          const gx = cx + (i === 0 ? -820 : 820);
+          const open = free ? 46 : 0;
+          g.dab(gx, cy - open, 46, 190, GATE, 0.9, 0.1);
+          g.ring(gx, cy - open, 46, 190, INK, 2.4 * U, 0, 0, 0, 0.85);
+          g.dab(gx, cy - 8, 70, 240, WATER_DIM, free ? 0.5 : 0.22, 0.8);
+          if (i === 1 && wet > 0.05 && !free) {
+            const run = (time * 260) % 300;
+            stage.fx.streak(
+              gx - 40,
+              cy - 150 + run,
+              gx - 40,
+              cy - 110 + run,
+              5,
+              WATER_PALE,
+              0.6 * wet,
+            );
+            stage.fx.streak(gx - 40, cy - 150, gx - 40, cy + 170, 3, WATER_PALE, 0.3 * wet);
+          }
+        }
+        if (wet > 0.05) {
+          for (let i = 0; i < 5; i++) {
+            const u = fract(time * 0.22 + i * 0.2);
+            const rx = cx - 560 + i * 280;
+            const ry = cy + (i % 2 === 0 ? -210 : 230);
+            const r = 30 + u * 150;
+            g.ring(rx, ry, r, r * 0.42, WATER_PALE, 1.2 * U, 0, 0, 0, (1 - u) * 0.45 * wet);
+          }
+        }
+        break;
+      }
+      case 'cairn': {
+        // A quarry floor cut square, blocks stacked at its edges. Round two: stacks come down as
+        // rubble. Round three: a slow fall of pebbles down the back wall.
+        const down = Math.max(0, Math.min(1, p));
+        const fall = Math.max(0, Math.min(1, p - 1));
+        for (let i = 0; i < 6; i++) {
+          const bx = cx - 800 + (i % 3) * 800;
+          const by = cy + (i < 3 ? -500 : 520);
+          const fallen = i % 2 === 0 ? down : 0;
+          for (let k = 0; k < 3; k++) {
+            const ox = fallen * (k - 1) * 120;
+            const oy = -k * 34 * (1 - fallen) + fallen * (k % 2) * 30;
+            g.dab(bx + ox, by + oy, 78 - k * 6, 30, BLOCK, 0.9, 0.05);
+            g.ring(bx + ox, by + oy, 78 - k * 6, 30, INK, 2 * U, 0, 0, 0, 0.8);
+          }
+        }
+        if (fall > 0.05 && !free) {
+          for (let i = 0; i < 9; i++) {
+            const u = fract(time * (0.22 + (i % 3) * 0.05) + i * 0.37);
+            const px = cx - 760 + i * 190;
+            stage.fx.dab(px, cy - 620 + u * 260, 6, 6, BLOCK, (1 - u) * 0.8 * fall);
+          }
+        }
+        break;
+      }
+      case 'ashmother': {
+        // A round bakehouse floor, cold ovens in the wall. Round two: they light, one by one,
+        // pale and cold-looking but harmless (ash-white, never frost, never orange). Round
+        // three: ash falls like snow and one low oven shows a true orange glow. Freed: all orange.
+        const lit = Math.max(0, Math.min(1, p)) * 5;
+        const ash = Math.max(0, Math.min(1, p - 1));
+        for (let i = 0; i < 5; i++) {
+          const a = Math.PI * (1.12 + i * 0.19);
+          const ox = cx + Math.cos(a) * 860;
+          const oy = cy + Math.sin(a) * 560;
+          g.dab(ox, oy, 74, 52, INK, 0.9, 0.1);
+          g.ring(ox, oy, 74, 52, GATE, 3 * U, 0, 0, 0, 0.9);
+          const home = free || (i === 3 && ash > 0.3);
+          if (home) {
+            g.dab(ox, oy + 6, 46, 30, EL.fire, 0.85, 0.5);
+            stage.light(ox, oy, free ? 260 : 150, 'warm', free ? 0.6 : 0.4 * ash, 0.6);
+          } else if (i < lit) {
+            const k = Math.min(1, lit - i) * (0.5 + 0.12 * Math.sin(time * 9 + i * 2));
+            g.dab(ox, oy + 6, 44, 28, ASH, k, 0.6);
+          }
+        }
+        if (ash > 0.05 && !free) {
+          for (let i = 0; i < 12; i++) {
+            const u = fract(time * (0.11 + (i % 4) * 0.02) + i * 0.29);
+            const px = stage.viewX + fract(i * 0.618 + 0.1) * stage.viewW + Math.sin(time + i) * 20;
+            stage.fx.dab(px, stage.viewY + u * stage.viewH, 5, 5, ASH, 0.5 * ash);
+          }
+        }
+        break;
+      }
+      case 'glass': {
+        // A field of tall dark lamp posts, none lit: their feet, and the unlit glass above.
+        // Round two: Flits take posts as perches and those lamps show pale (ash-white: a lamp
+        // hurts nobody, so not frost). Freed: every post lights warm, outward.
+        const perch = Math.max(0, Math.min(1, p));
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + 0.2;
+          const px = cx + Math.cos(a) * 820;
+          const py = cy + Math.sin(a) * 470;
+          g.dab(px, py, 22, 11, INK, 0.9);
+          stage.fx.streak(px, py, px, py - 250, 7, INK, 0.9);
+          stage.fx.dab(px, py - 262, 18, 22, INK, 0.95);
+          if (free) {
+            stage.fx.dab(px, py - 262, 13, 17, GOLD, 1, 0, 1);
+            stage.light(px, py - 120, 300, 'warm', 0.5);
+          } else if (i % 3 === 0 && perch > 0.05) {
+            stage.fx.dab(px, py - 262, 12, 16, ASH, 0.75 * perch);
+          }
+        }
+        break;
+      }
+      case 'ringwright': {
+        // Six empty ring-stands in a circle. Each cracked ring flies to its stand and glows warm
+        // there: the floor's edge turns gold a sixth at a time.
+        const cracked = free ? 6 : (b?.ringsBroken.length ?? 0);
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+          const px = cx + Math.cos(a) * 760;
+          const py = cy + Math.sin(a) * 440;
+          g.dab(px, py, 44, 20, INK, 0.85);
+          if (i < cracked) {
+            g.ring(px, py, 34, 15, GOLD, 3 * U, 0, 0, 0, 1);
+            stage.light(px, py, 260, 'warm', 0.55, 0.6);
+          } else g.ring(px, py, 34, 15, SHUT_EDGE, 1.6 * U, 0, 0, 0, 0.7);
+        }
+        break;
+      }
+    }
+  }
+
+  /**
+   * The light of the round, laid over the ground: a shade darker as the fight closes in
+   * (the lantern and the gold rim read brighter against it). Nothing once the ring breaks.
+   */
+  private shade(stage: Stage, v: View): void {
+    const w = this.arenaOf ? this.warden() : null;
+    const b = w?.boss ?? null;
+    let to = 0;
+    if (b && !v.freed && !v.over && this.arenaOf !== 'ringwright') {
+      to = SHADE[this.arenaOf as keyof typeof SHADE]?.[Math.min(2, b.phase)] ?? 0;
+    }
+    this.shadeNow += (to - this.shadeNow) * 0.04;
+    if (this.shadeNow > 0.004) stage.fx.wash(INK, this.shadeNow);
+  }
+
+  /** Which lands first, second, third: that many frost pips at the head of the mark. */
+  private orderPips(stage: Stage, sh: Shape, n: number): void {
+    let x = sh.x;
+    let y = sh.y;
+    let px = 1;
+    let py = 0;
+    if (sh.kind === 'band') {
+      x += sh.dx * 120;
+      y += sh.dy * 120;
+      px = -sh.dy;
+      py = sh.dx;
+    } else if (sh.kind === 'cone') {
+      x += Math.cos(sh.dir) * sh.r * 0.45;
+      y += Math.sin(sh.dir) * sh.r * 0.45;
+    }
+    for (let i = 0; i < n; i++) {
+      const k = (i - (n - 1) / 2) * 34;
+      stage.fx.dab(x + px * k, y + py * k, 15, 15, INK, 0.9);
+      stage.fx.dab(x + px * k, y + py * k, 10, 10, FROST, 1, 0, 1);
+    }
+  }
 
   private wind(stage: Stage, tg: Telegraph, u: number, time: number): void {
     const sh = tg.shape;

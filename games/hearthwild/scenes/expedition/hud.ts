@@ -12,14 +12,16 @@ import type { GameCtx } from '../../game/ctx';
 import {
   type CombatState,
   type Hollow,
-  hollowBesideWarden,
   hollowsLeft,
   type WardenGuard,
+  wardenAct,
+  wardenActs,
   wardenGuard,
+  wardenOpenLeft,
   wardenPhase,
   wardenPhases,
   wardenRoundLeft,
-  wardenTired,
+  wardenSnagged,
 } from '../../rules/combat';
 import { MAX_SLOTS, type ResourceId } from '../../rules/types';
 import {
@@ -37,6 +39,10 @@ import { lootLine } from './carry';
 import type { Banked } from './run-seam';
 import { ensureSceneStyles } from './styles';
 
+/** Hit numbers on screen at once (the oldest is reused). */
+const HIT_NUMBERS = 10;
+/** The numbers a strike can show, as text made once. */
+const DIGITS: readonly string[] = Array.from({ length: 400 }, (_, i) => String(i));
 const SLOT_ACTIONS: readonly Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
 const STATUSES = ['rooted', 'soaked', 'burning', 'slowed', 'bramble', 'shield'] as const;
 
@@ -79,6 +85,8 @@ export class Hud {
   private readonly warden: HTMLElement;
   private readonly wardenName = h('div', { class: 'hwx-warden-name' });
   private readonly guard = h('div', { class: 'hwx-guard', role: 'meter' }, h('span'));
+  /** How long the opening has left: a gold line under the bar that runs out. */
+  private readonly openBar = h('div', { class: 'hwx-open', 'data-off': '' }, h('span'));
   private readonly pips = h('div', { class: 'hwx-pips' });
   /** "Round 1 of 2": what the dots count. */
   private readonly round = h('span', { class: 'hwx-round' });
@@ -98,6 +106,12 @@ export class Hud {
   private readonly sidestep: SlotEl;
   private readonly promptBox = h('div', { class: 'hwx-prompt' });
   private readonly captionEl = h('div', { class: 'hwx-caption', 'data-hide': '' });
+  /** Where a Warden's line stands when it is said at the top of the page. */
+  private readonly sayTop = h('div', { class: 'hwx-say-top' });
+  private bottomEl!: HTMLElement;
+  /** Gold numbers where strikes land: a fixed handful, reused. */
+  private readonly nums: HTMLElement[] = [];
+  private numNext = 0;
   private readonly bannerEl = h('div', { class: 'hwx-banner', 'data-hide': '' });
   private readonly veil = h('div', { class: 'hwx-veil' });
   private readonly dim = h('div', { class: 'hwx-dim', 'aria-hidden': 'true' });
@@ -133,6 +147,9 @@ export class Hud {
   private promptShown = '';
   private holdShown = 0;
   private captionT = 0;
+  private openShown = -1;
+  private numbersShown = 0;
+  private captionTop = false;
   private veilShown = -1;
   private pulseT = 0;
   private chipT = 0;
@@ -207,6 +224,7 @@ export class Hud {
       { class: 'hwx-warden', 'data-hide': '' },
       h('div', { class: 'hwx-warden-head' }, this.wardenName, this.pips, this.round),
       this.guard,
+      this.openBar,
       this.guardNote,
     );
     const tc = h('div', { class: 'hwx-tc' }, this.objective.element, this.warden);
@@ -294,6 +312,13 @@ export class Hud {
     blessings.dataset.open = String(slots.length);
     bar.append(blessings);
     const bottom = h('div', { class: 'hwx-bottom' }, this.captionEl, this.promptBox, bar);
+    this.bottomEl = bottom;
+    const numbers = h('div', { class: 'hwx-nums', 'aria-hidden': 'true' });
+    for (let i = 0; i < HIT_NUMBERS; i++) {
+      const el = h('span', { class: 'hwx-num', 'data-hide': '' });
+      this.nums.push(el);
+      numbers.append(el);
+    }
 
     this.root.append(
       this.dim,
@@ -301,6 +326,8 @@ export class Hud {
       this.arrow,
       this.goalEl,
       this.downEl,
+      numbers,
+      this.sayTop,
       tl,
       tc,
       tr,
@@ -453,7 +480,9 @@ export class Hud {
         this.phaseShown = phase;
         this.round.textContent = quiet
           ? ''
-          : line('expedition.warden.round', { n: wardenPhase(s), m: wardenPhases(s) });
+          : wardenActs(s) > 0
+            ? line('expedition.warden.act', { n: wardenAct(s), m: wardenActs(s) })
+            : line('expedition.warden.round', { n: wardenPhase(s), m: wardenPhases(s) });
         const pips = this.pips.children;
         for (let i = 0; i < pips.length; i++) {
           setAttr(pips[i] as HTMLElement, 'data-broken', i < phase);
@@ -475,15 +504,11 @@ export class Hud {
     // Can the Warden be hurt right now? Say so in words, beside the bar.
     const guard: WardenGuard = show ? wardenGuard(s) : 'absent';
     let note = '';
-    if (guard === 'shell' || guard === 'wick') note = guard;
-    else if (guard === 'open') {
-      // Open is not one thing: between its moves the Warden is tired (strike now); while frost
-      // of its own is on the ground the word is to step clear. "No shield" only when a Hollow
-      // really stands beside it.
-      if (boss?.state === 'rising') note = 'hits';
-      else if (!wardenTired(s)) note = 'winding';
-      else note = hollowBesideWarden(s) ? 'tired.beside' : 'tired';
-    }
+    // One word for each state, the same on every Warden: closed (answer its move), open
+    // (strike now), or what is in the way (a shell, a wick's light).
+    if (guard === 'shell' || guard === 'wick' || guard === 'closed') note = guard;
+    else if (guard === 'open') note = wardenSnagged(s) ? 'snagged' : 'open';
+    if (boss?.state === 'rising') note = '';
     if (note !== this.noteShown) {
       this.noteShown = note;
       setAttr(this.guardNote, 'data-hide', note === '');
@@ -492,7 +517,17 @@ export class Hud {
         this.guardNote.dataset.guard = note;
       }
       // A shut guard looks shut: the bar is barred over until the shell or the wick is gone.
-      setAttr(this.guard, 'data-shut', note === 'shell' || note === 'wick');
+      setAttr(this.guard, 'data-shut', note === 'shell' || note === 'wick' || note === 'closed');
+      const open = note === 'open' || note === 'snagged';
+      setAttr(this.guard, 'data-open', open);
+      setAttr(this.openBar, 'data-off', !open);
+    }
+    if (guard === 'open') {
+      const left = Math.round(wardenOpenLeft(s) * 60);
+      if (left !== this.openShown) {
+        this.openShown = left;
+        this.openBar.style.setProperty('--v', String(left / 60));
+      }
     }
     this.fact('guard', guard);
 
@@ -549,7 +584,10 @@ export class Hud {
 
     if (this.captionT > 0) {
       this.captionT -= dt;
-      if (this.captionT <= 0) setAttr(this.captionEl, 'data-hide', true);
+      if (this.captionT <= 0) {
+        setAttr(this.captionEl, 'data-hide', true);
+        this.fact('say', '');
+      }
     }
     if (this.roundT > 0) {
       this.roundT -= dt;
@@ -719,11 +757,44 @@ export class Hud {
     this.fact('hold', v);
   }
 
-  /** A line of speech at the foot of the page. */
-  caption(name: string, text: string, seconds: number): void {
+  /**
+   * A line of speech. A Warden's line in a fight stands in the top third (`top`), under the
+   * strip; anything else, and a line the fight would cover up there, at the foot of the page.
+   */
+  caption(name: string, text: string, seconds: number, top = false): void {
     this.captionEl.replaceChildren(h('b', null, name), text);
     setAttr(this.captionEl, 'data-hide', false);
     this.captionT = seconds;
+    this.captionPlace(top);
+    this.fact('say', text);
+  }
+
+  /** Move the line that is up to the top or the foot of the page (no-op when it is there). */
+  captionPlace(top: boolean): void {
+    this.fact('sayAt', top ? 'top' : 'bottom');
+    if (top === this.captionTop) return;
+    this.captionTop = top;
+    if (top) this.sayTop.append(this.captionEl);
+    else this.bottomEl.prepend(this.captionEl);
+  }
+
+  /**
+   * A small gold number rising where a strike landed (frame px). One of a fixed handful of
+   * elements is reused; the rise is the stylesheet's, so nothing is touched again per frame.
+   */
+  number(amount: number, x: number, y: number, heavy: boolean): void {
+    const el = this.nums[this.numNext]!;
+    this.numNext = (this.numNext + 1) % this.nums.length;
+    const n = Math.max(1, Math.round(amount));
+    el.textContent = n < DIGITS.length ? DIGITS[n]! : String(n);
+    el.style.setProperty('--x', String(Math.round(x)));
+    el.style.setProperty('--y', String(Math.round(y)));
+    setAttr(el, 'data-heavy', heavy);
+    // Two names for the same rise: swapping them restarts it without reading the layout.
+    el.dataset.go = el.dataset.go === 'a' ? 'b' : 'a';
+    setAttr(el, 'data-hide', false);
+    this.numbersShown += 1;
+    this.fact('numbers', this.numbersShown);
   }
 
   /** A line cut short (its beat was skipped): it stays no longer than `seconds`. */

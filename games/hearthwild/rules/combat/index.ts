@@ -12,14 +12,19 @@ export {
   type StageResult,
 } from './bot';
 export {
+  companionMood,
   hollowBesideWarden,
   hollowsLeft,
   isHarm,
   type WardenGuard,
+  wardenAct,
+  wardenActs,
   wardenGuard,
+  wardenOpenLeft,
   wardenPhase,
   wardenPhases,
   wardenRoundLeft,
+  wardenSnagged,
   wardenTired,
 } from './facts';
 export type { BandShape, CircleShape, ConeShape, Shape } from './geom';

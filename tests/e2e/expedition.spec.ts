@@ -484,29 +484,214 @@ test.describe('expedition', () => {
     await shot(page, 'road-r6-charger');
   });
 
-  test('the Warden strip says when to step clear and when to strike', async ({ page }) => {
+  test('the Warden strip says when its guard is closed and when to strike', async ({ page }) => {
     test.setTimeout(240_000);
     await boot(page, url('dest=highDraught&stage=3&bot=1&seed=7'));
     const root = expedition(page);
     const note = root.locator('.hwx-guard-note');
-    await expect(note).toHaveText(/^It is tired: strike now/, { timeout: 120_000 });
-    await shot(page, 'road-r6-warden-tired');
-    // While its dash lane is on the ground the strip never says to strike: read in one frame.
+    // Closed first: the bar is hatched and says how to open it.
+    await expect(note).toHaveText('Guard closed: answer its move', { timeout: 120_000 });
+    await expect(root.locator('.hwx-guard')).toHaveAttribute('data-shut', '');
+    await shot(page, 'wardens-r7-closed');
+    // The bot steps out of its move: open, in gold, with the time left draining under the bar.
     await page.waitForFunction(
       () => {
         const el = document.querySelector('.hw-screen[data-screen="expedition"]');
         const said = el?.querySelector('.hwx-guard-note')?.textContent ?? '';
-        if (el?.getAttribute('data-attack') !== 'wardenDash') return false;
-        if (said.startsWith('It is tired')) throw new Error('"tired" said over a dash lane');
-        return said === 'It is winding up: step clear of the frost';
+        const guard = el?.querySelector('.hwx-guard');
+        const left = el?.querySelector('.hwx-open');
+        return (
+          el?.getAttribute('data-guard') === 'open' &&
+          said === 'Open: strike now' &&
+          guard?.hasAttribute('data-open') === true &&
+          !guard.hasAttribute('data-shut') &&
+          left?.hasAttribute('data-off') === false
+        );
       },
       undefined,
       { timeout: 120_000 },
     );
-    await shot(page, 'road-r6-warden-winding');
+    await shot(page, 'wardens-r7-open');
+    // The strip never says to strike while the guard is closed: read in one frame, many times.
+    await page.waitForFunction(
+      () => {
+        const el = document.querySelector('.hw-screen[data-screen="expedition"]');
+        const said = el?.querySelector('.hwx-guard-note')?.textContent ?? '';
+        const w = window as unknown as { __closedSeen?: number };
+        if (el?.getAttribute('data-guard') !== 'closed') return false;
+        if (said.includes('strike now')) throw new Error('"strike now" said on a closed guard');
+        w.__closedSeen = (w.__closedSeen ?? 0) + 1;
+        return w.__closedSeen > 20;
+      },
+      undefined,
+      { timeout: 120_000, polling: 'raf' },
+    );
     // The one it stilled is named for what it is, off to the side.
     await expect(root.locator('.hwx-down')).toHaveText(/: out of the fight$/, { timeout: 150_000 });
   });
+
+  test('a strike on a closed guard knocks, shakes the bar and takes nothing', async ({ page }) => {
+    test.setTimeout(240_000);
+    // The careless bot holds Strike and never steps: every swing before an opening is refused.
+    await boot(page, url('dest=highDraught&stage=3&bot=careless&seed=7'));
+    const root = expedition(page);
+    await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 60_000 });
+    // Every change of the knock and number counts is written down with the guard at that time.
+    await page.evaluate(() => {
+      const el = document.querySelector('.hw-screen[data-screen="expedition"]') as HTMLElement;
+      const log: { knocks: number; numbers: number; guard: string; block: boolean }[] = [];
+      (window as unknown as { __knocks: typeof log }).__knocks = log;
+      const read = () =>
+        log.push({
+          knocks: Number(el.dataset.knocks ?? 0),
+          numbers: Number(el.dataset.numbers ?? 0),
+          guard: el.dataset.guard ?? '',
+          block: el.querySelector('.hwx-guard')?.hasAttribute('data-block') ?? false,
+        });
+      read();
+      new MutationObserver(read).observe(el, {
+        attributes: true,
+        attributeFilter: ['data-knocks', 'data-numbers'],
+      });
+      // And whether the lesson was said in words.
+      const w = window as unknown as { __taught: string };
+      w.__taught = '';
+      const prompt = el.querySelector('.hwx-prompt');
+      new MutationObserver(() => {
+        if (el.dataset.prompt === 'hint.warden') w.__taught = prompt?.textContent ?? '';
+      }).observe(el, { attributes: true, attributeFilter: ['data-prompt'] });
+    });
+    await expect.poll(() => fact(page, 'knocks'), { timeout: 120_000 }).toBeGreaterThanOrEqual(3);
+    await expect(root.locator('.hwx-guard-note')).toHaveText('Guard closed: answer its move');
+    // The lesson is said the first time, in words.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __taught: string }).__taught), {
+        timeout: 60_000,
+      })
+      .toContain('Its guard is closed');
+    await shot(page, 'wardens-r7-knock');
+    const log = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __knocks: { knocks: number; numbers: number; guard: string; block: boolean }[];
+          }
+        ).__knocks,
+    );
+    let knocks = 0;
+    for (let i = 1; i < log.length; i++) {
+      const now = log[i]!;
+      const was = log[i - 1]!;
+      if (now.knocks === was.knocks) continue;
+      knocks += 1;
+      // A knock is on a closed guard, shakes the bar at once and raises no number.
+      expect(now.guard, `guard at knock ${now.knocks}`).toBe('closed');
+      expect(now.block, `bar shaken at knock ${now.knocks}`).toBe(true);
+      expect(now.numbers, `no number at knock ${now.knocks}`).toBe(was.numbers);
+    }
+    expect(knocks).toBeGreaterThanOrEqual(3);
+    // Careless still wins the first Warden once it tires: slowly, and hurt.
+    await expect(root).toHaveAttribute('data-status', 'cleared', { timeout: 150_000 });
+    expect(await fact(page, 'flame')).toBeLessThan(100);
+  });
+
+  // Each Warden's duel, played through by the bot: its rounds, every round's line, an opening
+  // earned, numbers on its hits, and its words never stopping the fight.
+  for (const w of [
+    { dest: 'highDraught', stage: 3, id: 'gale', said: ['before', 'phase2', 'after'] },
+    { dest: 'greenwake', stage: 3, id: 'briar', said: ['before', 'phase2', 'phase3', 'after'] },
+    { dest: 'lowFens', stage: 3, id: 'sluice', said: ['before', 'phase2', 'phase3', 'after'] },
+    { dest: 'shalefall', stage: 3, id: 'cairn', said: ['before', 'phase2', 'phase3', 'after'] },
+    {
+      dest: 'cinderSteps',
+      stage: 3,
+      id: 'ashmother',
+      said: ['before', 'phase2', 'phase3', 'after'],
+    },
+    { dest: 'stormfield', stage: 3, id: 'glass', said: ['before', 'phase2', 'phase3', 'after'] },
+    {
+      dest: 'ringworks',
+      stage: 2,
+      id: 'ringwright',
+      said: ['before', 'phase2', 'ring.wind', 'all', 'after'],
+    },
+  ]) {
+    test(`Warden ${w.id}: rounds, lines and openings`, async ({ page }) => {
+      test.setTimeout(420_000);
+      await boot(page, url(`dest=${w.dest}&stage=${w.stage}&bot=1&seed=7`));
+      const root = expedition(page);
+      await expect(root).toBeVisible();
+      await page.evaluate(() => {
+        const el = document.querySelector('.hw-screen[data-screen="expedition"]') as HTMLElement;
+        const seen = {
+          said: [] as string[],
+          at: [] as string[],
+          rounds: [] as string[],
+          guards: [] as string[],
+          together: [] as string[],
+          opens: 0,
+          numbers: 0,
+          done: false,
+        };
+        (window as unknown as { __duel: typeof seen }).__duel = seen;
+        const push = (list: string[], v: string | undefined) => {
+          if (v && !list.includes(v)) list.push(v);
+        };
+        const read = () => {
+          push(seen.said, el.dataset.sayId);
+          push(seen.at, el.dataset.say ? el.dataset.sayAt : '');
+          push(seen.rounds, el.querySelector('.hwx-round')?.textContent ?? '');
+          push(seen.guards, el.dataset.guard);
+          seen.opens = Math.max(seen.opens, Number(el.dataset.opens ?? 0));
+          seen.numbers = Math.max(seen.numbers, Number(el.dataset.numbers ?? 0));
+          // Won and spoken for: the ring is broken (the last fight goes on to the choice instead).
+          const won = el.dataset.status === 'cleared' || el.dataset.status === 'choice';
+          if (won && seen.said.some((id) => id.endsWith('.after'))) seen.done = true;
+          // A lesson and the Warden's words are never on the page together.
+          const prompt = el.dataset.prompt ?? '';
+          if (el.dataset.say && /^(hint|expedition\.lesson)\./.test(prompt))
+            push(seen.together, `${prompt} with ${el.dataset.sayId}`);
+        };
+        read();
+        new MutationObserver(read).observe(el, { attributes: true, subtree: true });
+      });
+      await expect(root.locator('.hwx-warden')).toBeVisible({ timeout: 90_000 });
+      // The fight goes on under its first words: frost is drawn while a line can still be up.
+      await expect.poll(() => fact(page, 'telegraphs'), { timeout: 60_000 }).toBeGreaterThan(0);
+      type Duel = { __duel: { done: boolean } };
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as Duel).__duel.done), {
+          timeout: 330_000,
+        })
+        .toBe(true);
+      const seen = await page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __duel: {
+                said: string[];
+                at: string[];
+                rounds: string[];
+                guards: string[];
+                together: string[];
+                opens: number;
+                numbers: number;
+              };
+            }
+          ).__duel,
+      );
+      for (const kind of w.said) expect(seen.said).toContain(`warden.${w.id}.${kind}`);
+      expect(seen.guards).toContain('closed');
+      expect(seen.guards).toContain('open');
+      expect(seen.together).toEqual([]);
+      for (const at of seen.at) expect(['top', 'bottom']).toContain(at);
+      // Every round was named in the strip.
+      const rounds = seen.rounds.filter((r) => /^(Round|Act) \d of \d$/.test(r));
+      expect(rounds.length).toBeGreaterThanOrEqual(w.id === 'gale' ? 2 : 3);
+      expect(seen.opens).toBeGreaterThan(0);
+      expect(seen.numbers).toBeGreaterThan(0);
+    });
+  }
 
   test('a won glade says what to do next', async ({ page }) => {
     test.setTimeout(240_000);

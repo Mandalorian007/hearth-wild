@@ -94,15 +94,35 @@ describe.each(ROAD)('the Warden of %s', (to) => {
   const careless = fights(to, BOT_PROFILES.careless);
   const first = to === 'highDraught';
 
-  it('breaks in half a minute to three quarters for a careful player', () => {
-    for (const f of careful) expect(f.fell).toBe(false);
-    const secs = mean(careful.map((f) => f.seconds));
-    // The first Warden is the shortest; none is a slog.
-    expect(secs).toBeGreaterThanOrEqual(28);
-    expect(secs).toBeLessThanOrEqual(first ? 34 : 50);
-    for (const f of careful) {
-      expect(f.seconds).toBeGreaterThanOrEqual(24);
-      expect(f.seconds).toBeLessThanOrEqual(first ? 36 : 54);
+  it('is a duel of the length D-049 asks for', () => {
+    for (const f of [...careful, ...standard]) expect(f.fell).toBe(false);
+    const std = mean(standard.map((f) => f.seconds));
+    const care = mean(careful.map((f) => f.seconds));
+    // The first Warden: 45 to 70 s for the standard bot, 35 to 50 s for the careful one.
+    // Later Wardens: 60 to 90 s for the standard bot; the careful one is never slower.
+    expect(std).toBeGreaterThanOrEqual(first ? 45 : 60);
+    expect(std).toBeLessThanOrEqual(first ? 70 : 90);
+    expect(care).toBeGreaterThanOrEqual(first ? 35 : 50);
+    expect(care).toBeLessThanOrEqual(first ? 50 : 80);
+    expect(care).toBeLessThanOrEqual(std);
+    // No seed is a wall, and none is over before the phases were seen.
+    for (const f of standard) {
+      expect(f.seconds).toBeGreaterThanOrEqual(first ? 36 : 50);
+      expect(f.seconds).toBeLessThanOrEqual(first ? 75 : 110);
+    }
+  });
+
+  it('cannot be run down: holding Strike alone is slow and hurt at first, and falls after', () => {
+    const std = mean(standard.map((f) => f.seconds));
+    if (first) {
+      // The first Warden forgives: it tires, so the careless player wins, slowly and hurt.
+      for (const f of careless) {
+        expect(f.fell).toBe(false);
+        expect(f.seconds).toBeGreaterThan(std);
+        expect(f.eaten).toBe(PACK);
+      }
+    } else {
+      for (const f of careless) expect(f.fell).toBe(true);
     }
   });
 
@@ -125,7 +145,7 @@ describe.each(ROAD)('the Warden of %s', (to) => {
     const falls = careless.filter((f) => f.fell).length;
     // Past the first Warden, a player who never dodges falls or loses over half the lantern.
     if (first) expect(lost).toBeGreaterThanOrEqual(0.5);
-    else expect(falls === SEEDS.length || lost >= 0.5).toBe(true);
+    else expect(falls).toBe(SEEDS.length);
     expect(mean(careless.map((f) => f.eaten))).toBeGreaterThan(mean(careful.map((f) => f.eaten)));
   });
 
@@ -138,9 +158,11 @@ describe.each(ROAD)('the Warden of %s', (to) => {
       expect(f.phasesSeen).toBe(WARDEN_DEFS[wardenOf(to)].phases.length);
     }
     const seen = new Set(careful.flatMap((f) => [...f.guards]));
-    // Only the stone shell and a cold wick ever close a guard.
+    // Every guard is closed until it is opened; only Cairn and the Ringwright raise the
+    // stone shell, and only Sluice and the Ringwright light a cold wick.
+    expect(seen.has('closed')).toBe(true);
     expect(seen.has('shell')).toBe(to === 'shalefall' || to === 'ringworks');
-    if (to !== 'lowFens') expect(seen.has('wick')).toBe(false);
+    if (to !== 'lowFens' && to !== 'ringworks') expect(seen.has('wick')).toBe(false);
   });
 });
 
