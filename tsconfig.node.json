@@ -10,5 +10,11 @@
     "allowJs": true,
     "checkJs": false
   },
-  "include": ["vite.config.ts", "playwright.config.ts", "scripts", "tests/e2e"]
+  "include": [
+    "vite.config.ts",
+    "vite.e2e.config.ts",
+    "playwright.config.ts",
+    "scripts",
+    "tests/e2e"
+  ]
 }

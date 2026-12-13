@@ -11,9 +11,11 @@
  *   gameSeconds(page, s)           s seconds of play (not of the wall)
  *   fastForward(page, s)           dev server: run the sim s seconds ahead, now
  *   frames(page, n)                n drawn frames
+ *   Fingers.on(page)               real touches, several at once (hasTouch contexts)
  */
 export * from './clock';
 export * from './facts';
+export * from './fingers';
 export * from './pages';
 export * from './wait';
 export * from './walk';

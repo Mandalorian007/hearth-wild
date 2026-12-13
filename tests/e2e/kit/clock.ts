@@ -124,8 +124,10 @@ export async function gameSeconds(page: Page, seconds: number): Promise<void> {
   const cap = t0 + seconds * 4000 + 5000;
   let last = from.sim;
   let moved = Date.now();
-  for (;;) {
+  for (let look = 0; ; look++) {
     const now = await gameClock(page);
+    // A game that did not move at all through the wait is paused: the wall's time is the answer.
+    if (look === 0 && now.sim === from.sim) return;
     // A new page (a reload) starts a new clock: what was waited so far stands.
     if (now.source !== from.source || now.sim < last) return;
     const left = seconds - (now.sim - from.sim);
