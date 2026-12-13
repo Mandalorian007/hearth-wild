@@ -31,13 +31,12 @@ const env = (name: string): string => {
 export const releaseLabel = (): string => env('VITE_RELEASE_LABEL');
 
 /**
- * What the build says about itself. There are no build-time defines for the version or the
- * commit yet (see the Request in docs/workstreams/shell-truth.md): `VITE_APP_VERSION` and
- * `VITE_APP_COMMIT` are read if a build sets them, and the release label fills in for either.
+ * What the build says about itself: the version and commit baked in by vite.config.ts
+ * (`__APP_VERSION__`, `__APP_COMMIT__`); the release label fills in for either.
  */
 export const buildStamp = (): BuildStamp => ({
-  version: env('VITE_APP_VERSION'),
-  commit: env('VITE_APP_COMMIT'),
+  version: __APP_VERSION__,
+  commit: __APP_COMMIT__,
   label: releaseLabel(),
 });
 
