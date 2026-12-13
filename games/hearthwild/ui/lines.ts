@@ -44,6 +44,9 @@ export const SHELL_LINES = {
   'shell.settings.textScale': 'Text size',
   'shell.settings.reducedMotion': 'Reduce motion',
   'shell.settings.screenShake': 'Screen shake',
+  'shell.settings.effects': 'Effects',
+  'shell.settings.effects.full': 'Full',
+  'shell.settings.effects.light': 'Light (faster)',
   'shell.settings.reset': 'Reset story',
   'shell.settings.resetTitle': 'Reset the story?',
   'shell.settings.resetBody':

@@ -24,12 +24,17 @@ export const SAVE_VERSION = 1;
 
 export const TEXT_SCALES = [100, 115, 130, 150] as const;
 
+export const EFFECTS_LEVELS = ['full', 'light'] as const;
+export type EffectsLevel = (typeof EFFECTS_LEVELS)[number];
+
 export interface Settings extends TouchSettings {
   /** Text size, percent (one of TEXT_SCALES). */
   textScale: number;
   /** null follows the system setting; true/false is the player's own choice. */
   reducedMotion: boolean | null;
   screenShake: boolean;
+  /** How much the road spends on drifting air and glow: `light` is for a slow machine. */
+  effects: EffectsLevel;
 }
 
 export interface SaveData {
@@ -45,6 +50,7 @@ export const defaultSettings = (): Settings => ({
   textScale: 100,
   reducedMotion: null,
   screenShake: true,
+  effects: 'full',
   ...defaultTouchSettings(),
 });
 
@@ -72,6 +78,7 @@ export function repairSettings(raw: unknown): Settings {
     textScale: nearest,
     reducedMotion: typeof r.reducedMotion === 'boolean' ? r.reducedMotion : null,
     screenShake: typeof r.screenShake === 'boolean' ? r.screenShake : d.screenShake,
+    effects: EFFECTS_LEVELS.find((e) => e === r.effects) ?? d.effects,
     ...repairTouchSettings(r),
   };
 }

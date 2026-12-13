@@ -15,6 +15,8 @@ test.describe('settings', () => {
     await settings.getByLabel('Reduce motion').check();
     await settings.getByLabel('Screen shake').uncheck();
     await settings.getByLabel('Music').fill('0.3');
+    await settings.locator('[data-effects="light"]').click();
+    await expect(page.locator('.tc-overlay')).toHaveAttribute('data-effects', 'light');
     await expect(page.locator('.tc-overlay')).toHaveAttribute('data-reduced-motion', '');
     await settings.getByRole('button', { name: 'Close' }).click();
     await expect(settings).toHaveCount(0);
@@ -28,6 +30,16 @@ test.describe('settings', () => {
     await expect(settings.getByLabel('Reduce motion')).toBeChecked();
     await expect(settings.getByLabel('Screen shake')).not.toBeChecked();
     await expect(settings.getByLabel('Music')).toHaveValue('0.3');
+    // Effects: light is kept, and the road is told again at boot.
+    await expect(page.locator('.tc-overlay')).toHaveAttribute('data-effects', 'light');
+    await expect(settings.locator('[data-effects="light"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(settings.locator('[data-effects="full"]')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   });
 
   test('text size makes text larger', async ({ page }) => {

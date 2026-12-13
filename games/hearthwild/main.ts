@@ -30,6 +30,7 @@ import { type DestinationId, KEEPER_OF_REGION, REGIONS, type RegionId } from './
 import { createScene as createBefriendScene } from './scenes/befriend';
 import { createScene as createEndingScene } from './scenes/ending';
 import { createScene as createExpeditionScene } from './scenes/expedition';
+import { setRoadQuality } from './scenes/expedition/draw';
 import { createScene as createHearthScene } from './scenes/hearth';
 import { createScene as createHomecomingScene } from './scenes/homecoming';
 import { createScene as createMapScene } from './scenes/map';
@@ -178,6 +179,13 @@ async function main(root: HTMLElement): Promise<void> {
   if (!engine) return;
 
   const ctx = createGameCtx(engine, SCENES);
+  // Settings → Effects: `light` spends less on the road's drifting air and glow.
+  const roadQuality = (s: { effects: string }) => {
+    setRoadQuality(s.effects === 'light' ? 0 : 2);
+    ctx.ui.root.dataset.effects = s.effects;
+  };
+  roadQuality(ctx.settings.get());
+  ctx.settings.onChange(roadQuality);
   // e2e reads this in every build: the layout regions that overflow (expected: none).
   (window as unknown as { __hwOverflows: () => unknown }).__hwOverflows = () =>
     engine.ui.layout.overflows();
