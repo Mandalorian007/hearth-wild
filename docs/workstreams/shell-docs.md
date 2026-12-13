@@ -2,8 +2,8 @@
 
 **Owns:** `games/hearthwild/ui/**`, `games/hearthwild/audio/**`,
 `games/hearthwild/scenes/{title,story,map,homecoming,ending,stubs}/**`,
-`games/hearthwild/content/lines/{ui,journey,story,shell}*.ts`, `games/hearthwild/main.ts`,
-`games/hearthwild/art/plates/**` (or wherever the six region plates are drawn),
+`games/hearthwild/content/lines/{ui,journey,story}.ts` and the lines tests, `games/hearthwild/main.ts`,
+the plate painters under `games/hearthwild/art/painters/` (plates only; not sprites or the stage),
 `tests/e2e/{boot,pause,save,screens,settings,story,journey}.spec.ts`, `README.md`,
 `docs/README.md`, `docs/how-to-play.md` (new), `index.html`.
 
