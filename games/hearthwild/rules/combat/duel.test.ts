@@ -21,6 +21,7 @@ import {
   wardenActs,
   wardenGuard,
   wardenOpenLeft,
+  wardenRingOpen,
   wardenSnagged,
   wardenTired,
 } from './facts';
@@ -750,7 +751,14 @@ describe('the Ringwright', () => {
     w.boss!.stepT = 99;
     w.boss!.openFor = 3;
     w.state = 'recover';
+    // The HUD's fact says the same: this ring is open to its own blessing now, and only now.
+    expect(wardenRingOpen(s)).toBe('wind');
+    w.boss!.openFor = 0;
+    expect(wardenRingOpen(s)).toBeNull();
+    w.boss!.openFor = 3;
     ev = run(s, DT, {}, { blessing: 0 });
+    // (Reeling from the crack: not an opening for the next ring.)
+    expect(wardenRingOpen(s)).toBeNull();
     const a = ofType(ev, 'ringAnswered');
     expect(a).toHaveLength(1);
     expect(a[0]!.element).toBe('wind');

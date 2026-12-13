@@ -187,6 +187,18 @@ const CSS = `
 .tc-overlay .hwx-blessings { display: flex; flex-direction: column; align-items: center; gap: 22px; margin-left: 10px; }
 .tc-overlay .hwx-blessings-label { font-size: 19px; font-weight: 700; color: var(--hw-text); text-shadow: 0 2px 0 rgba(0,0,0,0.6), 0 0 10px rgba(0,0,0,0.6); white-space: nowrap; }
 .tc-overlay .hwx-slot[data-state="active"] { border-color: #6b5a3a; box-shadow: 0 0 0 5px var(--hw-glow), 3px 4px 0 var(--hw-ink-soft); }
+/* The open ring is this blessing's own: warm gold, the lantern's, and it beats. Never frost. */
+.tc-overlay .hwx-slot[data-ring] {
+  border-color: #6b5a3a; background: #fff3c9; z-index: 1;
+  box-shadow: 0 0 0 6px var(--hw-glow), 0 0 34px 10px rgba(255, 201, 77, 0.85);
+  animation: hwx-ring-slot 0.7s ease-in-out infinite;
+}
+.tc-overlay .hwx-slot[data-ring] .hwx-slot-tag {
+  background: linear-gradient(168deg, var(--hw-glow), var(--hw-lantern)); color: var(--hw-ink);
+}
+/* The light beats, the slot does not move (a moving button is hard to press). */
+@keyframes hwx-ring-slot { 50% { box-shadow: 0 0 0 10px var(--hw-glow), 0 0 52px 20px rgba(255, 201, 77, 0.95); } }
+@media (prefers-reduced-motion: reduce) { .tc-overlay .hwx-slot[data-ring] { animation: none; } }
 .tc-overlay .hwx-slot-tag {
   position: absolute; left: 50%; top: -15px; transform: translateX(-50%); white-space: nowrap;
   font-size: 17px; font-weight: 700; padding: 1px 10px; border-radius: 10px;
