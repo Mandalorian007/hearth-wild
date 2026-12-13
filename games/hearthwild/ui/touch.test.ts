@@ -403,6 +403,11 @@ describe('tap to move', () => {
     expect(tapIntent('hearth', 0, false, false)).toBe('none');
     expect(tapIntent('hearth', 3, false, false)).toBe('none');
   });
+
+  it('only walks in a meadow: the offer is the button, at a moment the player picks', () => {
+    expect(tapIntent('befriend', 0, true, false)).toBe('none');
+    expect(tapIntent('befriend', 0, false, false)).toBe('none');
+  });
 });
 
 describe('holding a button', () => {

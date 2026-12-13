@@ -422,6 +422,8 @@ export function tapIntent(
   placing: boolean,
 ): 'strike' | 'use' | 'none' {
   if (scene === 'expedition' && hollows > 0) return 'strike';
+  // In a meadow the offer is a choice of moment, made with the button; a tap only walks.
+  if (scene === 'befriend') return 'none';
   // A plan in the hand is set down on purpose, with the button; a tap only walks.
   return useLive && !placing ? 'use' : 'none';
 }
@@ -946,7 +948,7 @@ interface BlessingButton {
 /** Seconds the "no way there" cue stays up. */
 const NO_WAY_SECONDS = 1.4;
 const WATCH: MutationObserverInit = { childList: true, subtree: true, characterData: true };
-const TAP_SCENES: readonly string[] = ['hearth', 'expedition'];
+const TAP_SCENES: readonly string[] = ['hearth', 'expedition', 'befriend'];
 /** The road's screen root says which Hollow is under a point (frame px), or -1. */
 type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
 const USE = 0;
@@ -1452,7 +1454,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
   const readHero = (): boolean => {
     const d = screenEl?.dataset;
     if (!d) return false;
-    if (scene === 'hearth') {
+    if (scene !== 'expedition') {
       const s = d.hero;
       if (!s) return false;
       if (s !== heroStr) {
@@ -1519,7 +1521,8 @@ export function installTouch(ctx: GameCtx): TouchControls {
     const placing = (screenEl?.dataset.placing ?? '') !== '';
     const intent = tapIntent(scene, hollows, useLive, placing);
     if (intent === 'strike') startAuto(STRIKE, 0.4);
-    else if (short) showNo();
+    // (A meadow has nothing in the way but the creature itself: walking up to it is no failure.)
+    else if (short && scene !== 'befriend') showNo();
     else if (intent === 'use') startAuto(USE, useHolds ? 6 : 0.12);
   };
 

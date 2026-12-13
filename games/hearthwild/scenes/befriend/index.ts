@@ -56,6 +56,8 @@ const BOT_READ_SECONDS = 1.4;
 const FADE_SECONDS = 0.7;
 /** How long a reason stays beside the trust bar. */
 const WHY_SECONDS = 2.6;
+/** The one-time lesson (a mistimed offer that cost nothing) stays up long enough to read. */
+const TAUGHT_SECONDS = 5;
 /** The hand stays out this long after an offer. */
 const OFFER_SECONDS = 0.45;
 const FLY_SECONDS = 0.28;
@@ -154,6 +156,8 @@ class BefriendScene implements GameScene {
   private kpy = HOME_Y;
   private gap = 0;
   private moving = false;
+  private heroX = Number.NaN;
+  private heroY = Number.NaN;
   private faceLeft = false;
   private near = false;
   // Short beats, each running 1 → 0.
@@ -198,7 +202,9 @@ class BefriendScene implements GameScene {
       if (q.has('berries') && Number.isFinite(pack)) berries = pack;
     }
     const keeper = this.params.keeper;
-    this.s = createBefriend(keeper, seed, berries);
+    // A first meadow teaches the rule before it costs a berry.
+    const first = ctx.save.get().progress.befriended.length === 0;
+    this.s = createBefriend(keeper, seed, berries, first);
     this.t = BEFRIEND[keeper];
     ensureSceneStyles();
     ensureSceneCss('befriend', CSS);
@@ -381,9 +387,9 @@ class BefriendScene implements GameScene {
           if (wasLaid) this.lunge = 1;
           else if (!e.hand) this.flyT = FLY_SECONDS;
           this.squash = 1;
-          // The chime climbs with each one in a row.
           ctx.sfx('eat', { gain: e.hand ? 0.25 : 0.5, rate: 1.2 });
-          ctx.sfx('trustUp', { gain: 0.7, rate: 1 + 0.12 * Math.min(4, e.streak - 1) });
+          // Well timed has its own chime (two small bells), climbing with each one in a row.
+          ctx.sfx('berryTimed', { gain: 0.8, rate: 1 + 0.12 * Math.min(4, e.streak - 1) });
           if (e.hand) this.say('befriend.why.hand', 'up', n);
           else if (e.streak > 1) this.say('befriend.why.streak', 'up', n, e.streak);
           else this.say('befriend.why.glad', 'up', n);
@@ -420,6 +426,18 @@ class BefriendScene implements GameScene {
           ctx.sfx('chip', { gain: 0.4 });
           this.say('befriend.why.laid', 'flat', 0);
           break;
+        case 'taught': {
+          // Said once, and kept up longer than the other reasons: this is the rule.
+          const hand = s.berries <= 0 ? 'Hand' : '';
+          ctx.sfx('deny', { gain: 0.3 });
+          this.say(
+            e.mood === 'wary' ? `befriend.why.taught${hand}` : `befriend.why.taughtStartled${hand}`,
+            'flat',
+            0,
+          );
+          this.whyT = TAUGHT_SECONDS;
+          break;
+        }
         case 'tooFar':
           ctx.sfx('deny', { gain: 0.3 });
           this.say('befriend.why.tooFar', 'flat', 0);
@@ -628,6 +646,14 @@ class BefriendScene implements GameScene {
       this.berriesN.textContent = String(s.berries);
       root.dataset.berries = String(s.berries);
       root.dataset.spent = String(s.berriesSpent);
+    }
+    // Where the traveller stands, for tap-to-walk and the tests: written only when it changes.
+    const hx = Math.round(this.tx);
+    const hy = Math.round(this.ty);
+    if (hx !== this.heroX || hy !== this.heroY) {
+      this.heroX = hx;
+      this.heroY = hy;
+      root.dataset.hero = `${hx},${hy}`;
     }
     setAttr(root, 'data-near', this.near && !s.done);
     setAttr(root, 'data-turning', s.turning);

@@ -118,6 +118,16 @@ test.describe('befriend', () => {
     // Let the look go by, then push a berry at its back.
     await expect(root).toHaveAttribute('data-mood', 'wary', { timeout: 20_000 });
     await expect(root).toHaveAttribute('data-prompt', 'befriend.prompt.wary');
+    // The first time ever, the rule is taught before it costs anything: the berry is kept and
+    // the page says why.
+    await tap(page, 'KeyE');
+    await expect(root).toHaveAttribute('data-why', 'befriend.why.taught');
+    await expect(root.locator('.hwm-why')).toContainText('Offer when it looks at you');
+    await expect(root).toHaveAttribute('data-berries', '4');
+    await expect(root).toHaveAttribute('data-spent', '0');
+    await shot(page, 'befriend-taught');
+    // Only once. The next push at its back is the real thing: the berry is gone.
+    await expect(root).toHaveAttribute('data-mood', 'wary');
     await tap(page, 'KeyE');
     await expect(root).toHaveAttribute('data-why', 'befriend.why.grudging');
     await expect(root).toHaveAttribute('data-berries', '3');

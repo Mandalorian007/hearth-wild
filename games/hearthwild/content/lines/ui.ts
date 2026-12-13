@@ -213,9 +213,6 @@ export const UI = {
 
   // ------------------------------------------------------------------ befriending
   'ui.befriend.trust': 'Trust',
-  'ui.befriend.calm': 'Calm',
-  'ui.befriend.startled': 'Startled',
-  'ui.befriend.walkHome': 'Walk home together',
 
   // ------------------------------------------------------------------ elements
   'ui.element.wind': 'Wind',

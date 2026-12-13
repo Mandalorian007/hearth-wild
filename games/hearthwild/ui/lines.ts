@@ -64,7 +64,7 @@ export const SHELL_LINES = {
     'Strike with {strike}: the lantern finds the nearest Hollow by itself. Slip out of reach with {sidestep}. Eat a berry with {eat} to heal. Hold {use} to gather.',
   'shell.how.meadow': 'In a meadow',
   'shell.how.meadowBody':
-    'Hold {use} to offer a berry. If the creature startles, let go and give it a breath.',
+    'Watch the creature. Stand still while it looks away. When it is curious and you are in its ring, tap {use} to offer a berry. You cannot fail.',
   'shell.how.controls': 'Controls',
   'shell.how.colAction': 'To do this',
   'shell.how.colKeys': 'Keys and mouse',

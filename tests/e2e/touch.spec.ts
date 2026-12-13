@@ -915,6 +915,38 @@ test.describe('touch', () => {
     });
   }
 
+  test('tap to walk in a meadow: a tap walks there, and only the button offers', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await boot(page, `${DEV_URL}?scene=befriend&region=highDraught&seed=4&berries=4`);
+    const root = screen(page, 'befriend');
+    await expect(hands(page)).toBeVisible();
+    await setTouch(page, { touchMove: 'tap' });
+    await expect(page.locator('.hw-touch-pad')).toHaveAttribute('data-move', 'tap');
+    const fingers = await Fingers.on(page);
+    const hero = async (): Promise<[number, number]> => (await point(root, 'hero')) ?? [0, 0];
+    const [x0, y0] = await hero();
+    expect(x0).toBeGreaterThan(0);
+    // A tap on the grass ahead: the gold mark, and the traveller walks to it and stops there.
+    const p = await onGlass(page, x0 + 320, y0 + 40);
+    await tapGlass(page, fingers, p.x, p.y);
+    await expect(page.locator('.hw-touch-mark')).toBeVisible();
+    await expect.poll(async () => (await hero())[0], { timeout: 15_000 }).toBeGreaterThan(x0 + 270);
+    await expect(page.locator('.hw-touch-mark')).toBeHidden();
+    const [x1] = await hero();
+    expect(x1).toBeLessThan(x0 + 370);
+    await shot(page, 'touch-arpg/844-meadow-tap-walk');
+    // A tap on the creature itself walks up to it; nothing is offered and no "no way" cue shows.
+    const k = await onGlass(page, 1210, 730);
+    await tapGlass(page, fingers, k.x, k.y);
+    await expect(root).toHaveAttribute('data-near', '', { timeout: 15_000 });
+    await expect(page.locator('.hw-touch-mark')).toBeHidden({ timeout: 15_000 });
+    await expect(page.locator('.hw-touch-no')).toBeHidden();
+    await expect(root).toHaveAttribute('data-berries', '4');
+    await expect(root).toHaveAttribute('data-spent', '0');
+  });
+
   test('tap to walk: round the hearthstone, and a place with no way to it says so', async ({
     page,
   }) => {
