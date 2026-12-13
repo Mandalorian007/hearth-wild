@@ -947,6 +947,8 @@ interface BlessingButton {
 const NO_WAY_SECONDS = 1.4;
 const WATCH: MutationObserverInit = { childList: true, subtree: true, characterData: true };
 const TAP_SCENES: readonly string[] = ['hearth', 'expedition'];
+/** The road's screen root says which Hollow is under a point (frame px), or -1. */
+type HollowPick = HTMLElement & { hwHollowAt?: (x: number, y: number) => number };
 const USE = 0;
 const STRIKE = 1;
 const PAUSE = 8;
@@ -1339,6 +1341,8 @@ export function installTouch(ctx: GameCtx): TouchControls {
     tapQuick = false;
     if (!mark.hidden) mark.hidden = true;
   };
+  /** The Hollow the walking tap landed on, or -1. */
+  let tapHollow = -1;
   /** The "no way there" cue, where the mark was: seconds left of it. */
   let noT = 0;
   const hideNo = (): void => {
@@ -1363,6 +1367,16 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (!('used' in pad.dataset)) pad.dataset.used = '';
   };
 
+  /**
+   * The Hollow under a finger on the road (the road's own `hwHollowAt`: it knows their shapes),
+   * or -1. Asked once, on the tap.
+   */
+  const hollowUnder = (x: number, y: number): number => {
+    if (scene !== 'expedition' || screenEl === null) return -1;
+    ctx.surface.clientToLogical(x + viewL, y + viewT, logical);
+    return (screenEl as HollowPick).hwHollowAt?.(logical.x, logical.y) ?? -1;
+  };
+
   on(pad, 'pointerdown', (e: PointerEvent) => {
     e.preventDefault();
     if (padId !== -1) return;
@@ -1371,6 +1385,7 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (kind === 'tap') {
       endAuto();
       hideNo();
+      tapHollow = hollowUnder(x, y);
       tapX = tapX0 = x;
       tapY = tapY0 = y;
       tapAt = e.timeStamp;
@@ -1379,7 +1394,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
       aim();
     } else {
       // Only the walking thumb's side takes a stick: the rest of the field is quiet.
-      if (!inMoveZone(x, viewW, leftHanded)) return;
+      if (!inMoveZone(x, viewW, leftHanded)) {
+        // A tap on a Hollow is a swing at it (the road leans the swing to the finger).
+        if (hollowUnder(x, y) >= 0) startAuto(STRIKE, 0.4);
+        return;
+      }
       if (kind === 'fixed') {
         if (Math.hypot(x - restX, y - restY) > STICK_RADIUS * FIXED_REACH) return;
         stick.begin(x, y, restX, restY);
@@ -1470,7 +1489,11 @@ export function installTouch(ctx: GameCtx): TouchControls {
     if (held) aim();
     // The road says which Hollow a strike would reach (D-016). With one in reach, a tap near it
     // stops a strike's step short and swings; with none, the tap is only a walk.
-    const hollows = scene === 'expedition' && Number(screenEl?.dataset.target ?? -1) >= 0 ? 1 : 0;
+    // A tap on a Hollow itself is a strike however far off it stands: walk into reach, swing.
+    const hollows =
+      scene === 'expedition' && (tapHollow >= 0 || Number(screenEl?.dataset.target ?? -1) >= 0)
+        ? 1
+        : 0;
     const reach = !held && tapQuick && hollows > 0 ? TAP_STRIKE_REACH : TAP_ARRIVE;
     const res = walk.step(hx, hy, dt, reach, !held);
     state.setStick(walk.v[0], walk.v[1]);

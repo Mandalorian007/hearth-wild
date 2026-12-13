@@ -275,6 +275,33 @@ async function toWorld(page: Page, cx: number, cy: number): Promise<{ x: number;
   );
 }
 
+/**
+ * Where a Hollow stands on the glass right now, by the road's own answer (`hwHollowAt`), or
+ * null. Looks only in the open field: right of `left`, clear of the chips and the buttons.
+ */
+async function hollowOnGlass(page: Page, left: number): Promise<{ x: number; y: number } | null> {
+  return page.evaluate(
+    ([x0, x1, y1]) => {
+      type P = { x: number; y: number };
+      const hw = (
+        window as unknown as { __hw: { surface: { clientToLogical(x: number, y: number): P } } }
+      ).__hw;
+      const road = document.querySelector('.hw-screen[data-screen="expedition"]') as
+        | (HTMLElement & { hwHollowAt?: (x: number, y: number) => number })
+        | null;
+      if (!road?.hwHollowAt) return null;
+      for (let y = 70; y <= y1; y += 12) {
+        for (let x = x0; x <= x1; x += 12) {
+          const l = hw.surface.clientToLogical(x, y);
+          if (road.hwHollowAt(l.x, l.y) >= 0) return { x, y };
+        }
+      }
+      return null;
+    },
+    [left, PHONE.width - 280, PHONE.height - 150] as const,
+  );
+}
+
 /** A quick tap on the glass. */
 async function tapGlass(page: Page, fingers: Fingers, x: number, y: number): Promise<void> {
   // Down and straight up: a tap is short (under TAP_MS), however slow the frames are.
@@ -844,6 +871,49 @@ test.describe('touch', () => {
     expect((await fact('hits')) || 0).toBeGreaterThan(hits);
     await shot(page, 'touch-arpg/844-road-tap-strike');
   });
+
+  for (const move of ['float', 'tap'] as const) {
+    test(`a tap on a Hollow strikes it (${move === 'tap' ? 'tap to walk' : 'stick'})`, async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await boot(page, ROAD);
+      const root = expedition(page);
+      const fact = async (name: string): Promise<number> => Number(await data(root, name));
+      await expect(hands(page)).toBeVisible();
+      await setTouch(page, { touchMove: move });
+      const fingers = await Fingers.on(page);
+      // Down the road until the first Hollows stand up.
+      if (move === 'tap') {
+        for (let i = 0; i < 30 && !((await fact('hollows')) > 0); i++) {
+          const p = await onGlass(page, (await fact('tx')) + 380, await fact('ty'));
+          await tapGlass(page, fingers, Math.min(p.x, PHONE.width - 260), p.y);
+          await page.waitForTimeout(900);
+        }
+      } else {
+        await fingers.press(0, 140, 280);
+        await fingers.move(0, 196, 280);
+        await expect.poll(() => fact('hollows'), { timeout: 30_000 }).toBeGreaterThan(0);
+        await fingers.lift(0);
+      }
+      expect(await fact('hollows')).toBeGreaterThan(0);
+      // Tap the Hollows themselves, wherever they stand on the glass: never the Strike button,
+      // never the ground by the traveller. The traveller swings, and a swing lands.
+      const hits = (await fact('hits')) || 0;
+      let tapped = 0;
+      for (let i = 0; i < 60 && ((await fact('hits')) || 0) === hits; i++) {
+        const at = await hollowOnGlass(page, move === 'tap' ? 90 : PHONE.width / 2 + 10);
+        if (at) {
+          tapped++;
+          await tapGlass(page, fingers, at.x, at.y);
+        }
+        await page.waitForTimeout(400);
+      }
+      expect(tapped).toBeGreaterThan(0);
+      expect((await fact('hits')) || 0).toBeGreaterThan(hits);
+      await shot(page, `touch-arpg/844-road-tap-hollow-${move}`);
+    });
+  }
 
   test('tap to walk: round the hearthstone, and a place with no way to it says so', async ({
     page,
