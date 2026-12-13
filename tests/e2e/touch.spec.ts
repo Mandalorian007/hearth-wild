@@ -23,6 +23,15 @@ const overlay = (page: Page): Locator => page.locator('.tc-overlay');
 const hands = (page: Page): Locator => page.locator('.hw-touch');
 const hand = (page: Page, id: string): Locator => page.locator(`.hw-tb[data-touch="${id}"]`);
 const hearth = (page: Page): Locator => screen(page, 'hearth');
+
+/** By touch: Menu opens the book, and the Plans tab turns to the plans. */
+async function takePlan(page: Page): Promise<void> {
+  await hand(page, 'pause').tap();
+  const book = page.locator('.tc-panel.hw-menu-panel');
+  await expect(book).toBeVisible();
+  await book.locator('[role="tab"][data-tab="plans"]').tap();
+  await expect(book.locator('[data-page="plans"]')).toBeVisible();
+}
 const expedition = (page: Page): Locator => screen(page, 'expedition');
 
 const frames = (page: Page): Promise<unknown> =>
@@ -647,16 +656,19 @@ test.describe('touch', () => {
     await expect(hearth(page)).not.toHaveAttribute('data-step', 'carryFlame');
     await expectHudClear(
       page,
-      '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+      '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-pack',
     );
     await shot(page, 'touch-1180-hearth');
 
-    // The ledger and the plans are buttons on the page: a tap opens them, a tap closes them.
-    await action(page, 'ledger').tap();
-    await expect(page.locator('.tc-panel')).toBeVisible();
+    // The keepers and the plans are pages of the book: Menu opens it, a tab turns the page.
+    await hand(page, 'pause').tap();
+    const book = panel(page, 'hw-menu-panel');
+    await expect(book).toBeVisible();
+    await book.locator('[role="tab"][data-tab="keepers"]').tap();
+    await expect(book.locator('[data-page="keepers"]')).toBeVisible();
     await expect(hands(page)).toBeHidden();
     await shot(page, 'touch-1180-ledger');
-    await page.locator('.tc-panel').getByRole('button', { name: 'Close' }).tap();
+    await page.keyboard.press('Escape');
     await expect(page.locator('.tc-panel')).toBeHidden();
 
     await boot(page, `${DEV_URL}?scene=expedition&dest=highDraught&stage=1&seed=7`);
@@ -669,7 +681,7 @@ test.describe('touch', () => {
     await shot(page, 'touch-1180-pause');
   });
 
-  test('a plan by touch: Plans, the plan, Use sets it down', async ({ page }) => {
+  test('a plan by touch: Menu, the Plans page, the plan, Use sets it down', async ({ page }) => {
     await boot(page, DEV_URL);
     // A hearth with one keeper home, so a nest is a plan the player has.
     await page.evaluate(() => {
@@ -699,23 +711,24 @@ test.describe('touch', () => {
       );
     expect(await built()).not.toContain('nest');
 
-    await action(page, 'plans').tap();
     const plans = page.locator('.tc-panel');
-    await expect(plans).toBeVisible();
+    await takePlan(page);
     // The page fits the phone.
     await expectOnPhone(plans);
     await shot(page, 'touch-844-plans');
-    await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    await plans.locator('.hw-up[data-up="plan:nest"] .hw-up-start').tap();
     await expect(plans).toBeHidden();
 
-    // With the plan in hand the Plans button puts it away, and Use sets it down.
+    // With the plan in hand the Menu button puts it away (the book stays shut), and Use sets
+    // it down.
     await expect(hearth(page)).toHaveAttribute('data-placing', 'nest');
     await expect(hands(page)).toBeVisible();
-    await action(page, 'plans').tap();
+    await hand(page, 'pause').tap();
     await expect(hearth(page)).not.toHaveAttribute('data-placing', 'nest');
+    await expect(plans).toHaveCount(0);
 
-    await action(page, 'plans').tap();
-    await plans.getByRole('button', { name: 'Set it down' }).first().tap();
+    await takePlan(page);
+    await plans.locator('.hw-up[data-up="plan:nest"] .hw-up-start').tap();
     // The plan sits where the traveller faces. The road south is kept clear (no.road), so walk
     // east with it until the ghost fits.
     const from = (await point(hearth(page), 'hero')) ?? [0, 0];
@@ -1730,7 +1743,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       await expect(root.locator('.hw-hearth-prompt')).toContainText('straw Hollow');
       await expectHudClear(
         page,
-        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-pack',
       );
       await shot(page, `hearth-r6/touch-${view.width}-figure`);
 
@@ -1772,7 +1785,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       expect(await kitBoxes(page)).toEqual(home);
       await expectHudClear(
         page,
-        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack',
+        '.hw-objective, .hw-hearth-home, .hw-hearth-prompt .hw-chip, .hw-hearth-pack',
       );
       await shot(page, `hearth-r6/touch-${view.width}-at-hand`);
 
@@ -1853,8 +1866,8 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     const root = hearth(page);
     const fingers = await Fingers.on(page);
     const home = await kitBoxes(page);
-    await action(page, 'plans').tap();
-    await page.locator('.tc-panel').getByRole('button', { name: 'Set it down' }).first().tap();
+    await takePlan(page);
+    await page.locator('.tc-panel .hw-up[data-up="plan:nest"] .hw-up-start').tap();
     await expect(root).toHaveAttribute('data-placing', 'nest');
     await expect(hands(page)).toHaveAttribute('data-full', '');
     expect(await kitBoxes(page)).toEqual(home);
@@ -1871,7 +1884,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     expect(Number(await data(root, 'strikes')) || 0).toBe(strikes);
     await expect(root).toHaveAttribute('data-placing', 'nest');
     await shot(page, 'hearth-r6/touch-844-placing');
-    await action(page, 'plans').tap();
+    await hand(page, 'pause').tap();
     await expect(root).not.toHaveAttribute('data-placing', 'nest');
     await expect(hands(page)).not.toHaveAttribute('data-full', '');
   });
@@ -1923,8 +1936,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
     const over = await page.evaluate(
       ([x, y]) => {
         const out: string[] = [];
-        const sel =
-          '.hw-hearth-prompt .hw-chip, .hw-hearth-bar, .hw-hearth-pack, .hw-tb, .hw-objective';
+        const sel = '.hw-hearth-prompt .hw-chip, .hw-hearth-pack, .hw-tb, .hw-objective';
         for (const el of document.querySelectorAll<HTMLElement>(sel)) {
           if (el.offsetParent === null || getComputedStyle(el).visibility === 'hidden') continue;
           const r = el.getBoundingClientRect();

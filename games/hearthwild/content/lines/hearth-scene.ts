@@ -108,7 +108,7 @@ export const HEARTH_SCENE = {
   'hearthScene.place.coldAsk': 'Press {key} to choose this dark spot',
   'hearthScene.place.road': 'The road runs here. Walk on',
   'hearthScene.place.hearthstone': 'The hearthstone needs this ground. Walk on',
-  'hearthScene.place.stands': 'The {building} stands here. It can be moved from your plans',
+  'hearthScene.place.stands': 'The {building} stands here. Look at it to move it',
   'hearthScene.place.ends': 'The meadow ends here. Walk back',
   'hearthScene.place.wild.berries': 'Berries grow here. Walk on',
   'hearthScene.place.wild.wood': 'A tree grows here. Walk on',

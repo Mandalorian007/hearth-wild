@@ -292,11 +292,7 @@ for (const size of SIZES) {
         await setScale(page, scale);
         await touchOnce(page, size);
         for (const [name, open] of [
-          ['plans', 'plans'],
-          ['ledger', 'ledger'],
           ['keeper', 'keeper'],
-          ['hearthstone', 'hearthstone'],
-          ['gear', 'gear'],
           ['store', 'store'],
         ] as const) {
           await page.evaluate(
@@ -391,21 +387,6 @@ test.describe('panel keys', () => {
     await expect(reset.getByRole('button', { name: 'Erase the story' })).toBeFocused();
     await page.keyboard.press('ArrowLeft');
     await expect(keep).toBeFocused();
-  });
-
-  test('Escape in Gear opened from the hearthstone closes one layer', async ({ page }) => {
-    await richHearth(page);
-    await page.evaluate(() => (window as unknown as Dev).__hwHearth.panels.hearthstone?.());
-    const stone = panel(page, 'hw-hearthstone-panel');
-    await expect(stone).toBeVisible();
-    await stone.getByRole('button', { name: 'Gear from the hearth' }).click();
-    const gear = panel(page, 'hw-gear-panel');
-    await expect(gear).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(gear).toHaveCount(0);
-    await expect(stone).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.tc-panel')).toHaveCount(0);
   });
 });
 

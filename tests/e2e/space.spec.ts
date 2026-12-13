@@ -7,7 +7,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { action, boot, DEV_URL, screen, shot, tap } from './helpers';
+import { boot, DEV_URL, screen, shot, tap } from './helpers';
 
 const hud = (page: Page): Locator => screen(page, 'hearth');
 const hint = (page: Page): Locator => hud(page).locator('.hw-hearth-prompt');
@@ -107,12 +107,6 @@ async function pointAtCell(page: Page, cx: number, cy: number): Promise<void> {
   }).toPass({ timeout: 10_000 });
 }
 
-/** Point at a world place (a building to click on). */
-async function pointAt(page: Page, wx: number, wy: number): Promise<void> {
-  const at = await glass(page, wx, wy);
-  await page.mouse.move(at.x, at.y);
-}
-
 /** A click as the game sees one: held across a few frames. */
 async function press(page: Page): Promise<void> {
   await page.mouse.down();
@@ -135,13 +129,15 @@ async function standAt(page: Page, x: number, y: number): Promise<void> {
   await frames(page);
 }
 
-/** Take the nest's plan from the plans panel (the panel swallows a press as it shuts). */
+/** Take the nest's plan from the book's Plans page. */
 async function takeNest(page: Page): Promise<void> {
+  const book = page.locator('.tc-panel.hw-menu-panel');
   await expect(async () => {
-    await tap(page, 'b');
-    await expect(action(page, 'plan-nest')).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 10_000 });
-  await action(page, 'plan-nest').click();
+    if ((await book.count()) === 0) await tap(page, 'Escape');
+    await expect(book).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await book.locator('[role="tab"][data-tab="plans"]').click();
+  await book.locator('.hw-up[data-up="plan:nest"] .hw-up-start').click();
   await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
 }
 
@@ -159,14 +155,45 @@ async function setNestAt(page: Page, cx: number, cy: number): Promise<Building> 
   return nest as Building;
 }
 
-/** From the plans: "Move a building". */
-async function startMove(page: Page): Promise<void> {
+/** The nest is raised (the hearth's own state: a card moves only what stands). */
+async function raised(page: Page, uid: number): Promise<void> {
+  await page.evaluate((id) => {
+    const h = (window as unknown as { __hwHearth: Hook & { changed(): void } }).__hwHearth;
+    const b = h.state().buildings.find((x) => x.uid === id) as unknown as {
+      built: boolean;
+    };
+    b.built = true;
+    h.changed();
+  }, uid);
+}
+
+/** Stand before the building, Look, and "Move it" on its card: it is in both hands. */
+async function startMove(
+  page: Page,
+  b: Building,
+  look: () => Promise<void>,
+  finger = false,
+): Promise<void> {
   await expect(async () => {
-    await tap(page, 'b');
-    await expect(action(page, 'move')).toBeVisible({ timeout: 1000 });
+    await standAt(page, b.x * 150 + 75, b.y * 150 + 260);
+    await expect(hud(page)).toHaveAttribute('data-prompt', 'building', { timeout: 1500 });
+    await look();
+    await expect(page.locator('.tc-panel [data-action="move"]')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 20_000 });
+  const move = page.locator('.tc-panel [data-action="move"]');
+  await (finger ? move.tap() : move.click());
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
+  await expect(hud(page)).toHaveAttribute('data-moving', String(b.uid));
+  // The camera eases after the traveller: wait until the picture is still, so that a spot
+  // pointed at stays the spot.
+  let last = await glass(page, 0, 0);
+  await expect(async () => {
+    await frames(page);
+    const now = await glass(page, 0, 0);
+    const still = Math.abs(now.x - last.x) + Math.abs(now.y - last.y) < 0.01;
+    last = now;
+    expect(still).toBe(true);
   }).toPass({ timeout: 10_000 });
-  await action(page, 'move').click();
-  await expect(hud(page)).not.toHaveAttribute('data-picking', '');
 }
 
 test.describe('room at the hearth', () => {
@@ -229,23 +256,11 @@ test.describe('room at the hearth', () => {
       }));
     const before = await stock();
 
-    await startMove(page);
-    // Nothing is near: the prompt says how to leave, and the line what to do.
-    await standAt(page, 0, 700);
-    await expect(hud(page)).toHaveAttribute('data-picking', 'none');
-    await expect(hint(page)).toContainText('Walk up to the building');
-    // Beside the nest it wears gold and the prompt lifts it.
-    await standAt(page, nest.x * 150 + 75, nest.y * 150 + 260);
-    await expect(hud(page)).toHaveAttribute('data-picking', String(nest.uid));
-    await expect(hud(page)).toHaveAttribute('data-prompt', 'lift');
-    await expect(hint(page)).toContainText('to lift the nest');
+    // A card moves what stands: Look at the nest, then "Move it".
+    await raised(page, nest.uid);
+    await startMove(page, nest, () => tap(page, 'e'));
     await shot(page, 'space-r7/keys-1280-pick');
-    await expect(async () => {
-      await tap(page, 'Enter');
-      await expect(hud(page)).toHaveAttribute('data-moving', String(nest.uid), { timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
     await expect(hud(page)).toHaveAttribute('data-placing', 'nest');
-    await expect(hud(page)).toHaveAttribute('data-picking', '');
 
     // Carried like a plan: a fighting key says the hands are full, and nothing moves yet.
     await expect(async () => {
@@ -272,12 +287,7 @@ test.describe('room at the hearth', () => {
     });
 
     // Again, and this time it is set down somewhere else: at once, and nothing is paid.
-    await startMove(page);
-    await expect(hud(page)).toHaveAttribute('data-picking', String(nest.uid));
-    await expect(async () => {
-      await tap(page, 'Enter');
-      await expect(hud(page)).toHaveAttribute('data-moving', String(nest.uid), { timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await startMove(page, nest, () => tap(page, 'e'));
     await pointAtCell(page, -4, 2);
     await expect(hud(page)).toHaveAttribute('data-prompt', 'place');
     await expect(hint(page)).toContainText('to set it down');
@@ -304,16 +314,12 @@ test.describe('room at the hearth', () => {
     expect(await stock()).toEqual(before);
   });
 
-  test('a click on a building lifts it, and a click sets it down', async ({ page }) => {
+  test('a building moved from its card is set down with a click', async ({ page }) => {
     test.setTimeout(90_000);
     await laterDay(page);
     const nest = await setNestAt(page, -5, -1);
-    await startMove(page);
-    await expect(async () => {
-      await pointAt(page, nest.x * 150 + 75, nest.y * 150 + 75);
-      await press(page);
-      await expect(hud(page)).toHaveAttribute('data-moving', String(nest.uid), { timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
+    await raised(page, nest.uid);
+    await startMove(page, nest, () => tap(page, 'e'));
     await pointAtCell(page, -4, 2);
     await expect(hud(page)).toHaveAttribute('data-prompt', 'place');
     await expect(async () => {
@@ -392,15 +398,17 @@ test.describe('room at the hearth, by touch (667×375)', () => {
     await cdp.detach();
   }
 
-  test('the same verbs move a building: Lift, then Set, with the Plans button to put it back', async ({
+  test('the same verbs move a building: Look, Move it, then Set, and Menu puts it back', async ({
     page,
   }) => {
     test.setTimeout(120_000);
     await laterDay(page);
     const root = hud(page);
     // A nest's plan, set down beside the traveller with Use.
-    await action(page, 'plans').tap();
-    await page.locator('.tc-panel').getByRole('button', { name: 'Set it down' }).first().tap();
+    await page.locator('[data-touch="pause"]').tap();
+    const book = page.locator('.tc-panel.hw-menu-panel');
+    await book.locator('[role="tab"][data-tab="plans"]').tap();
+    await book.locator('.hw-up[data-up="plan:nest"] .hw-up-start').tap();
     await expect(root).toHaveAttribute('data-placing', 'nest');
     await standAt(page, -500, 150);
     await expect(root).toHaveAttribute('data-prompt', 'place');
@@ -413,20 +421,13 @@ test.describe('room at the hearth, by touch (667×375)', () => {
     const nest = (await buildings(page)).find((b) => b.kind === 'nest') as Building;
     expect(nest).toBeDefined();
 
-    // Plans → Move a building: the Use button reads "Lift" beside it.
-    await action(page, 'plans').tap();
-    await action(page, 'move').tap();
-    await expect(root).not.toHaveAttribute('data-picking', '');
-    await standAt(page, nest.x * 150 + 75, nest.y * 150 + 260);
-    await expect(root).toHaveAttribute('data-picking', String(nest.uid));
-    await expect(use(page)).toContainText('Lift');
+    // Look at the nest that stands; "Move it" on its card puts it in both hands.
+    await raised(page, nest.uid);
+    await startMove(page, nest, () => tapUse(page), true);
     await shot(page, 'space-r7/touch-667-pick');
-    await expect(async () => {
-      await tapUse(page);
-      await expect(root).toHaveAttribute('data-moving', String(nest.uid), { timeout: 1500 });
-    }).toPass({ timeout: 20_000 });
-    // The Plans button puts it back.
-    await action(page, 'plans').tap();
+    // Menu puts it back (as Esc does by keys), and the book stays shut.
+    await page.locator('.hw-tb[data-touch="pause"]').tap();
+    await expect(page.locator('.tc-panel')).toHaveCount(0);
     await expect(root).toHaveAttribute('data-moving', '');
     await expect(root).toHaveAttribute('data-placing', '');
     expect((await buildings(page)).find((b) => b.uid === nest.uid)).toMatchObject({
@@ -435,13 +436,7 @@ test.describe('room at the hearth, by touch (667×375)', () => {
     });
 
     // Lift it again, carry it across the meadow, and Use sets it down.
-    await action(page, 'plans').tap();
-    await action(page, 'move').tap();
-    await expect(root).toHaveAttribute('data-picking', String(nest.uid));
-    await expect(async () => {
-      await tapUse(page);
-      await expect(root).toHaveAttribute('data-moving', String(nest.uid), { timeout: 1500 });
-    }).toPass({ timeout: 20_000 });
+    await startMove(page, nest, () => tapUse(page), true);
     await standAt(page, 480, -420);
     await expect(root).toHaveAttribute('data-prompt', 'place');
     await expect(use(page)).toContainText('Set');

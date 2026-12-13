@@ -395,7 +395,8 @@ const CSS = /* css */ `
   flex: 1 1 auto; min-width: 0; font-family: var(--tc-font-display); font-style: italic;
   font-weight: 500; font-size: 46px; line-height: 1.1;
 }
-.tc-overlay .hw-frame-tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 6px; }
+/* Tabs that do not fit one line (big text, six pages) take a second: never under Close. */
+.tc-overlay .hw-frame-tabs { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; }
 .tc-overlay .hw-frame-tab {
   position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
   padding: 8px 16px 10px; min-height: 60px; box-sizing: border-box; white-space: nowrap;

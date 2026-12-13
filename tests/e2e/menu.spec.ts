@@ -529,9 +529,9 @@ test.describe('the menu, by keys at 1280×720', () => {
     await expectFits(page);
     await shot(page, 'menus-r8/1280-keys-keepers');
     await page.keyboard.press('Enter');
-    await expect(panel(page, 'hw-keeper-panel')).toBeVisible();
+    await expect(page.locator('.tc-panel [data-place]')).toBeVisible();
     await tap(page, 'Escape');
-    await expect(panel(page, 'hw-keeper-panel')).toHaveCount(0);
+    await expect(page.locator('.tc-panel [data-place]')).toHaveCount(0);
     // Back on the page, on the row that was opened.
     await expect(menu(page)).toBeVisible();
     await expect(selected(page)).toHaveText(/Keepers/);
