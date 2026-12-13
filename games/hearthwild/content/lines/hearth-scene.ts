@@ -169,12 +169,9 @@ export const HEARTH_SCENE = {
   'hearthScene.hud.warmthWhy':
     'Light you bring home and what you build warm the hearth. Light brought home: {light}.',
   'hearthScene.hud.store': 'In the store',
-  'hearthScene.hud.heals': 'heals you',
-  'hearthScene.hud.packAria':
-    'The road sign will pack {count} of {max}. Berries heal you in the blight',
+  'hearthScene.hud.eat': 'Eat',
+  'hearthScene.hud.packAria': 'Eat. {count} to eat. Berries heal you in the blight',
   'hearthScene.hud.warmthTop': 'As warm as a hearth gets',
-  'hearthScene.hud.packCount': 'For the road: {count} of {max}',
-  'hearthScene.hud.packNone': 'Nothing for the road yet',
   'hearthScene.hud.keepers': 'Keepers',
   'hearthScene.hud.stock': '{name}: {n} of {cap} in the store',
 

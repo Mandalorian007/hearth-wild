@@ -134,12 +134,23 @@ export function settingsPage(ctx: GameCtx, opts: SettingsPageOptions = {}): Fram
     });
     reset.dataset.action = 'reset-story';
     reset.dataset.key = 'reset-story';
+    // Only once an ending is saved: its pages again, and back here. The choice stays made.
+    let again: HTMLElement | null = null;
+    if (ctx.save.get().progress.ending !== null) {
+      again = button(ctx, line('menu.settings.readEnding'), () => {
+        ctx.ui.stack.clear();
+        ctx.flow.readEnding();
+      });
+      again.dataset.action = 'read-ending';
+      again.dataset.key = 'read-ending';
+    }
     const row = (b: HTMLElement, note: string): HTMLElement =>
       h('div', { class: 'hw-set-story' }, b, h('span', null, note));
     return h(
       'div',
       { class: 'hw-set-group', 'data-group': 'story' },
       h('h3', null, line('menu.settings.story')),
+      again ? row(again, line('menu.settings.readEnding.note')) : null,
       row(shut, line('menu.settings.closeBook.note')),
       row(reset, line('menu.settings.reset.note')),
     );

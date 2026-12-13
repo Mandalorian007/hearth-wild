@@ -460,6 +460,17 @@ export class GameFlow<S> {
     this.go('ending', {});
   }
 
+  /**
+   * "Read the ending again": the pages of the ending that was chosen, over wherever the reader
+   * is, and back there after the last one. The choice is not reopened and nothing is unsaid.
+   */
+  readEnding(): boolean {
+    const ending = this.save.get().progress.ending;
+    if (ending === null || this.overlay) return false;
+    this.showStory(ending);
+    return true;
+  }
+
   // ── time ────────────────────────────────────────────────────────────────────────────────
 
   /** Call once per update with the frame's dt (seconds). Counts play time outside the title. */

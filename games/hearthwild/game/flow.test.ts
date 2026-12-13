@@ -450,6 +450,20 @@ describe('flow', () => {
     expect(save.get().progress.beats).toEqual(
       expect.arrayContaining(['ringworks', 'mend', 'keep', 'credits']),
     );
+
+    // The ending can be read again: its pages over the hearth, then the hearth, choice kept.
+    expect(flow.readEnding()).toBe(true);
+    expect(stack.names).toEqual(['hearth', 'story']);
+    expect(stack.top.params).toEqual({ chapter: 'keep' });
+    flow.storyDone();
+    expect(stack.names).toEqual(['hearth']);
+    expect(save.get().progress.ending).toBe('keep');
+  });
+
+  it('there is no ending to read again before one is chosen', () => {
+    const a = atHearth(new MemoryStorage());
+    expect(a.flow.readEnding()).toBe(false);
+    expect(a.stack.names).toEqual(['hearth']);
   });
 
   it('a cleared Ringworks with no ending chosen leads to the last page', () => {

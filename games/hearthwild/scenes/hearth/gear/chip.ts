@@ -23,7 +23,7 @@ export class GearChip {
   private sig = -1;
   private fill = -1;
 
-  /** `root`: the hearth HUD's screen. The chip sits right under the objective. */
+  /** `root`: the hearth HUD's screen. The chip is the first line of the news box. */
   constructor(root: HTMLElement) {
     this.art = h('span', { class: 'hw-gearchip-art' });
     this.text = h('span', { class: 'hw-gearchip-text' });
@@ -35,8 +35,9 @@ export class GearChip {
       h('span', { class: 'hw-gearchip-body' }, this.text, this.bar),
     );
     this.el.hidden = true;
-    const objective = root.querySelector('.hw-objective');
-    if (objective?.parentElement) objective.after(this.el);
+    // Its place is the news box, first (menus.md §6).
+    const news = root.querySelector('.hw-hearth-news');
+    if (news) news.prepend(this.el);
     else root.append(this.el);
   }
 
