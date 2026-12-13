@@ -128,7 +128,7 @@ export const GREENWAKE: readonly StageDef[] = [
     ],
     encounters: [
       { ...enc(1200, 300, 's s p', 's p', 'f f f'), radius: 300 },
-      { ...enc(1200, 2100, 'p p s s', 's s f f f', 'f f f s'), radius: 300 },
+      { ...enc(1200, 2100, 'p s s', 's s f f f'), radius: 300 },
     ],
     hints: [{ x: 1200, y: 300, radius: 420, id: 'hint.spitter' }],
   }),

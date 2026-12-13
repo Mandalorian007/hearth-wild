@@ -534,7 +534,21 @@ export function stage(destination: DestinationId, index: number, spec: StageSpec
   return def;
 }
 
-/** A Warden's ground: the guards, then the Warden. Built by the Warden lane; unchanged here. */
+/**
+ * Where things stand on a Warden's ground: the one place to move them. The Warden's own place
+ * (`warden`) is the centre the scene draws its arena around, and the hints and puddles of a
+ * Warden's stage are placed from it. (The guards wake from `guards.x - 470`, 130 px after the
+ * start at x 220. Moving them on to 1290 was measured in round 8 and left: see
+ * docs/workstreams/road-polish-r8.md.)
+ */
+export const WARDEN_GROUND = {
+  width: 2600,
+  height: 1600,
+  guards: { x: 820, y: 800 },
+  warden: { x: 1800, y: 800 },
+} as const;
+
+/** A Warden's ground: the guards, then the Warden. Built by the Warden lane. */
 export function wardenStage(
   destination: DestinationId,
   index: number,
@@ -544,11 +558,14 @@ export function wardenStage(
 ): StageDef {
   return stage(destination, index, {
     ground: 'warden',
-    width: 2600,
-    height: 1600,
+    width: WARDEN_GROUND.width,
+    height: WARDEN_GROUND.height,
     rocks: 4,
     ...spec,
-    encounters: [enc(820, 800, guards), wardenEnc(1800, 800, warden)],
+    encounters: [
+      enc(WARDEN_GROUND.guards.x, WARDEN_GROUND.guards.y, guards),
+      wardenEnc(WARDEN_GROUND.warden.x, WARDEN_GROUND.warden.y, warden),
+    ],
   });
 }
 

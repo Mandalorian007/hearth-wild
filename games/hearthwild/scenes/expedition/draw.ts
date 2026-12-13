@@ -9,6 +9,7 @@ import { effects, PALETTE, type SpriteOpts, type Stage, UNIT } from '../../art';
 import { EL } from '../../art/ink';
 import { BLESSING_META, ECHO_SECONDS, TIDE_WALL, TRAVELLER } from '../../content/blessings';
 import { GATHER } from '../../content/gather';
+import { WARDEN_GROUND } from '../../content/regions/kit';
 import { WARDEN_DEFS } from '../../content/wardens';
 import {
   type BandShape,
@@ -65,8 +66,10 @@ const AIM = PALETTE.cream;
 const SHUT_EDGE = '#8b8494';
 const SHELL = '#a59c90';
 /** The middle of a Warden's ground (`wardenStage`: the Warden's own encounter). */
-const ARENA_X = 1800;
-const ARENA_Y = 800;
+const ARENA_X = WARDEN_GROUND.warden.x;
+const ARENA_Y = WARDEN_GROUND.warden.y;
+/** The last hall keeps its own middle (it is not a `wardenStage`). */
+const FINALE_X = 1800;
 /** The arena's own paints: none of them gold (yours) or frost (harm). */
 const KITE = '#d9d2c4';
 const BED = '#2f3a30';
@@ -922,7 +925,7 @@ export class StageDraw {
     this.arenaPhase += (target - this.arenaPhase) * 0.04;
     const p = this.arenaPhase;
     const free = v.freed;
-    const cx = ARENA_X;
+    const cx = this.arenaOf === 'ringwright' ? FINALE_X : ARENA_X;
     const cy = ARENA_Y;
     const g = stage.ground;
     switch (this.arenaOf) {
