@@ -109,7 +109,7 @@ export const STORY = {
 
   // ------------------------------------------------------------------ the Wardens' own words (said in-scene)
   'story.warden.highDraught.before':
-    'Turn back, keeper. The wind does not carry anyone home any more.',
+    'Turn back, traveller. The wind does not carry anyone home any more.',
   'story.warden.highDraught.after': 'I only wanted it to stay. Take the ring. Let the wind go.',
   'story.warden.greenwake.before': 'Everything I grew, I lost. A ring does not wilt.',
   'story.warden.greenwake.after': 'It was so green here once. Go on. See if it comes back.',
@@ -140,7 +140,7 @@ export const STORY = {
   'story.ringworks.2.c': 'Six blessings against six stolen rings.',
 
   'story.ringwright.before':
-    'You carry six borrowed things, keeper. Every one of them will leave you. Mine cannot.',
+    'You carry six borrowed things, traveller. Every one of them will leave you. Mine cannot.',
   'story.ringwright.middle': 'Do you know what it is to watch the light go out of a friend?',
   'story.ringwright.after': 'I kept its ember so that I would never lose it. I lost it anyway.',
 
