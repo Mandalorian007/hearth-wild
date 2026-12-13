@@ -12,6 +12,7 @@ import type { Locator, Page } from '@playwright/test';
 import { GATHER } from '../../games/hearthwild/content/gather';
 import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, panel, readStory, SCREENS_DIR, screen, shot, tap } from './helpers';
+import { gameSeconds } from './kit';
 import { bindFirstStaff, holdKey } from './play-steps';
 
 const hud = (page: Page): Locator => screen(page, 'hearth');
@@ -982,6 +983,12 @@ test.describe('the hearth', () => {
       await expect.poll(() => fact('bites'), { timeout: 1500 }).toBeGreaterThan(bites);
     }).toPass({ timeout: 20_000 });
     await expect(hud(page)).toHaveAttribute('data-eating', '1');
+    // Eating, the hands are busy, as on the road (1.5 s; walk, never strike): a tap is no swing.
+    const eatingStrikes = await fact('strikes');
+    await tap(page, 'j');
+    await gameSeconds(page, 0.4);
+    expect(await fact('strikes')).toBe(eatingStrikes);
+    await expect(hud(page)).toHaveAttribute('data-eating', '1');
     // No fighting key opened a panel or took up a plan. The bite was a real one, from the store.
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await expect(hud(page)).toHaveAttribute('data-placing', '');
@@ -1005,9 +1012,12 @@ test.describe('the hearth', () => {
     expect(await fact('sidesteps')).toBe(dodges);
     expect((await peek(page)).buildings.some((b) => b.kind === 'nest')).toBe(false);
     await shot(page, 'hearth-r6/keys-hands-full');
-    // Backspace puts it away; then Strike is a strike again.
+    // Backspace puts it away; then Strike is a strike again. (Once the berry is eaten: the bite
+    // above takes 1.5 s of the game's time, the book stops that clock while it is open, and
+    // nobody strikes while eating, here as on the road. One tap in that time is no swing.)
     await tap(page, 'Backspace');
     await expect(hud(page)).toHaveAttribute('data-placing', '');
+    await expect(hud(page)).not.toHaveAttribute('data-eating', '1');
     await tap(page, 'j');
     await expect.poll(() => fact('strikes')).toBeGreaterThan(strikes);
   });

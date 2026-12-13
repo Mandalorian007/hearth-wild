@@ -227,8 +227,12 @@ const KICK = 0.2;
 const KICK_SECONDS = 0.3;
 /** How long "too far" stays up after a strike that missed a Hollow. */
 const MISS_SECONDS = 1.6;
-/** A tapped strike is kept this long, so tapping in time swings as well as holding (the road's). */
-const STRIKE_KEEP = 0.12;
+/**
+ * A tapped strike is kept this long, so tapping in time swings as well as holding. The road's
+ * own figure (`expedition/index.ts`): a tap a moment before the hands are free is the same tap
+ * in both places.
+ */
+const STRIKE_KEEP = 0.32;
 /** How long "your hands are full" stays up after a fighting key pressed while a plan is carried. */
 const HANDS_SECONDS = 2.4;
 /** How near a building's ground the traveller stands to lift it, world px. */
@@ -879,6 +883,8 @@ class HearthScene implements GameScene {
       this.modalCool = MODAL_COOL;
       this.holdArmed = false;
       this.strikeArmed = false;
+      // A tap kept from before the page opened is not a swing when it shuts.
+      this.strikeKeep = 0;
       // A hold begun at a bench ends here too: broken off by a page, it is not a tap.
       this.gear.away();
       this.kickT = 0;

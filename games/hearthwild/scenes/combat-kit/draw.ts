@@ -22,7 +22,12 @@ const AIM = PALETTE.cream;
 const WARM_WIND = '#f3dfa2';
 /** Straw: the practice figure is yours, and plainly not harm. */
 const STRAW = '#e2b866';
-const STRAW_TINT: readonly [number, number, number] = [1.0, 0.8, 0.46];
+const STRAW_TINT: readonly [number, number, number] = [1.0, 0.72, 0.3];
+/** How far the figure is washed toward warm white before the tint: enough to be straw, not dusk. */
+const STRAW_FLASH = 0.62;
+/** The figure's edge, a dark straw brown (about `#7a5420` once the wash is on it). */
+const STRAW_EDGE: readonly [number, number, number] = [0.195, 0.095, 0.018];
+const EDGE = 2.5 * U;
 const WHITE: readonly [number, number, number] = [1, 1, 1];
 const STRIKE_POSE = ['strike1', 'strike2', 'strike3'] as const;
 
@@ -299,7 +304,7 @@ export class KitDraw {
     if (straw) {
       // Straw, not frost: no colour of its own, washed pale and warm.
       so.grey = 1;
-      so.flash = Math.max(0.45, m.flash);
+      so.flash = Math.max(STRAW_FLASH, m.flash);
       so.tint = STRAW_TINT;
     }
     if (h.state === 'rising') so.reveal = Math.min(1, h.stateT / Math.max(0.01, h.stateDuration));
@@ -309,6 +314,22 @@ export class KitDraw {
     so.hop = lift;
     so.pose = stage.has(sprite, pose) ? pose : 'idle';
     so.sortY = y;
+    if (straw) {
+      // A dark straw edge: the same shape four times just behind, a little out each way, so
+      // the figure keeps a drawn line (its own ink went pale with the rest of it).
+      const flash = so.flash;
+      so.flash = 1;
+      so.tint = STRAW_EDGE;
+      so.sortY = y - 0.5;
+      for (let i = 0; i < 4; i++) {
+        so.hop = lift + (i < 2 ? EDGE : -EDGE);
+        stage.sprite(sprite, x + (i % 2 ? EDGE : -EDGE), y, so);
+      }
+      so.flash = flash;
+      so.tint = STRAW_TINT;
+      so.sortY = y;
+      so.hop = lift;
+    }
     stage.sprite(sprite, x, y, so);
 
     const sh = SHAPES[sprite] ?? SHAPE_DEFAULT;
@@ -362,7 +383,7 @@ export class KitDraw {
   fallen(stage: Stage, x: number, y: number, u: number): void {
     const so = this.reset();
     so.grey = 1;
-    so.flash = 0.45;
+    so.flash = STRAW_FLASH;
     so.tint = STRAW_TINT;
     so.alpha = 0.55 + 0.45 * u;
     so.pose = stage.has('brute', 'broken') ? 'broken' : 'hurt';
