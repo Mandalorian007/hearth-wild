@@ -109,6 +109,10 @@ import {
 } from './world';
 
 const ZOOM = 0.8;
+/** The Hollow arrow rides this far inside the page (design px): clear of chips, cards, prompt. */
+const ARROW_INSET = 84;
+const ARROW_TOP = 250;
+const ARROW_BOTTOM = 300;
 /** The treeline's horizon, above the meadow's top edge. */
 const HORIZON = MEADOW.y0 - 150;
 const GOLD = '#ffd983';
@@ -726,15 +730,19 @@ class HearthScene implements GameScene {
       this.hud.point(false);
       return;
     }
-    // It stands in the clear middle of the page, clear of the chips, notes and prompts.
+    // It sits on the edge of the page toward the Hollow, inside the chips, cards and prompt.
+    const x1 = w - ARROW_INSET;
+    const y0 = ARROW_TOP;
+    const y1 = h - ARROW_BOTTOM;
     const cx = w / 2;
-    const cy = h / 2 - 20;
+    const cy = (y0 + y1) / 2;
     const a = Math.atan2(sy - cy, sx - cx);
-    const k = Math.min(
-      (w / 2 - 330) / Math.max(0.001, Math.abs(Math.cos(a))),
-      (h / 2 - 300) / Math.max(0.001, Math.abs(Math.sin(a))),
-    );
-    this.hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a);
+    const kx = (x1 - cx) / Math.max(0.001, Math.abs(Math.cos(a)));
+    const ky = (y1 - cy) / Math.max(0.001, Math.abs(Math.sin(a)));
+    const k = Math.min(kx, ky);
+    const edge =
+      kx <= ky ? (Math.cos(a) < 0 ? 'left' : 'right') : Math.sin(a) < 0 ? 'top' : 'bottom';
+    this.hud.point(true, cx + Math.cos(a) * k, cy + Math.sin(a) * k, a, edge);
   }
 
   private tickEffects(dt: number): void {

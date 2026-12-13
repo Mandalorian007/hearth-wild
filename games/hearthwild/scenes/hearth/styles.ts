@@ -131,12 +131,24 @@ const CSS = /* css */ `
   background: rgba(31, 26, 40, 0.94); color: ${PALETTE.frost}; border-color: ${PALETTE.frost};
   box-shadow: 0 0 18px rgba(191, 238, 230, 0.45); font-weight: 600; font-size: 27px;
 }
-/* A Hollow off the page: frost, because it is harm. */
+/* A Hollow off the page: a frost arrowhead on the page's edge toward it. Frost, because it is
+   harm. The element is a point (moved and turned by the HUD); the head inside it pulses. */
 .tc-overlay .hw-hearth-arrow {
-  position: absolute; left: 0; top: 0; width: 0; height: 0; margin: -15px 0 0 -26px;
-  border-top: 15px solid transparent; border-bottom: 15px solid transparent; border-left: 52px solid ${PALETTE.frost};
-  filter: drop-shadow(0 0 3px var(--hw-ink)) drop-shadow(0 0 10px rgba(191, 238, 230, 0.8));
+  position: absolute; left: 0; top: 0; width: 0; height: 0;
+  filter: drop-shadow(0 0 2px var(--hw-ink)) drop-shadow(0 0 3px var(--hw-ink)) drop-shadow(0 0 16px rgba(191, 238, 230, 0.9));
 }
+.tc-overlay .hw-hearth-arrow i {
+  position: absolute; left: -66px; top: -46px; width: 110px; height: 92px; background: ${PALETTE.frost};
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 26% 50%);
+  animation: hw-hearth-arrow 900ms ease-in-out infinite;
+}
+@keyframes hw-hearth-arrow {
+  0%, 100% { transform: translateX(-14px) scale(0.9); opacity: 0.8; }
+  50% { transform: translateX(10px) scale(1.08); opacity: 1; }
+}
+/* By touch the pack chip sits on the stick's side at mid-height: the arrow stands beside it. */
+.tc-overlay[data-input="touch"]:not([data-hand="left"]) .hw-hearth-arrow[data-edge="left"] { margin-left: 250px; }
+.tc-overlay[data-input="touch"][data-hand="left"] .hw-hearth-arrow[data-edge="right"] { margin-left: -250px; }
 .tc-overlay .hw-hearth-bar {
   position: absolute; left: 28px; bottom: 26px; display: flex; gap: 14px; align-items: center;
 }

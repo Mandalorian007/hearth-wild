@@ -78,6 +78,9 @@ export interface HudActions {
   pressed(): void;
 }
 
+/** The side of the page the Hollow arrow rides on. */
+export type ArrowEdge = 'left' | 'right' | 'top' | 'bottom';
+
 export class HearthHud {
   readonly screen: Screen;
   private readonly objective = objectiveChip('');
@@ -117,7 +120,7 @@ export class HearthHud {
   private hintText = '';
   private hintAction: KeyOf | null = null;
   private hintTone: PromptTone = 'plain';
-  private readonly arrow = h('div', { class: 'hw-hearth-arrow', 'aria-hidden': 'true' });
+  private readonly arrow = h('div', { class: 'hw-hearth-arrow', 'aria-hidden': 'true' }, h('i'));
   private arrowX = -1;
   private arrowY = -1;
   private arrowA = -99;
@@ -376,10 +379,11 @@ export class HearthHud {
   }
 
   /**
-   * The frost arrow toward a Hollow that is off the page; frame px, or hidden. Frost because
-   * what it points at is harm. Quantised, so a still arrow writes nothing.
+   * The frost arrow toward a Hollow that is off the page, on the page's `edge` nearest it;
+   * frame px, or hidden. Frost because what it points at is harm. Quantised, so a still arrow
+   * writes nothing.
    */
-  point(show: boolean, x = 0, y = 0, angle = 0): void {
+  point(show: boolean, x = 0, y = 0, angle = 0, edge: ArrowEdge = 'left'): void {
     const qx = show ? Math.round(x / 4) : -1;
     const qy = show ? Math.round(y / 4) : -1;
     const qa = show ? Math.round(angle * 20) : -99;
@@ -389,6 +393,7 @@ export class HearthHud {
     this.arrowA = qa;
     this.arrow.hidden = !show;
     if (show) {
+      this.arrow.dataset.edge = edge;
       this.arrow.style.transform = `translate(calc(${qx * 4} * var(--tc-unit, 1px)), calc(${qy * 4} * var(--tc-unit, 1px))) rotate(${(qa / 20).toFixed(2)}rad)`;
     }
   }
