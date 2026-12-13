@@ -5,6 +5,7 @@
  * `runStage` plays a whole stage with it and reports the result.
  */
 import {
+  BLESSING_META,
   CHAIN_SPARK,
   KILN_BREATH,
   ROOT_SNARE,
@@ -14,6 +15,7 @@ import {
 } from '../../content/blessings';
 import { GATHER } from '../../content/gather';
 import { STAGES, type StageDef } from '../../content/regions';
+import { WARDEN_DEFS } from '../../content/wardens';
 import { chance, createRng } from '../rng';
 import type { BlessingId, DestinationId, ExpeditionKit, ResourceId, Rng } from '../types';
 import { companionMode, wardenOpen } from './core';
@@ -95,6 +97,11 @@ export function createBot(seed: number, opts: BotOptions = {}): Bot {
 }
 
 const PAD = 34;
+/** Above this share of flame the bot leaves a Warden's Hollow up, to be caught by its Warden. */
+const LURE_FLAME = 0.4;
+/** How far beyond the Hollow (or bramble) the bot stands, on the side away from the Warden. */
+const LURE_BEHIND = 70;
+const LURE_REACH = 300;
 const exit: Exit = { x: 0, y: 0, dist: 0 };
 
 function slotOf(s: CombatState, blessing: BlessingId): number {
@@ -151,8 +158,11 @@ function pickTarget(bot: Bot, s: CombatState): Hollow | null {
       if (h.shielded) score += 9000;
       else if (bot.mash) score += 600;
       else score += strikable(h) ? -2000 : 600;
-    } else if (h.companion) score += bot.mash ? 900 : 300;
-    else if (h.shielded) score += 3000;
+    } else if (h.companion) {
+      // Its Warden's own blows throw it down and open the guard wide: it is left standing
+      // to be caught, and stilled by hand only when the flame runs low.
+      score += bot.mash || t.flame > t.maxFlame * LURE_FLAME ? 900 : 300;
+    } else if (h.shielded) score += 3000;
     if (score < bestScore) {
       best = h;
       bestScore = score;
@@ -259,7 +269,10 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
     input.moveY = uy;
   }
   // The duel: a closed guard is not struck. The bot stays close and waits for its opening.
-  const waiting = !bot.mash && target.boss !== null && !strikable(target);
+  // The lure: while the guard is closed, stand where its next blow runs through its own.
+  const luring = !bot.mash && lure(bot, s, input);
+  const waiting =
+    !bot.mash && (target.boss !== null ? !strikable(target) : luring && target.companion);
   if (gap <= TRAVELLER.strikeReach - 12 && !waiting) input.strike = true;
 
   let near = 0;
@@ -313,7 +326,8 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
       input.moveY = uy;
     }
   }
-  input.blessing = cast;
+  const ringCast = waiting ? -1 : ringAnswer(s, target);
+  input.blessing = ringCast >= 0 ? ringCast : cast;
 
   // Do not walk into something known.
   if (input.moveX !== 0 || input.moveY !== 0) avoid(bot, s, input, speed);
@@ -321,6 +335,81 @@ export function botInput(bot: Bot, s: CombatState): CombatInput {
 }
 
 const aim = { x: 0, y: 0 };
+
+/**
+ * A Warden's own Hollow, or its own bramble, is worth more standing than struck: the bot
+ * stands on the far side of it from the Warden, so the next blow aimed at the bot runs
+ * through it (the Hollow is thrown down, the lash snags) and the guard opens wide. Sets the
+ * walk and returns true while there is such a spot; the Hollow is then left unstruck.
+ */
+function lure(bot: Bot, s: CombatState, input: CombatInput): boolean {
+  const t = s.traveller;
+  let w: Hollow | null = null;
+  for (const h of s.hollows) if (h.boss && live(h)) w = h;
+  if (!w?.boss || (strikable(w) && !w.shielded)) return false;
+  // Once its move has begun the spot is chosen: the fight goes on as usual.
+  if (w.boss.move) return false;
+  let lx = 0;
+  let ly = 0;
+  let pad = 0;
+  if (companionMode(s) === 'free' && t.flame > t.maxFlame * LURE_FLAME) {
+    for (const c of s.hollows) {
+      if (!c.companion || !live(c) || c.state === 'stagger' || c.state === 'rising') continue;
+      // Too far from its Warden: the opening would be spent walking back.
+      if (!c.carries && Math.hypot(c.x - w.x, c.y - w.y) > LURE_REACH) continue;
+      lx = c.x;
+      ly = c.y;
+      pad = c.radius + LURE_BEHIND;
+    }
+  }
+  if (pad === 0 && WARDEN_DEFS[w.boss.warden].phases[w.boss.phase]!.moves.includes('lash')) {
+    let best = Number.POSITIVE_INFINITY;
+    for (const hz of s.hazards) {
+      if (hz.kind !== 'bramble' || hz.shape.kind !== 'circle') continue;
+      const d = Math.hypot(hz.shape.x - t.x, hz.shape.y - t.y);
+      if (d >= best) continue;
+      best = d;
+      lx = hz.shape.x;
+      ly = hz.shape.y;
+      pad = hz.shape.r + LURE_BEHIND;
+    }
+  }
+  if (pad === 0) return false;
+  const dx = lx - w.x;
+  const dy = ly - w.y;
+  const d = Math.hypot(dx, dy) || 1;
+  const gx = Math.max(60, Math.min(s.stage.width - 60, lx + (dx / d) * pad));
+  const gy = Math.max(60, Math.min(s.stage.height - 60, ly + (dy / d) * pad));
+  if (unsafe(bot, s, gx, gy)) return false;
+  // Never a spot in the fire, nor one reached through it (whoever is playing).
+  for (const hz of s.hazards) {
+    if (hz.friendly || hz.kind !== 'burning') continue;
+    for (let k = 0; k <= 4; k++) {
+      const u = k / 4;
+      if (pointInShape(hz.shape, t.x + (gx - t.x) * u, t.y + (gy - t.y) * u, 30)) return false;
+    }
+  }
+  const mx = gx - t.x;
+  const my = gy - t.y;
+  const m = Math.hypot(mx, my);
+  input.moveX = m > 24 ? mx / m : 0;
+  input.moveY = m > 24 ? my / m : 0;
+  return true;
+}
+
+/** The Ringwright: the slot holding a blessing of the open ring's own element, or -1. */
+function ringAnswer(s: CombatState, target: Hollow): number {
+  const b = target.boss;
+  if (!b || !wardenOpen(target) || b.phase >= b.phases - 1) return -1;
+  const ring = WARDEN_DEFS[b.warden].phases[b.phase]!.ring;
+  if (!ring) return -1;
+  const slots = s.traveller.slots;
+  for (let i = 0; i < slots.length; i++) {
+    const sl = slots[i];
+    if (sl && sl.cooldown <= 0 && BLESSING_META[sl.blessing].element === ring) return i;
+  }
+  return -1;
+}
 
 function duelling(s: CombatState): boolean {
   for (const h of s.hollows) if (h.boss && live(h)) return true;

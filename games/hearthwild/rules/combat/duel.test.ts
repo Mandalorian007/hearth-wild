@@ -25,7 +25,7 @@ import {
   wardenTired,
 } from './facts';
 import { pointInShape } from './geom';
-import { DT, ofType, run, runUntil, setup } from './testkit';
+import { carry, DT, ofType, run, runUntil, setup } from './testkit';
 import type { CombatEvent, CombatState, Hollow } from './types';
 
 const WARDEN_IDS = Object.keys(WARDEN_DEFS) as WardenId[];
@@ -133,7 +133,8 @@ describe('answering a move', () => {
   });
 
   it('a sidestep through the blow is an answer too', () => {
-    const { s, w } = duel('cairn', 120);
+    const { s, w, comp } = duel('cairn', 120);
+    away(s, comp);
     runUntil(s, 'telegraphStart', 5);
     run(s, MOVE_RULES.slam.windup - 0.1);
     // Still inside the slam when it lands, but in the middle of a sidestep.
@@ -254,6 +255,208 @@ describe('the companion', () => {
     for (const e of ofType(ev, 'telegraphStart')) expect(e.attack).not.toBe('lunge');
     expect(damageHollow(s, comp, 99, 'strike')).toBe(0);
     expect(Math.hypot(comp.x - s.traveller.x, comp.y - s.traveller.y)).toBeGreaterThan(100);
+  });
+});
+
+/** Stand a Warden's Hollow still at an offset from the traveller, striking nothing. */
+function post(s: CombatState, comp: Hollow, dx: number, dy = 0): void {
+  comp.x = s.traveller.x + dx;
+  comp.y = s.traveller.y + dy;
+  comp.speed = 0;
+  comp.pause = 1e9;
+  comp.state = 'approach';
+}
+
+describe("a Warden's blow on its own Hollow", () => {
+  it('throws the Hollow down and opens the guard wide, with a line; the Hollow gets up again', () => {
+    const { s, w, comp } = duel('cairn', 120);
+    // The Hollow stands inside the slam ring; the traveller walks out of it.
+    post(s, comp, 120, 120);
+    const ev = runUntil(s, 'wardenOpened', 6, { moveX: -1 });
+    const caught = ofType(ev, 'companionCaught');
+    expect(caught).toHaveLength(1);
+    expect(caught[0]!.id).toBe(comp.id);
+    expect(ofType(ev, 'hurt')).toHaveLength(0);
+    const o = ofType(ev, 'wardenOpened')[0]!;
+    expect(o.cause).toBe('caught');
+    expect(o.seconds).toBe(WARDEN_RULES.caughtOpen);
+    expect(o.seconds).toBeGreaterThan(MOVE_OPEN.slam.open);
+    expect(w.boss!.bonus).toBe(1 + WARDEN_RULES.caughtBonus);
+    expect(says(ev, 'warden.cairn.caught')).toBe(1);
+    expect(wardenGuard(s)).toBe('open');
+    // Thrown, not stilled: it lies for a while and then stands again, the same Hollow.
+    expect(comp.state).toBe('stagger');
+    expect(ofType(ev, 'companionStilled')).toHaveLength(0);
+    w.boss!.stepT = 99;
+    run(s, WARDEN_RULES.caughtDown + 0.2);
+    expect(comp.state).not.toBe('stagger');
+    expect(comp.state).not.toBe('still');
+    expect(comp.hp).toBe(comp.maxHp);
+  });
+
+  it('earns nothing when the blow touched the traveller too, but the Hollow is still thrown', () => {
+    const { s, comp } = duel('cairn', 120);
+    post(s, comp, 120, 120);
+    const ev = runUntil(s, 'telegraphLand', 6);
+    for (const e of run(s, 1)) ev.push(e);
+    expect(ofType(ev, 'hurt').length).toBeGreaterThan(0);
+    expect(ofType(ev, 'companionCaught')).toHaveLength(1);
+    expect(ofType(ev, 'wardenOpened')).toHaveLength(0);
+  });
+
+  it('a Hollow outside the blow, one held back, or one already down is not caught', () => {
+    const far = duel('cairn', 120);
+    post(far.s, far.comp, -700);
+    const a = runUntil(far.s, 'wardenOpened', 6, { moveX: -1 });
+    expect(ofType(a, 'companionCaught')).toHaveLength(0);
+    expect(ofType(a, 'wardenOpened')[0]!.cause).toBe('step');
+
+    // Gale holds its Hollow back in the first round: the dash runs past it.
+    const held = duel('gale', 300);
+    held.comp.x = held.s.traveller.x + 150;
+    held.comp.y = held.s.traveller.y;
+    held.comp.speed = 0;
+    const b = runUntil(held.s, 'wardenOpened', 6, { moveY: 1 });
+    expect(ofType(b, 'companionCaught')).toHaveLength(0);
+
+    // Thrown once, it is not thrown again while it lies.
+    const down = duel('cairn', 120);
+    post(down.s, down.comp, 120, 120);
+    runUntil(down.s, 'wardenOpened', 6, { moveX: -1 });
+    down.w.boss!.openFor = 0.01;
+    down.w.boss!.stepT = 0;
+    const c = runUntil(down.s, 'telegraphLand', 4);
+    expect(down.comp.state).toBe('stagger');
+    expect(ofType(c, 'companionCaught')).toHaveLength(0);
+  });
+
+  it('every Warden has a line for it, and every Warden but the last has a round that frees its Hollow', () => {
+    for (const id of WARDEN_IDS) {
+      expect(isCombatLine(`warden.${id}.caught`), id).toBe(true);
+      expect(WARDEN_DEFS[id].phases.some((p) => (p.companion ?? 'free') === 'free')).toBe(true);
+    }
+  });
+});
+
+describe('the call at a round change', () => {
+  it('a stilled Hollow is called back up with a line, whole, and waits out the line', () => {
+    const { s, w, comp } = duel('briar', 300, 1);
+    damageHollow(s, comp, 9999, 'strike');
+    expect(comp.state).toBe('still');
+    run(s, 0.5);
+    s.events.length = 0;
+    // Empty the round's guard: the last round begins.
+    w.boss!.openFor = 9;
+    const ev: CombatEvent[] = [];
+    damageHollow(s, w, 9999, 'strike');
+    for (const e of s.events) ev.push(e);
+    expect(w.boss!.phase).toBe(2);
+    const called = ofType(ev, 'companionCalled');
+    expect(called).toHaveLength(1);
+    expect(called[0]!.carries).toBe(false);
+    expect(says(ev, 'warden.briar.call')).toBe(1);
+    expect(comp.state).toBe('rising');
+    expect(comp.hp).toBe(comp.maxHp);
+    expect(comp.pause).toBeGreaterThanOrEqual(WARDEN_RULES.phaseQuiet);
+    for (const e of run(s, WARDEN_RULES.phaseQuiet)) {
+      if (e.type === 'telegraphStart') expect(e.attack).not.toBe('shard');
+    }
+  });
+
+  it('a round that does not call leaves it down, and no Warden calls more than twice', () => {
+    const { s, w, comp } = duel('briar', 300, 0);
+    // Briar's first round has the Hollow free; the second does not call.
+    damageHollow(s, comp, 9999, 'strike');
+    w.boss!.openFor = 9;
+    damageHollow(s, w, 9999, 'strike');
+    expect(w.boss!.phase).toBe(1);
+    expect(comp.state).toBe('still');
+    expect(ofType(s.events, 'companionCalled')).toHaveLength(0);
+    for (const id of WARDEN_IDS) {
+      const calls = WARDEN_DEFS[id].phases.filter((p) => p.call).length;
+      expect(calls, id).toBeLessThanOrEqual(2);
+      if (calls > 0) expect(isCombatLine(`warden.${id}.call`), id).toBe(true);
+      // The first Warden's Hollow is never called back: one lesson at a time.
+      if (id === 'gale') expect(calls).toBe(0);
+    }
+  });
+
+  it('a Hollow still standing is not called, and is whole only if it was', () => {
+    const { s, w, comp } = duel('briar', 300, 1);
+    damageHollow(s, comp, 10, 'strike');
+    const hp = comp.hp;
+    w.boss!.openFor = 9;
+    damageHollow(s, w, 9999, 'strike');
+    expect(w.boss!.phase).toBe(2);
+    expect(ofType(s.events, 'companionCalled')).toHaveLength(0);
+    expect(comp.hp).toBe(hp);
+  });
+});
+
+describe("Sluice's Hollow carries the wick", () => {
+  /** Sluice entering the last round with its Hollow stilled (or not). */
+  function lastRound(stilled: boolean) {
+    const d = duel('sluice', 300, 1);
+    if (stilled) damageHollow(d.s, d.comp, 9999, 'strike');
+    run(d.s, 0.3);
+    d.w.boss!.openFor = 9;
+    d.s.events.length = 0;
+    damageHollow(d.s, d.w, 9999, 'strike');
+    expect(d.w.boss!.phase).toBe(2);
+    return d;
+  }
+
+  it('called back, it carries the cold wick: the guard is shut by it wherever it stands', () => {
+    const { s, w, comp } = lastRound(true);
+    expect(ofType(s.events, 'companionCalled')[0]!.carries).toBe(true);
+    expect(comp.carries).toBe(true);
+    post(s, comp, -600, 300);
+    w.boss!.stepT = 99;
+    w.state = 'approach';
+    run(s, DT * 3);
+    expect(w.shielded).toBe(true);
+    expect(wardenGuard(s)).toBe('wick');
+    expect(damageHollow(s, w, 20, 'strike')).toBe(0);
+    // A Hollow that was never stilled takes up the wick too.
+    expect(lastRound(false).comp.carries).toBe(true);
+  });
+
+  it('the wave over the carrier drowns the wick: thrown down, and the long opening', () => {
+    const { s, w, comp } = lastRound(true);
+    w.state = 'approach';
+    w.boss!.quiet = 0;
+    w.boss!.intro = 99;
+    w.boss!.stepT = 0;
+    comp.pause = 1e9;
+    // Behind the traveller, on the wave's line; the traveller steps out sideways.
+    post(s, comp, -200);
+    next(w, 'wave');
+    const ev = runUntil(s, 'wardenOpened', 6, { moveY: 1 });
+    expect(ofType(ev, 'companionCaught')).toHaveLength(1);
+    expect(comp.carries).toBe(false);
+    const o = ofType(ev, 'wardenOpened')[0]!;
+    expect(o.cause).toBe('drown');
+    expect(o.seconds).toBe(WARDEN_RULES.drownOpen);
+    expect(wardenGuard(s)).toBe('open');
+    // No planted wick while the carried one burns; afterwards the round goes on.
+    expect(s.hollows.some((h) => h.kind === 'wick')).toBe(false);
+  });
+
+  it('stilling the carrier by hand puts the wick out too, for the short opening', () => {
+    const { s, w, comp } = lastRound(true);
+    w.state = 'approach';
+    w.boss!.stepT = 99;
+    comp.state = 'approach';
+    run(s, DT * 3);
+    expect(wardenGuard(s)).toBe('wick');
+    s.events.length = 0;
+    damageHollow(s, comp, 9999, 'strike');
+    expect(comp.carries).toBe(false);
+    expect(comp.state).toBe('still');
+    expect(ofType(s.events, 'wardenOpened')[0]!.cause).toBe('companion');
+    run(s, DT * 2);
+    expect(w.shielded).toBe(false);
+    expect(damageHollow(s, w, 20, 'strike')).toBe(20);
   });
 });
 
@@ -521,6 +724,53 @@ describe('the Ringwright', () => {
     const g = duel('gale');
     expect(wardenActs(g.s)).toBe(0);
     expect(wardenAct(g.s)).toBe(0);
+  });
+
+  it('a blessing of the open ring’s own element cracks that ring at once', () => {
+    // The wind ring, open, and Gale Step in hand.
+    const { s, w } = duel('ringwright', 200, 0, [carry('galeStep'), carry('rootSnare')]);
+    const floor = WARDEN_DEFS.ringwright.phases[0]!.until * w.maxHp;
+    w.boss!.stepT = 99;
+    // Closed: the blessing is only a blessing.
+    let ev = run(s, DT, {}, { blessing: 0 });
+    expect(ofType(ev, 'blessingCast')).toHaveLength(1);
+    expect(ofType(ev, 'ringAnswered')).toHaveLength(0);
+    expect(w.boss!.phase).toBe(0);
+    // Open, but the wrong ring's blessing: nothing cracks.
+    run(s, 1);
+    w.boss!.stepT = 99;
+    w.boss!.openFor = 3;
+    ev = run(s, DT, {}, { blessing: 1 });
+    expect(ofType(ev, 'blessingCast')).toHaveLength(1);
+    expect(ofType(ev, 'ringAnswered')).toHaveLength(0);
+    expect(w.boss!.phase).toBe(0);
+    // Open, and its own: the ring goes at once, whatever guard it had left.
+    run(s, 1);
+    s.traveller.slots[0]!.cooldown = 0;
+    w.boss!.stepT = 99;
+    w.boss!.openFor = 3;
+    w.state = 'recover';
+    ev = run(s, DT, {}, { blessing: 0 });
+    const a = ofType(ev, 'ringAnswered');
+    expect(a).toHaveLength(1);
+    expect(a[0]!.element).toBe('wind');
+    expect(ofType(ev, 'ringBroken')[0]!.element).toBe('wind');
+    expect(w.boss!.phase).toBe(1);
+    expect(w.hp).toBeCloseTo(floor);
+  });
+
+  it('only stolen rings crack so: a Warden’s own ring, and the last act, do not', () => {
+    const g = duel('gale', 200, 0, [carry('galeStep')]);
+    g.w.boss!.stepT = 99;
+    g.w.boss!.openFor = 3;
+    expect(ofType(run(g.s, DT, {}, { blessing: 0 }), 'ringAnswered')).toHaveLength(0);
+    expect(g.w.boss!.phase).toBe(0);
+    const last = WARDEN_DEFS.ringwright.phases.length - 1;
+    const r = duel('ringwright', 200, last, [carry('galeStep')]);
+    r.w.boss!.stepT = 99;
+    r.w.boss!.openFor = 3;
+    expect(ofType(run(r.s, DT, {}, { blessing: 0 }), 'ringAnswered')).toHaveLength(0);
+    expect(r.w.state).not.toBe('kneel');
   });
 
   it('each pair of the last act lands as drawn, slower than the rings it is made of', () => {

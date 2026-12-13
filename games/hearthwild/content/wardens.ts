@@ -64,6 +64,10 @@ export interface WardenPhase {
   slow?: number;
   /** `held`: kept back at the edge, strikes nothing. `refuses`: stands and will not strike. */
   companion?: CompanionMode;
+  /** As this phase begins the Warden calls its stilled Hollow back up (line `warden.<id>.call`). */
+  call?: boolean;
+  /** In this phase the Hollow carries the Warden's cold wick: the guard is shielded by it. */
+  carrier?: boolean;
   /** The Ringwright only: which stolen ring this phase spends (it cracks when the phase ends). */
   ring?: ElementId;
   /** The Ringwright only: which of the three acts this phase belongs to (1..3). */
@@ -168,13 +172,19 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     phases: [
       { until: 0.6, moves: ['rootPatches'], rest: 1.6 },
       { until: 0.3, intro: ['lash'], moves: ['rootPatches', 'lash'], rest: 1.5 },
-      { until: 0, intro: ['hedge'], moves: ['hedge', 'lash', 'rootPatches'], rest: 1.4 },
+      {
+        until: 0,
+        intro: ['hedge'],
+        moves: ['hedge', 'lash', 'rootPatches'],
+        rest: 1.4,
+        call: true,
+      },
     ],
     companion: {
       kin: 'tumblemoss',
       base: 'spitter',
-      hp: 60,
-      damage: 1,
+      hp: 110,
+      damage: 0.5,
       scale: 1.4,
       hesitates: false,
     },
@@ -203,13 +213,16 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
         intro: ['summonWick'],
         moves: ['summonWick', 'wave', 'crossWave', 'wave'],
         rest: 1.4,
+        // Its Hollow comes back carrying the cold wick: the first wick of the round walks.
+        call: true,
+        carrier: true,
       },
     ],
     companion: {
       kin: 'pailican',
       base: 'stalker',
-      hp: 80,
-      damage: 1.1,
+      hp: 140,
+      damage: 0.9,
       scale: 1.4,
       hesitates: false,
     },
@@ -223,7 +236,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'cairn',
     region: 'shalefall',
     element: 'stone',
-    guard: 1600,
+    guard: 1800,
     power: 1.05,
     radius: 30,
     speed: 110,
@@ -244,8 +257,8 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     companion: {
       kin: 'grubble',
       base: 'brute',
-      hp: 110,
-      damage: 0.9,
+      hp: 170,
+      damage: 0.6,
       scale: 1.15,
       hesitates: true,
     },
@@ -259,8 +272,8 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'ashmother',
     region: 'cinderSteps',
     element: 'fire',
-    guard: 1250,
-    power: 1,
+    guard: 1400,
+    power: 0.85,
     radius: 26,
     speed: 130,
     range: 190,
@@ -269,15 +282,15 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     phases: [
       { until: 0.65, moves: ['cone'], rest: 1.6 },
       { until: 0.3, intro: ['sweep'], moves: ['sweep', 'cone'], rest: 1.5 },
-      { until: 0, intro: ['embers'], moves: ['embers', 'sweep', 'cone'], rest: 1.4 },
+      { until: 0, intro: ['embers'], moves: ['embers', 'sweep', 'cone'], rest: 1.4, call: true },
     ],
     companion: {
       kin: 'kilnback',
       base: 'brute',
-      hp: 120,
-      damage: 0.9,
+      hp: 180,
+      damage: 0.4,
       scale: 1.2,
-      hesitates: false,
+      hesitates: true,
     },
     flits: 0,
     ending: 'ringReturn',
@@ -309,13 +322,14 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
         intro: ['fork'],
         moves: ['summonFlits', 'fork', 'chain', 'bolt'],
         rest: 1.2,
+        call: true,
       },
     ],
     companion: {
       kin: 'glimmoth',
       base: 'stalker',
-      hp: 90,
-      damage: 1.1,
+      hp: 140,
+      damage: 0.9,
       scale: 1.3,
       hesitates: false,
     },
@@ -332,7 +346,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
     id: 'ringwright',
     region: null,
     element: null,
-    guard: 2400,
+    guard: 2800,
     power: 1.6,
     radius: 28,
     speed: 140,
@@ -368,6 +382,7 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
         ring: 'stone',
         act: 2,
         line: 'phase2',
+        call: true,
       },
       {
         until: 1150 / 2400,
@@ -397,9 +412,10 @@ export const WARDEN_DEFS: Record<WardenId, WardenDef> = {
         slow: 0.2,
         act: 3,
         line: null,
+        call: true,
       },
     ],
-    companion: { kin: null, base: 'brute', hp: 140, damage: 0.8, scale: 1.3, hesitates: true },
+    companion: { kin: null, base: 'brute', hp: 200, damage: 0.7, scale: 1.3, hesitates: true },
     flits: 0,
     ending: 'choice',
     light: 12,
@@ -454,6 +470,16 @@ export const WARDEN_RULES = {
   boulderStagger: 3,
   /** A chain with a link broken before it fires jumps back: open this long. */
   linkOpen: 3,
+  /**
+   * The Warden's own blow lands on its own Hollow: the Hollow is thrown this far and lies this
+   * long, the guard opens this long and strikes land this much harder.
+   */
+  caughtOpen: 4,
+  caughtBonus: 0.25,
+  caughtDown: 9,
+  caughtThrow: 150,
+  /** A Hollow called back up strikes nothing for this long after the round's line. */
+  calledPause: 0.8,
   /** The `hit` line: the first time, then at most this often (seconds). */
   hitLineEvery: 12,
   /** The `low` line is said once, when the guard falls to this share. */

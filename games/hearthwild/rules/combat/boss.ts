@@ -19,6 +19,8 @@ import { range } from '../rng';
 import {
   addTelegraph,
   cancelTelegraphsOf,
+  catchCompanion,
+  companionMode,
   drownWick,
   emit,
   findHollow,
@@ -658,7 +660,8 @@ function moveIsUseful(s: CombatState, h: Hollow, move: MoveId): boolean {
   if (move === 'summonWick') {
     if (b.wicks >= MOVE_RULES.summonWick.total) return false;
     for (const o of s.hollows)
-      if (o.kind === 'wick' && isLive(o) && o.encounter === h.encounter) return false;
+      if ((o.kind === 'wick' || o.carries) && isLive(o) && o.encounter === h.encounter)
+        return false;
     return true;
   }
   if (move === 'summonFlits') {
@@ -702,6 +705,27 @@ export function wardenLanded(s: CombatState, h: Hollow, tg: Telegraph, touched: 
       reelOpen(s, h, WARDEN_RULES.boulderStagger, 'boulder');
     }
   }
+  // Its own blow lands on its own Hollow: the Hollow is thrown down, and the guard opens wide.
+  if (tg.damage > 0 && companionMode(s) === 'free') {
+    for (const o of s.hollows) {
+      if (!o.companion || o.encounter !== h.encounter || !isLive(o)) continue;
+      if (o.state === 'rising' || o.state === 'stagger') continue;
+      if (!pointInShape(tg.shape, o.x, o.y)) continue;
+      const carried = o.carries;
+      let dx = o.x - h.x;
+      let dy = o.y - h.y;
+      if (tg.shape.kind === 'band') {
+        dx = tg.shape.dx;
+        dy = tg.shape.dy;
+      }
+      const d = Math.hypot(dx, dy) || 1;
+      catchCompanion(s, o, tg.attack, dx / d, dy / d);
+      if (carried) {
+        h.shielded = false;
+        b.turned = 'drown';
+      } else if (b.turned === null) b.turned = 'caught';
+    }
+  }
 }
 
 /** The `hit` line: the first time a move of the Warden's costs flame, then now and again. */
@@ -738,6 +762,10 @@ function endMove(s: CombatState, h: Hollow): void {
     } else if (b.turned === 'link') {
       open = WARDEN_RULES.linkOpen;
       cause = 'link';
+    } else if (b.turned === 'caught') {
+      open = WARDEN_RULES.caughtOpen;
+      bonus = 1 + WARDEN_RULES.caughtBonus;
+      cause = 'caught';
     } else if (rule.open > 0) {
       open = phase.open ?? rule.open;
       if (rule.near !== undefined && Math.hypot(t.x - h.x, t.y - h.y) > rule.near) {

@@ -149,10 +149,19 @@ export type HollowState =
  * `tired`: nobody answered for a while. The rest are a move turned on the Warden or its guard
  * broken: a lash caught in its own bramble, a wave over its own wick, a chain with a link
  * broken, a shell cracked through, its last wick put out by hand, its own boulder, its
- * companion stilled.
+ * companion stilled, its own blow landing on its own Hollow (`caught`).
  */
 export type OpenCause =
-  'step' | 'tired' | 'snag' | 'drown' | 'link' | 'shell' | 'wick' | 'boulder' | 'companion';
+  | 'step'
+  | 'tired'
+  | 'snag'
+  | 'drown'
+  | 'link'
+  | 'shell'
+  | 'wick'
+  | 'boulder'
+  | 'companion'
+  | 'caught';
 
 export interface BossState {
   warden: WardenId;
@@ -261,6 +270,8 @@ export interface Hollow {
   kin: KeeperId | null;
   /** The last Warden phase in which a hesitating companion flinched. */
   hesitated: number;
+  /** A companion carrying its Warden's cold wick: the guard is shielded while it stands. */
+  carries: boolean;
   boss: BossState | null;
   /** Set the moment it is broken; broken Hollows are removed before the step returns. */
   broken: boolean;
@@ -436,6 +447,12 @@ export type CombatEvent =
   | { type: 'shellCrack'; id: number; left: number }
   | { type: 'shellBroken'; id: number }
   | { type: 'companionStilled'; id: number }
+  /** A Warden's own blow landed on its Hollow and threw it down (it gets up again). */
+  | { type: 'companionCaught'; id: number; x: number; y: number; attack: AttackId }
+  /** A round begins and the Warden calls its stilled Hollow back up. */
+  | { type: 'companionCalled'; id: number; carries: boolean }
+  /** A blessing of the ring's own element, cast in that ring's opening, cracked it at once. */
+  | { type: 'ringAnswered'; warden: WardenId; element: ElementId }
   | { type: 'wardenBroken'; warden: WardenId; x: number; y: number }
   /** A blow met a closed guard (or a companion that is held back): it did nothing. */
   | { type: 'wardenKnock'; id: number; x: number; y: number }

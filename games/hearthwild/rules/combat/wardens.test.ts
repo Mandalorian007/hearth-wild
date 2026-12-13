@@ -10,6 +10,7 @@ import { addHazard } from './core';
 import { hollowsLeft, type WardenGuard, wardenGuard, wardenPhase, wardenPhases } from './facts';
 import { createCombat, stepCombat } from './sim';
 import { dummy, ofType, run, setup } from './testkit';
+import type { OpenCause } from './types';
 
 /**
  * How long a Warden takes, what it costs, and what the HUD may say about it.
@@ -33,6 +34,10 @@ interface Fight {
   guards: Set<WardenGuard>;
   hurtWhileClosed: boolean;
   phasesSeen: number;
+  /** What opened the guard, counted; Hollows called back; rings cracked by their own blessing. */
+  causes: Partial<Record<OpenCause, number>>;
+  called: number;
+  ringsAnswered: number;
 }
 
 function fight(to: DestinationId, seed: number, profile: BotOptions): Fight {
@@ -48,6 +53,9 @@ function fight(to: DestinationId, seed: number, profile: BotOptions): Fight {
     guards: new Set(),
     hurtWhileClosed: false,
     phasesSeen: 0,
+    causes: {},
+    called: 0,
+    ringsAnswered: 0,
   };
   let rose = -1;
   let taken = 0;
@@ -63,6 +71,9 @@ function fight(to: DestinationId, seed: number, profile: BotOptions): Fight {
     out.phasesSeen = Math.max(out.phasesSeen, wardenPhase(s));
     if (w) expect(wardenPhases(s)).toBe(w.boss!.phases);
     for (const e of stepCombat(s, botInput(bot, s), 1 / 30)) {
+      if (e.type === 'wardenOpened') out.causes[e.cause] = (out.causes[e.cause] ?? 0) + 1;
+      if (e.type === 'companionCalled') out.called++;
+      if (e.type === 'ringAnswered') out.ringsAnswered++;
       if (e.type !== 'wardenBroken') continue;
       out.seconds = s.time - rose;
       out.lost = s.traveller.damageTaken - taken;
@@ -138,6 +149,25 @@ describe.each(ROAD)('the Warden of %s', (to) => {
       expect(f.fell).toBe(false);
       expect(PACK - f.eaten).toBeGreaterThanOrEqual(first ? 2 : 1);
     }
+  });
+
+  it('its Hollow is part of the duel: the bots turn the Warden’s blows on it', () => {
+    const seen = (list: Fight[], cause: OpenCause) =>
+      list.reduce((n, f) => n + (f.causes[cause] ?? 0), 0);
+    // Lured into the telegraph, the Hollow is thrown and the guard opens wide: on every road.
+    expect(seen(standard, 'caught') + seen(careful, 'caught')).toBeGreaterThanOrEqual(SEEDS.length);
+    // Luring is a choice, never the only way in: stepping out still opens most guards.
+    expect(seen(standard, 'step')).toBeGreaterThan(seen(standard, 'caught'));
+    // Each element's own trick is one the bots really use.
+    if (to === 'greenwake') expect(seen(standard, 'snag')).toBeGreaterThanOrEqual(SEEDS.length);
+    if (to === 'lowFens') expect(seen(careful, 'drown')).toBeGreaterThanOrEqual(3);
+    if (to === 'shalefall') expect(seen(standard, 'boulder')).toBeGreaterThanOrEqual(SEEDS.length);
+    if (to === 'ringworks') {
+      const rings = mean(standard.map((f) => f.ringsAnswered));
+      expect(rings).toBeGreaterThanOrEqual(1);
+    }
+    // Called back at a round change at most twice a fight: never without end.
+    for (const f of [...careful, ...standard, ...careless]) expect(f.called).toBeLessThanOrEqual(2);
   });
 
   it('is not trivial: ignoring the telegraphs costs dearly', () => {

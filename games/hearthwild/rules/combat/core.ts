@@ -19,6 +19,7 @@ import {
   type WardenId,
 } from '../../content/wardens';
 import { int, range } from '../rng';
+import type { ElementId } from '../types';
 import type { Shape } from './geom';
 import type {
   AttackId,
@@ -147,6 +148,7 @@ export function spawnHollow(
     companion: false,
     kin: null,
     hesitated: -1,
+    carries: false,
     boss: null,
     broken: false,
   };
@@ -536,6 +538,7 @@ export function damageHollow(
 function stillCompanion(s: CombatState, h: Hollow): void {
   cancelTelegraphsOf(s, h.id);
   h.hp = 0;
+  h.carries = false;
   // It stays down for the rest of the fight, and its Warden reels: the way to the ring is open.
   // It walks off to the side, away from the traveller, so the fight is not a heap of bodies.
   const t = s.traveller;
@@ -630,6 +633,10 @@ function openedLine(s: CombatState, h: Hollow, cause: OpenCause): void {
   const b = h.boss!;
   if (cause === 'tired' || cause === 'companion' || b.saidOpened === b.phase) return;
   b.saidOpened = b.phase;
+  if (cause === 'caught') {
+    say(s, b.warden, `warden.${b.warden}.caught`);
+    return;
+  }
   const dry = `warden.${b.warden}.opened.dry`;
   // Sluice with no wick yet has nothing to mourn: its plain line.
   if (cause === 'step' && isCombatLine(dry)) say(s, b.warden, dry);
@@ -695,6 +702,57 @@ function nextPhase(s: CombatState, h: Hollow): void {
   const line = phase.line === undefined ? `phase${b.phase + 1}` : phase.line;
   if (line) say(s, b.warden, `warden.${b.warden}.${line}`);
   if (b.phase === b.phases - 1) say(s, b.warden, `warden.${b.warden}.all`);
+  // The round's call: its stilled Hollow is called back up (once for each phase that calls,
+  // so never without end), and in a carrier's round it comes carrying the cold wick.
+  for (const o of s.hollows) {
+    if (!o.companion || o.broken || o.encounter !== h.encounter) continue;
+    o.carries = false;
+    if (o.state === 'warmed' || o.state === 'kneel') continue;
+    if (phase.call && o.state === 'still') {
+      o.hp = o.maxHp;
+      setState(o, 'rising', HOLLOW_RULES.rise);
+      o.pause = Math.max(o.pause, WARDEN_RULES.phaseQuiet + WARDEN_RULES.calledPause);
+      o.carries = phase.carrier === true;
+      emit(s, { type: 'companionCalled', id: o.id, carries: o.carries });
+      say(s, b.warden, `warden.${b.warden}.call`);
+    } else if (phase.carrier && o.state !== 'still') o.carries = true;
+  }
+}
+
+/**
+ * A Warden's own blow lands on its own Hollow: the Hollow is thrown down for a while (it gets
+ * up again; only the traveller's hand stills it), and a cold wick it carried goes out.
+ */
+export function catchCompanion(
+  s: CombatState,
+  o: Hollow,
+  attack: AttackId,
+  dx: number,
+  dy: number,
+): void {
+  o.carries = false;
+  staggerHollow(s, o, WARDEN_RULES.caughtDown);
+  pushHollow(o, dx, dy, WARDEN_RULES.caughtThrow);
+  emit(s, { type: 'companionCaught', id: o.id, x: o.x, y: o.y, attack });
+}
+
+/**
+ * The Ringwright's stolen rings: a blessing of the ring's own element, cast while that ring's
+ * guard is open, cracks the ring at once.
+ */
+export function answerRing(s: CombatState, element: ElementId): void {
+  const w = s.wardenId >= 0 ? findHollow(s, s.wardenId) : null;
+  const b = w?.boss;
+  if (!w || !b || !isLive(w) || !wardenOpen(w) || w.shielded || b.shell > 0) return;
+  const phase = WARDEN_DEFS[b.warden].phases[b.phase]!;
+  if (phase.ring !== element || b.phase >= b.phases - 1) return;
+  const floor = phase.until * w.maxHp;
+  const dealt = w.hp - floor;
+  if (dealt <= 0) return;
+  w.hp = floor;
+  emit(s, { type: 'ringAnswered', warden: b.warden, element });
+  emit(s, { type: 'hit', id: w.id, x: w.x, y: w.y, amount: dealt, source: 'strike', heavy: true });
+  nextPhase(s, w);
 }
 
 /** The ring breaks: the Warden kneels, every Hollow stills, nobody dies (D-007). */
