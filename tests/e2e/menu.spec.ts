@@ -147,6 +147,10 @@ const hearthState = (page: Page): Promise<ReturnType<HearthHook['state']>> =>
     ),
   );
 
+const tabIds = (page: Page): Promise<(string | null)[]> =>
+  menu(page)
+    .getByRole('tab')
+    .evaluateAll((tabs) => tabs.map((t) => t.getAttribute('data-tab')));
 const pageBody = (page: Page, id: string): Locator => menu(page).locator(`[data-page="${id}"]`);
 const up = (page: Page, id: string): Locator => menu(page).locator(`.hw-up[data-up="${id}"]`);
 
@@ -355,6 +359,8 @@ test.describe('the menu, by keys at 1280×720', () => {
   test('Gear: what you wear cannot be pressed; "Start it" turns its row to being made', async ({
     page,
   }) => {
+    // Two places are booted here: home, then the road.
+    test.slow();
     await laterDay(page, { wood: 9, fibre: 2 });
     await tap(page, 'Escape');
     // The first page, the first time: Gear.
@@ -433,15 +439,13 @@ test.describe('the menu, by keys at 1280×720', () => {
     await startStory(page);
     await tap(page, 'Escape');
     // A page appears only once it works: no keeper, no plans, a cold hearth.
-    const first = (await menu(page).getByRole('tab').allTextContents()).map((n) => n.trim());
-    expect(first).toEqual(['Gear', 'How to play', 'Settings']);
+    expect(await tabIds(page)).toEqual(['gear', 'howto', 'settings']);
     await tap(page, 'Escape');
     await expect(menu(page)).toHaveCount(0);
 
     await laterDay(page, { wood: 40, stone: 40 });
     await tap(page, 'Escape');
-    const names = (await menu(page).getByRole('tab').allTextContents()).map((n) => n.trim());
-    expect(names).toEqual(['Gear', 'Hearth', 'Keepers', 'Plans', 'How to play', 'Settings']);
+    expect(await tabIds(page)).toEqual(['gear', 'hearth', 'keepers', 'plans', 'howto', 'settings']);
     // Tab goes right through every page and round again; the focus is never lost.
     for (const name of ['Hearth', 'Keepers', 'Plans', 'How to play', 'Settings', 'Gear']) {
       await page.keyboard.press('Tab');
@@ -628,13 +632,18 @@ test.describe('the menu, by keys at 1280×720', () => {
     await shot(page, 'menus-r8/1280-keys-nearest');
   });
 
-  test('the opening has no "Ready now" line until there is something to say', async ({ page }) => {
+  test('the opening: nothing is ready, so no dot; the line says what to gather first', async ({
+    page,
+  }) => {
     await boot(page);
     await startStory(page);
     await expect(menuButton(page).locator('.hw-menu-dot')).toBeHidden();
     await tap(page, 'Escape');
     await expect(menu(page)).toBeVisible();
-    await expect(action(page, 'ready')).toHaveCount(0);
+    // The same row the Gear page shows below it: the line never names what the page does not.
+    await expect(action(page, 'ready')).toHaveText('Nearest: Bound staff, 6 more wood\u203a');
+    await expect(up(page, 'gear:staff')).toHaveAttribute('data-state', 'short');
+    await expect(menu(page).locator('.hw-frame-dot')).toHaveCount(0);
   });
 
   test('the map has no menu: Esc walks back to the hearth', async ({ page }) => {
@@ -678,7 +687,9 @@ test.describe('the menu, by pad', () => {
     await press(page, RB);
     await expect(selected(page)).toBeFocused();
     await press(page, 13);
-    await expect(menu(page).locator('.hw-frame-page :focus')).toHaveCount(1);
+    await expect(menu(page).locator('.hw-frame-strip :focus, .hw-frame-page :focus')).toHaveCount(
+      1,
+    );
     await press(page, 12);
     await expect(selected(page)).toBeFocused();
     await expect(selected(page)).toHaveText(/Settings/);

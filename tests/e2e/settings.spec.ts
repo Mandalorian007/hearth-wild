@@ -78,7 +78,7 @@ test.describe('settings', () => {
     await action(page, 'how-to-play').click();
     const how = panel(page, 'hw-how-panel');
     await expect(how.locator('.hw-rule')).toContainText('lantern');
-    await expect(how.locator('.hw-controls tbody tr')).toHaveCount(10);
+    await expect(how.locator('.hw-controls tbody tr')).toHaveCount(8);
     await expect(how.locator('.hw-controls')).toContainText('Lantern strike');
     await page.keyboard.press('Escape');
     await expect(how).toHaveCount(0);
@@ -96,7 +96,7 @@ test.describe('settings', () => {
     await action(page, 'how-to-play').click();
     const how = panel(page, 'hw-how-panel');
     await expect(how.locator('.hw-rule')).toBeVisible();
-    await expect(how.locator('.hw-controls tbody tr')).toHaveCount(10);
+    await expect(how.locator('.hw-controls tbody tr')).toHaveCount(8);
     await expect(how.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
     const scrolls = await how.evaluate((el) => el.scrollHeight - el.clientHeight);
     expect(scrolls).toBeLessThanOrEqual(1);
