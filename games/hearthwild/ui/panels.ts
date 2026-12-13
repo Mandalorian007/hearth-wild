@@ -1,0 +1,282 @@
+/**
+ * The standard panels: pause, settings, how to play. All are modal parchment panels on
+ * `ui.stack`, reachable from the title and from the pause panel in any scene.
+ */
+
+import type { Scene } from '@thunderclap-engine/engine/core';
+import type { Frame } from '@thunderclap-engine/engine/render';
+import {
+  focusableWithin,
+  h,
+  type PanelHandle,
+  slider,
+  toggle,
+} from '@thunderclap-engine/engine/ui';
+import { line } from '../content/lines';
+import type { Action } from '../game/actions';
+import type { GameCtx } from '../game/ctx';
+import { TEXT_SCALES } from '../game/save';
+import { button, confirmPanel, keyLabel, openPanel, padLabel, toast } from './kit';
+
+export interface Panels {
+  /** Pause the game under a panel (resume, settings, how to play, walk home, title). */
+  pause(): void;
+  settings(): PanelHandle;
+  howToPlay(): PanelHandle;
+  /** Subscribe to the pause panel closing. Returns the unsubscriber. */
+  onPauseClosed(fn: () => void): () => void;
+}
+
+const pct = (v: number): string => `${Math.round(v * 100)}%`;
+
+const VOLUME_BUSES = ['master', 'music', 'sfx', 'ui'] as const;
+
+function settingsContent(ctx: GameCtx, close: () => void): HTMLElement {
+  const { audio, settings } = ctx;
+  const volumes = VOLUME_BUSES.map(
+    (bus) =>
+      slider(
+        line(`shell.settings.volume.${bus}`),
+        audio.settings[bus].volume,
+        (v) => audio.setVolume(bus, v),
+        { min: 0, max: 1, step: 0.05, format: pct },
+      ).element,
+  );
+
+  const scaleButtons = TEXT_SCALES.map((scale) => {
+    const b = button(ctx, `${scale}%`, () => {
+      settings.set({ textScale: scale });
+      syncScale();
+    });
+    b.dataset.scale = String(scale);
+    return b;
+  });
+  const syncScale = () => {
+    for (const b of scaleButtons) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.scale) === settings.get().textScale));
+    }
+  };
+  syncScale();
+  const scaleLabel = h('span', { id: 'hw-text-scale-label' }, line('shell.settings.textScale'));
+  const scaleRow = h(
+    'div',
+    { class: 'tc-field' },
+    scaleLabel,
+    h(
+      'div',
+      { class: 'hw-seg', role: 'group', 'aria-labelledby': 'hw-text-scale-label' },
+      ...scaleButtons,
+    ),
+  );
+
+  const motion = toggle(line('shell.settings.reducedMotion'), settings.reducedMotion, (on) =>
+    settings.set({ reducedMotion: on }),
+  );
+  const shake = toggle(line('shell.settings.screenShake'), settings.get().screenShake, (on) =>
+    settings.set({ screenShake: on }),
+  );
+
+  const reset = button(ctx, line('shell.settings.reset'), () =>
+    confirmPanel(ctx, {
+      title: line('shell.settings.resetTitle'),
+      body: line('shell.settings.resetBody'),
+      yes: line('shell.settings.resetYes'),
+      no: line('shell.settings.resetNo'),
+      onYes: () => {
+        ctx.ui.stack.clear();
+        ctx.flow.resetStory();
+        toast(ctx, line('shell.settings.resetDone'), 'info');
+      },
+    }),
+  );
+  reset.dataset.action = 'reset-story';
+
+  return h(
+    'div',
+    { class: 'hw-settings' },
+    h('h3', null, line('shell.settings.sound')),
+    h('div', { class: 'hw-col' }, ...volumes),
+    h('h3', null, line('shell.settings.comfort')),
+    h('div', { class: 'hw-col' }, scaleRow, motion.element, shake.element),
+    h('h3', null, line('shell.settings.story')),
+    h('div', { class: 'hw-row' }, reset),
+    h(
+      'div',
+      { class: 'hw-row', 'data-end': '' },
+      button(ctx, line('shell.close'), close, { variant: 'primary' }),
+    ),
+  );
+}
+
+const key = (label: string): HTMLElement => h('kbd', { class: 'hw-key' }, label);
+const keys = (...labels: string[]): HTMLElement =>
+  h('span', { class: 'hw-keys' }, ...labels.map(key));
+
+function howToPlayContent(ctx: GameCtx, close: () => void): HTMLElement {
+  const kb = (a: Action): string => keyLabel(ctx, a) ?? '';
+  const pad = (a: Action): string => padLabel(ctx, a) ?? '';
+  const both = (label: string, a: Action): [string, Node, Node] => [
+    label,
+    keys(kb(a)),
+    keys(pad(a)),
+  ];
+  const blessings: Action[] = ['blessing1', 'blessing2', 'blessing3', 'blessing4'];
+
+  const rows: [string, Node | string, Node | string][] = [
+    [line('shell.how.move'), line('shell.how.move.keys'), line('shell.how.move.pad')],
+    [line('shell.how.strike'), line('shell.how.strike.keys'), keys(pad('strike'))],
+    both(line('shell.how.sidestep'), 'sidestep'),
+    [line('shell.how.blessings'), keys(...blessings.map(kb)), keys(...blessings.map(pad))],
+    both(line('shell.how.interact'), 'interact'),
+    both(line('shell.how.eat'), 'eat'),
+    both(line('shell.how.ledger'), 'ledger'),
+    [line('shell.how.build'), keys(kb('build')), line('shell.how.build.pad')],
+    both(line('shell.how.pause'), 'pause'),
+  ];
+
+  return h(
+    'div',
+    { class: 'hw-how' },
+    h('h3', null, line('shell.how.rule')),
+    h('p', { class: 'hw-rule' }, line('shell.how.ruleBody')),
+    h('h3', null, line('shell.how.controls')),
+    h(
+      'table',
+      { class: 'hw-controls' },
+      h(
+        'thead',
+        null,
+        h(
+          'tr',
+          null,
+          h('th', { scope: 'col' }, line('shell.how.colAction')),
+          h('th', { scope: 'col' }, line('shell.how.colKeys')),
+          h('th', { scope: 'col' }, line('shell.how.colPad')),
+        ),
+      ),
+      h(
+        'tbody',
+        null,
+        ...rows.map(([a, k, p]) =>
+          h('tr', null, h('td', null, a), h('td', null, k), h('td', null, p)),
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'hw-row', 'data-end': '' },
+      button(ctx, line('shell.close'), close, { variant: 'primary' }),
+    ),
+  );
+}
+
+export function createPanels(ctx: GameCtx): Panels {
+  const pauseListeners = new Set<() => void>();
+  let pauseScene: Scene<GameCtx, Frame> | null = null;
+
+  // Up and down arrows walk the controls of the top panel, wrapping (Tab works too; a gamepad is
+  // handled by the engine's pad navigation). On a slider, left and right still change the value.
+  ctx.ui.root.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const open = ctx.ui.root.querySelectorAll<HTMLElement>('.tc-panel');
+    const top = open[open.length - 1];
+    if (!top || !ctx.ui.stack.hasModal) return;
+    const items = focusableWithin(top);
+    if (items.length === 0) return;
+    e.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const step = e.key === 'ArrowDown' ? 1 : -1;
+    const next =
+      at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length;
+    items[next]?.focus({ preventScroll: false });
+  });
+
+  const settings = (): PanelHandle => {
+    const handle: PanelHandle = openPanel(ctx, {
+      title: line('shell.settings.title'),
+      content: settingsContent(ctx, () => handle.close()),
+      className: 'hw-settings-panel',
+    });
+    return handle;
+  };
+
+  const howToPlay = (): PanelHandle => {
+    const handle: PanelHandle = openPanel(ctx, {
+      title: line('shell.how.title'),
+      content: howToPlayContent(ctx, () => handle.close()),
+      className: 'hw-how-panel',
+    });
+    return handle;
+  };
+
+  const pause = (): void => {
+    if (pauseScene) return;
+    let handle: PanelHandle | null = null;
+    let closing = false;
+    /** Close the panel and leave the pause scene; safe to call from either side, once. */
+    const finish = () => {
+      if (closing) return;
+      closing = true;
+      const scene = pauseScene;
+      pauseScene = null;
+      if (handle?.open) handle.close();
+      if (scene && ctx.stack.top === scene) ctx.stack.pop();
+      for (const fn of pauseListeners) fn();
+    };
+    const state = ctx.flow.state;
+    const away = state === 'expedition' || state === 'befriend';
+    const menu = h(
+      'div',
+      { class: 'hw-menu' },
+      button(ctx, line('shell.pause.resume'), finish, { variant: 'primary' }),
+      button(ctx, line('shell.settings'), () => settings()),
+      button(ctx, line('shell.howToPlay'), () => howToPlay()),
+      ...(away
+        ? [
+            button(ctx, line('shell.pause.retreat'), () => {
+              finish();
+              ctx.flow.retreat();
+            }),
+          ]
+        : []),
+      button(ctx, line('shell.pause.toTitle'), () => {
+        finish();
+        ctx.flow.toTitle();
+      }),
+    );
+    const scene: Scene<GameCtx, Frame> = {
+      name: 'pause',
+      transparent: true,
+      enter() {
+        handle = openPanel(ctx, {
+          title: line('shell.pause.title'),
+          content: menu,
+          className: 'hw-pause-panel',
+          onClose: finish,
+        });
+      },
+      exit() {
+        // The flow cleared the stack under us (reset, title): take the panel down with the scene.
+        if (!closing) {
+          closing = true;
+          pauseScene = null;
+          if (handle?.open) handle.close();
+          for (const fn of pauseListeners) fn();
+        }
+      },
+    };
+    pauseScene = scene;
+    ctx.stack.push(scene);
+  };
+
+  return {
+    pause,
+    settings,
+    howToPlay,
+    onPauseClosed(fn) {
+      pauseListeners.add(fn);
+      return () => pauseListeners.delete(fn);
+    },
+  };
+}

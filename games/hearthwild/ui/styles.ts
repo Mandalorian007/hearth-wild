@@ -1,0 +1,326 @@
+/**
+ * The parchment UI kit's stylesheet. Written in design px (1920×1080): `toFrameUnits` makes
+ * every px scale with the canvas frame and `scaleFontSizes` makes font sizes follow
+ * Settings → Text size. Procedural only: gradients, borders and shadows, no images, no fonts
+ * fetched. Everything is scoped under `.tc-overlay`; game sheets load before the engine's, so
+ * rules here carry one more class than the engine rule they restyle.
+ */
+
+import { scaleFontSizes, toFrameUnits } from '@thunderclap-engine/engine/ui';
+import { PALETTE } from './theme';
+
+const CSS = /* css */ `
+.tc-overlay {
+  --hw-dusk: ${PALETTE.dusk};
+  --hw-sage: ${PALETTE.sage};
+  --hw-ochre: ${PALETTE.ochre};
+  --hw-parchment: ${PALETTE.parchment};
+  --hw-parchment-hi: #f0e3c4;
+  --hw-lantern: ${PALETTE.lantern};
+  --hw-glow: ${PALETTE.lanternGlow};
+  --hw-page: ${PALETTE.page};
+  --hw-text: ${PALETTE.textOnDark};
+  --hw-ink: ${PALETTE.ink};
+  --hw-ink-soft: rgba(42, 33, 48, 0.62);
+  --hw-wobble: 255px 15px 225px 15px / 15px 225px 15px 255px;
+  --hw-wobble-soft: 26px 12px 30px 14px / 14px 28px 12px 26px;
+  --hw-paper: linear-gradient(168deg, #efe2c0 0%, ${PALETTE.parchment} 46%, #dcc99d 100%);
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+.tc-overlay .tc-button {
+  font-family: var(--tc-font-body); font-size: 30px; font-weight: 600; letter-spacing: 0.4px;
+  color: var(--hw-ink); background: var(--hw-paper);
+  border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble);
+  box-shadow: 4px 5px 0 var(--hw-ink-soft);
+  padding: 10px 34px; min-height: 68px;
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out, background 90ms ease-out;
+}
+.tc-overlay .tc-button:hover:not(:disabled) {
+  border-color: var(--hw-ink); background: var(--hw-parchment-hi);
+  transform: translate(-1px, -2px); box-shadow: 6px 8px 0 var(--hw-ink-soft);
+}
+.tc-overlay .tc-button:active:not(:disabled) {
+  transform: translate(2px, 3px); box-shadow: 1px 2px 0 var(--hw-ink-soft);
+}
+.tc-overlay .tc-button:focus-visible {
+  outline: 4px solid var(--hw-glow); outline-offset: 4px;
+  background: var(--hw-parchment-hi);
+  box-shadow: 4px 5px 0 var(--hw-ink-soft), 0 0 28px rgba(255, 217, 131, 0.55);
+}
+.tc-overlay .tc-button:disabled { opacity: 0.5; box-shadow: none; }
+.tc-overlay .tc-button[data-variant="primary"] {
+  background: linear-gradient(168deg, var(--hw-glow) 0%, var(--hw-lantern) 70%);
+  color: var(--hw-ink); border-color: var(--hw-ink);
+}
+.tc-overlay .tc-button[data-variant="ghost"] {
+  background: transparent; border-color: transparent; box-shadow: none;
+  color: inherit; font-weight: 500; text-decoration: underline;
+  text-decoration-color: var(--hw-ochre); text-underline-offset: 6px; padding: 8px 18px;
+}
+.tc-overlay .tc-button[data-variant="ghost"]:hover:not(:disabled),
+.tc-overlay .tc-button[data-variant="ghost"]:focus-visible {
+  background: rgba(185, 151, 102, 0.22); box-shadow: none; transform: none;
+}
+
+/* ── Panels (ui.stack) ─────────────────────────────────────────────────── */
+.tc-overlay .tc-panel.tc-card {
+  background: var(--hw-paper); color: var(--hw-ink);
+  border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  box-shadow: 9px 11px 0 rgba(20, 16, 26, 0.5);
+  padding: 32px 48px 36px; font-family: var(--tc-font-body); font-size: 28px; line-height: 1.4;
+}
+.tc-overlay .tc-panel.tc-card .tc-panel-title {
+  font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 50px;
+  line-height: 1.1; margin: 0 0 16px; padding-bottom: 10px;
+  border-bottom: 3px dashed rgba(185, 151, 102, 0.85);
+}
+.tc-overlay .hw-panel { min-width: 620px; }
+.tc-overlay .hw-panel p { margin: 0 0 18px; }
+.tc-overlay .hw-panel h3 {
+  font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 32px;
+  margin: 16px 0 6px;
+}
+.tc-overlay .hw-panel h3:first-child { margin-top: 0; }
+.tc-overlay .hw-col { display: flex; flex-direction: column; gap: 16px; }
+.tc-overlay .hw-row { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; }
+.tc-overlay .hw-row[data-end] { justify-content: flex-end; margin-top: 16px; }
+.tc-overlay .hw-menu { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }
+
+.tc-overlay .tc-card .tc-field { font-family: var(--tc-font-body); font-size: 28px; gap: 20px; min-height: 52px; }
+.tc-overlay .hw-settings .hw-col { gap: 6px; }
+.tc-overlay .tc-card .tc-field > span:first-child { min-width: 300px; }
+/* A toggle reads label first, box second, in line with the sliders' controls. */
+.tc-overlay .tc-card .tc-field > input[type="checkbox"] { order: 2; margin: 0; }
+.tc-overlay .tc-card .tc-field > input[type="checkbox"] + span { order: 1; min-width: 300px; }
+.tc-overlay .tc-card .tc-field input { accent-color: var(--hw-dusk); cursor: pointer; }
+.tc-overlay .tc-card .tc-field input[type="checkbox"] { width: 36px; height: 36px; }
+.tc-overlay .tc-card .tc-field output { min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+.tc-overlay .hw-seg { display: flex; gap: 10px; }
+.tc-overlay .hw-seg .tc-button { min-height: 54px; padding: 4px 20px; font-size: 26px; box-shadow: 2px 3px 0 var(--hw-ink-soft); }
+.tc-overlay .hw-seg .tc-button[aria-pressed="true"] {
+  background: var(--hw-dusk); color: var(--hw-text);
+}
+
+/* Controls table (how to play) */
+.tc-overlay .hw-how-panel { width: 1180px; }
+.tc-overlay .hw-controls { border-collapse: collapse; width: 100%; font-size: 25px; }
+.tc-overlay .hw-controls .hw-key { min-height: 34px; font-size: 21px; padding: 1px 10px; }
+.tc-overlay .hw-controls th {
+  text-align: left; font-weight: 600; font-size: 22px; letter-spacing: 1px; text-transform: uppercase;
+  color: rgba(42, 33, 48, 0.72); padding: 4px 28px 8px 0;
+}
+.tc-overlay .hw-controls td { padding: 4px 28px 4px 0; border-top: 2px solid rgba(185, 151, 102, 0.6); vertical-align: middle; }
+.tc-overlay .hw-controls td:first-child { font-weight: 600; }
+.tc-overlay .hw-rule {
+  background: rgba(242, 181, 74, 0.3); border-left: 8px solid var(--hw-lantern);
+  border-radius: 6px 16px 14px 6px; padding: 14px 22px; margin: 0 0 8px;
+}
+
+/* ── Toasts ────────────────────────────────────────────────────────────── */
+.tc-overlay .tc-toasts .tc-toast {
+  background: var(--hw-paper); color: var(--hw-ink);
+  border: 3px solid var(--hw-ink); border-left: 12px solid var(--hw-ochre);
+  border-radius: var(--hw-wobble-soft); box-shadow: 4px 5px 0 var(--hw-ink-soft);
+  font-family: var(--tc-font-body); font-size: 26px; padding: 14px 28px; max-width: 1100px;
+}
+.tc-overlay .tc-toasts .tc-toast[data-tone="success"] { border-left-color: var(--hw-sage); }
+.tc-overlay .tc-toasts .tc-toast[data-tone="warn"] { border-left-color: var(--hw-lantern); }
+.tc-overlay .tc-toasts .tc-toast[data-tone="danger"] { border-left-color: #a4503c; }
+
+/* ── Chips, notes, glyphs ──────────────────────────────────────────────── */
+.tc-overlay .hw-chip {
+  display: inline-flex; align-items: center; gap: 12px; width: max-content; max-width: 100%;
+  font-family: var(--tc-font-body); font-size: 26px; font-weight: 600; line-height: 1.2;
+  color: var(--hw-ink); background: var(--hw-paper);
+  border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble);
+  box-shadow: 3px 4px 0 var(--hw-ink-soft); padding: 8px 24px;
+}
+.tc-overlay .hw-chip[data-tone="dusk"] { background: var(--hw-dusk); color: var(--hw-text); }
+.tc-overlay .hw-chip[data-tone="lantern"] { background: linear-gradient(168deg, var(--hw-glow), var(--hw-lantern)); }
+.tc-overlay .hw-chip[data-tone="sage"] { background: var(--hw-sage); color: #f4ecd6; }
+
+.tc-overlay .hw-note {
+  font-family: var(--tc-font-body); font-size: 28px; line-height: 1.4; color: var(--hw-ink);
+  background: var(--hw-paper); border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  box-shadow: 6px 7px 0 var(--hw-ink-soft); padding: 26px 34px; max-width: 760px;
+}
+.tc-overlay .hw-note h3 {
+  font-family: var(--tc-font-display); font-style: italic; font-weight: 500; font-size: 42px;
+  line-height: 1.15; margin: 0 0 10px;
+}
+.tc-overlay .hw-note p { margin: 0 0 12px; }
+.tc-overlay .hw-note p:last-child { margin-bottom: 0; }
+
+.tc-overlay .hw-key {
+  display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 46px; height: 46px; padding: 0 12px;
+  font-family: var(--tc-font-body); font-size: 24px; font-weight: 700; line-height: 1;
+  color: var(--hw-ink); background: var(--hw-parchment-hi);
+  border: 3px solid var(--hw-ink); border-radius: 11px 13px 10px 14px;
+  box-shadow: 0 4px 0 var(--hw-ink); white-space: nowrap;
+}
+.tc-overlay .hw-key[data-for="pad"] { border-radius: 999px; }
+.tc-overlay .hw-keys { display: inline-flex; align-items: center; gap: 8px; }
+.tc-overlay[data-device="gamepad"] .hw-keys:not([data-single]) .hw-key[data-for="keys"],
+.tc-overlay:not([data-device="gamepad"]) .hw-key[data-for="pad"] { display: none; }
+
+.tc-overlay .hw-objective::before {
+  content: ''; width: 16px; height: 16px; flex: none; transform: rotate(45deg);
+  background: var(--hw-lantern); border: 3px solid var(--hw-ink); border-radius: 3px;
+}
+.tc-overlay .hw-objective[data-done] { background: var(--hw-sage); color: #f4ecd6; }
+.tc-overlay .hw-objective[data-done] > span { text-decoration: line-through; text-decoration-thickness: 2px; }
+.tc-overlay .hw-objective[data-done]::before { background: #f4ecd6; }
+
+/* ── Lantern meter ─────────────────────────────────────────────────────── */
+.tc-overlay .hw-meter { display: inline-flex; align-items: center; gap: 14px; --v: 1; }
+.tc-overlay .hw-flame {
+  width: 34px; height: 46px; flex: none;
+  border-radius: 50% 50% 50% 50% / 64% 64% 36% 36%;
+  background: radial-gradient(ellipse at 50% 72%, #fff3c9 0%, var(--hw-glow) 34%, var(--hw-lantern) 70%, #d98a2b 100%);
+  border: 3px solid var(--hw-ink);
+  box-shadow: 0 0 calc(26px * var(--v)) rgba(255, 217, 131, calc(0.25 + 0.6 * var(--v)));
+  transform-origin: 50% 100%; transform: scale(calc(0.62 + 0.38 * var(--v)));
+  animation: hw-flicker 2.4s ease-in-out infinite;
+}
+.tc-overlay .hw-meter[data-out] .hw-flame { background: #5a5068; box-shadow: none; animation: none; }
+.tc-overlay .hw-meter-track {
+  position: relative; width: 300px; height: 30px; overflow: hidden;
+  background: #1f1a28; border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble);
+  box-shadow: 3px 4px 0 var(--hw-ink-soft);
+}
+.tc-overlay .hw-meter-fill {
+  position: absolute; left: 0; top: 0; bottom: 0; width: calc(100% * var(--v));
+  background: linear-gradient(90deg, #d98a2b 0%, var(--hw-lantern) 45%, var(--hw-glow) 100%);
+  transition: width 220ms ease-out;
+}
+.tc-overlay .hw-meter[data-low] .hw-meter-fill { background: linear-gradient(90deg, #a4503c, #d98a2b); }
+.tc-overlay .hw-meter-label {
+  font-family: var(--tc-font-body); font-size: 24px; font-weight: 600; color: var(--hw-text);
+}
+@keyframes hw-flicker {
+  0%, 100% { filter: brightness(1); }
+  40% { filter: brightness(1.12); }
+  70% { filter: brightness(0.94); }
+}
+
+/* ── Screens (full-frame scene DOM on the HUD layer) ───────────────────── */
+.tc-overlay .hw-screen {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden;
+  color: var(--hw-text); font-family: var(--tc-font-body); font-size: 28px;
+  pointer-events: auto;
+}
+.tc-overlay .hw-screen[data-backdrop] {
+  background:
+    radial-gradient(ellipse 980px 640px at 50% 44%, rgba(242, 181, 74, 0.3) 0%, rgba(242, 181, 74, 0.1) 46%, rgba(242, 181, 74, 0) 74%),
+    linear-gradient(180deg, #2a2433 0%, ${PALETTE.dusk} 58%, #2f2940 100%);
+}
+
+/* ── Title: the book cover ─────────────────────────────────────────────── */
+.tc-overlay .hw-title { display: flex; flex-direction: column; align-items: center; }
+.tc-overlay .hw-title::before {
+  content: ''; position: absolute; inset: 34px; pointer-events: none;
+  border: 3px solid rgba(185, 151, 102, 0.75); border-radius: var(--hw-wobble-soft);
+  box-shadow: inset 0 0 0 10px rgba(42, 36, 51, 0.001), inset 0 0 0 13px rgba(185, 151, 102, 0.28);
+}
+.tc-overlay .hw-title[data-backdrop]::after {
+  content: ''; position: absolute; left: -10%; right: -10%; bottom: -190px; height: 420px; pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 100% at 24% 100%, #4c5a40 0%, #4c5a40 60%, transparent 61%),
+    radial-gradient(ellipse 52% 86% at 74% 100%, #3d4a37 0%, #3d4a37 60%, transparent 61%);
+  opacity: 0.85;
+}
+.tc-overlay .hw-title-head { margin-top: 96px; text-align: center; position: relative; z-index: 1; }
+.tc-overlay .hw-title-head .hw-flame { width: 44px; height: 60px; margin: 0 auto 6px; display: block; --v: 1; }
+.tc-overlay .hw-title h1 {
+  margin: 0; font-family: var(--tc-font-display); font-style: italic; font-weight: 500;
+  font-size: 196px; line-height: 1.05; letter-spacing: 2px; color: #f6e6bd;
+  text-shadow: 0 5px 0 var(--hw-ink), 0 0 70px rgba(255, 217, 131, 0.55);
+}
+.tc-overlay .hw-title .hw-tagline {
+  margin: 4px 0 0; font-family: var(--tc-font-display); font-style: italic; font-size: 46px;
+  color: var(--hw-text);
+}
+.tc-overlay .hw-title .hw-menu { margin-top: 62px; width: 440px; position: relative; z-index: 1; }
+.tc-overlay .hw-release {
+  position: absolute; right: 70px; bottom: 58px; margin: 0; z-index: 1;
+  font-size: 22px; color: rgba(234, 220, 189, 0.72);
+}
+
+/* ── Story pages ───────────────────────────────────────────────────────── */
+.tc-overlay .hw-story { display: grid; place-items: center; }
+.tc-overlay .hw-page {
+  box-sizing: border-box; width: 1200px; min-height: 860px; max-height: 1030px;
+  display: flex; flex-direction: column; gap: 22px;
+  background: var(--hw-paper); color: var(--hw-ink);
+  border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  box-shadow: 10px 12px 0 rgba(20, 16, 26, 0.5); padding: 46px 64px 34px;
+}
+.tc-overlay .hw-plate {
+  position: relative; flex: 1 1 380px; min-height: 220px; overflow: hidden;
+  border: 3px solid var(--hw-ink); border-radius: var(--hw-wobble-soft);
+  background:
+    radial-gradient(ellipse 30% 46% at 50% 62%, rgba(255, 217, 131, 0.95) 0%, rgba(242, 181, 74, 0.5) 38%, rgba(242, 181, 74, 0) 72%),
+    radial-gradient(ellipse 60% 70% at 18% 108%, #4c5a40 0%, #4c5a40 60%, transparent 61%),
+    radial-gradient(ellipse 66% 60% at 82% 112%, #3d4a37 0%, #3d4a37 60%, transparent 61%),
+    linear-gradient(180deg, #2a2433 0%, ${PALETTE.dusk} 70%, #4a4060 100%);
+}
+.tc-overlay .hw-plate > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tc-overlay .hw-page h2 {
+  margin: 0; font-family: var(--tc-font-display); font-style: italic; font-weight: 500;
+  font-size: 58px; line-height: 1.1;
+}
+.tc-overlay .hw-page-body { display: flex; flex-direction: column; gap: 12px; }
+.tc-overlay .hw-page-body p { margin: 0; font-size: 34px; line-height: 1.38; }
+.tc-overlay .hw-page-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-top: auto;
+  padding-top: 14px; border-top: 3px dashed rgba(185, 151, 102, 0.85);
+}
+.tc-overlay .hw-page-count { font-size: 24px; color: rgba(42, 33, 48, 0.72); min-width: 220px; }
+.tc-overlay .hw-page-foot .tc-button[data-variant="ghost"] { min-width: 220px; text-align: right; }
+.tc-overlay .hw-turn { display: inline-flex; align-items: center; gap: 14px; }
+
+/* ── Stub scenes and the kit page ──────────────────────────────────────── */
+.tc-overlay .hw-stub { display: grid; place-items: center; }
+.tc-overlay .hw-stub .hw-note { min-width: 720px; }
+.tc-overlay .hw-stub .hw-menu { margin-top: 22px; }
+.tc-overlay .hw-stub-tag { font-size: 22px; color: rgba(42, 33, 48, 0.7); }
+.tc-overlay .hw-map-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+
+.tc-overlay .hw-kit { padding: 30px 60px; box-sizing: border-box; display: grid;
+  grid-template-columns: 1fr 1fr 1fr; gap: 16px 44px; align-content: start; overflow-y: auto; }
+.tc-overlay .hw-kit h2 {
+  grid-column: 1 / -1; margin: 0; font-family: var(--tc-font-display); font-style: italic;
+  font-weight: 500; font-size: 50px; color: #f6e6bd;
+}
+.tc-overlay .hw-kit section { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.tc-overlay .hw-kit h4 {
+  margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase;
+  color: rgba(234, 220, 189, 0.75);
+}
+
+/* ── Comfort ───────────────────────────────────────────────────────────── */
+.tc-overlay[data-reduced-motion] *, .tc-overlay[data-reduced-motion] *::before, .tc-overlay[data-reduced-motion] *::after {
+  animation: none !important; transition: none !important;
+}
+.tc-overlay .hw-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+`;
+
+let injected: WeakSet<Document> | undefined;
+
+/** Inject the game stylesheet once per document (`createGame({ styles })`). */
+export function ensureGameStyles(doc: Document = document): void {
+  injected ??= new WeakSet();
+  if (injected.has(doc)) return;
+  injected.add(doc);
+  const el = doc.createElement('style');
+  el.dataset.hw = 'game';
+  el.textContent = toFrameUnits(scaleFontSizes(CSS));
+  doc.head.append(el);
+}
+
+/** `n` design px as a CSS length on the frame's layers (for inline styles). */
+export const dpx = (n: number): string => `calc(${n} * var(--tc-unit, 1px))`;

@@ -1,0 +1,147 @@
+/**
+ * The game ctx (contract C6): the engine ctx plus the game's own services. Every scene factory
+ * receives it. Built once in main.ts by `createGameCtx(engine, SCENES)`.
+ */
+
+import type { CreateGameOptions, EngineCtx } from '@thunderclap-engine/engine';
+import type { Scene } from '@thunderclap-engine/engine/core';
+import { isReducedMotion, watchReducedMotion } from '@thunderclap-engine/engine/platform';
+import type { Frame } from '@thunderclap-engine/engine/render';
+import { applyTextScale } from '@thunderclap-engine/engine/ui';
+import { line } from '../content/lines';
+import { createPanels, type Panels } from '../ui/panels';
+import { ensureGameStyles } from '../ui/styles';
+import { THEME } from '../ui/theme';
+import { type Action, BINDINGS, BUTTON_KEYS } from './actions';
+import { GameFlow, type SceneFactories } from './flow';
+import { createGameSave, type GameSave, SAVE_GAME_ID } from './save';
+import { SettingsController } from './settings';
+
+export const GAME_TITLE = 'Hearthwild';
+export const DESIGN = { width: 1920, height: 1080 } as const;
+
+export type HwEngine = EngineCtx<Action, GameSave, GameCtx>;
+export type GameScene = Scene<GameCtx, Frame>;
+export type Scenes = SceneFactories<GameScene, GameCtx>;
+
+/**
+ * The art seam (contract C5, art workstream): `createArt(ctx)`. Typed loosely until it merges;
+ * scenes test `ctx.art` and fall back to their own DOM and CSS when it is null.
+ */
+export type ArtLike = Record<string, unknown>;
+
+/** The audio seam (contract C8, story-audio workstream): `createGameAudio(ctx)`. */
+export interface GameAudioLike {
+  sfx(name: string, opts?: unknown): void;
+  music(mood: string): void;
+}
+
+export interface GameCtx extends HwEngine {
+  /** Owns every scene change and every progress write. */
+  readonly flow: GameFlow<GameScene>;
+  readonly settings: SettingsController;
+  /** Pause, settings, how to play. */
+  readonly panels: Panels;
+  /** Set by boot when the art module is present; null until then (and without it). */
+  art: ArtLike | null;
+  /**
+   * The game's sounds, when the audio module is present. Named `sound` because the engine ctx
+   * already has `audio` (the mixer). Prefer `sfx()` and `music()` below: they are safe without it.
+   */
+  sound: GameAudioLike | null;
+  /** Play a named sound; nothing happens while the audio module is absent. */
+  sfx(name: string, opts?: unknown): void;
+  /** Set the music mood; nothing happens while the audio module is absent. */
+  music(mood: string): void;
+}
+
+/** `createGame` options shared by the game and its tests. */
+export function engineOptions(
+  root: HTMLElement,
+  extra: { forceUnsupported?: boolean } = {},
+): CreateGameOptions<Action, GameSave> {
+  return {
+    root,
+    title: GAME_TITLE,
+    design: DESIGN,
+    save: (host) => createGameSave({ host }),
+    mixerKey: SAVE_GAME_ID,
+    styles: (doc) => ensureGameStyles(doc),
+    theme: THEME,
+    input: { bindings: BINDINGS, buttonKeys: BUTTON_KEYS },
+    ...extra,
+  };
+}
+
+/** Seconds after the pause panel closes during which the pause action is ignored. */
+const PAUSE_COOLDOWN = 0.25;
+
+export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
+  const { ui, input, save, stack, hooks } = engine;
+
+  const settings = new SettingsController(save, {
+    systemReducedMotion: () => isReducedMotion(),
+    apply: (e) => {
+      ui.root.toggleAttribute('data-reduced-motion', e.reducedMotion);
+      applyTextScale(ui.root, e.textScale, (t) => ui.setTheme(t));
+    },
+  });
+  watchReducedMotion(() => settings.apply());
+
+  // Prompt glyphs follow the last-used device: CSS shows the matching half of every keyGlyph.
+  const syncDevice = () => {
+    ui.root.dataset.device = input.lastDevice === 'gamepad' ? 'gamepad' : 'keys';
+  };
+  input.on('device', syncDevice);
+  syncDevice();
+
+  const ctx = Object.assign(engine, {
+    settings,
+    art: null,
+    sound: null,
+    sfx(name: string, opts?: unknown) {
+      ctx.sound?.sfx(name, opts);
+    },
+    music(mood: string) {
+      ctx.sound?.music(mood);
+    },
+  }) as GameCtx;
+
+  const flow = new GameFlow<GameScene>(stack, save, (name, params) => scenes[name](ctx, params));
+  const panels = createPanels(ctx);
+  Object.assign(ctx, { flow, panels });
+
+  let pauseCooldown = 0;
+  panels.onPauseClosed(() => {
+    pauseCooldown = PAUSE_COOLDOWN;
+  });
+  hooks.update = (dt) => {
+    flow.tick(dt);
+    if (pauseCooldown > 0) pauseCooldown -= dt;
+    else if (
+      !ui.stack.hasModal &&
+      flow.state !== null &&
+      flow.state !== 'title' &&
+      input.pressed('pause')
+    ) {
+      panels.pause();
+    }
+  };
+  hooks.hide = () => flow.commit();
+
+  settings.apply();
+  return ctx;
+}
+
+/** Tell the player about save trouble, show the title, start the loop. */
+export function startGame(ctx: GameCtx): void {
+  if (!ctx.save.persistent) {
+    ctx.ui.toasts.show(line('shell.toast.noStorage'), { tone: 'warn', duration: 9000 });
+  } else if (ctx.save.status.loadResult === 'recovered') {
+    ctx.ui.toasts.show(line('shell.toast.recovered'), { tone: 'warn', duration: 9000 });
+  }
+  // Keys go to the canvas until a scene focuses something of its own (the title does).
+  ctx.surface.canvas.focus();
+  ctx.flow.start();
+  ctx.loop.start();
+}
