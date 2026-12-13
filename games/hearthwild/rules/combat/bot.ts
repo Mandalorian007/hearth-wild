@@ -373,6 +373,26 @@ function avoid(bot: Bot, s: CombatState, input: CombatInput, speed: number): voi
 /** How wide the bot walks round the way out while there is still something to gather. */
 const EXIT_BERTH = 100;
 
+/** How far out of its way (px, there and back) the bot goes for a gather spot before the fight is done. */
+const DETOUR = 520;
+
+/** The nearest untaken node that is hardly a detour on the way to (gx, gy), or -1. */
+function spotOnTheWay(s: CombatState, gx: number, gy: number): number {
+  const t = s.traveller;
+  const direct = Math.hypot(gx - t.x, gy - t.y);
+  let best = -1;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < s.nodes.length; i++) {
+    const n = s.nodes[i]!;
+    if (n.taken) continue;
+    const d = Math.hypot(n.x - t.x, n.y - t.y);
+    if (d + Math.hypot(gx - n.x, gy - n.y) - direct > DETOUR || d >= bestD) continue;
+    best = i;
+    bestD = d;
+  }
+  return best;
+}
+
 /** Nothing to fight: follow the path, gather, give the ring back, leave. */
 function wander(bot: Bot, s: CombatState, input: CombatInput): void {
   const t = s.traveller;
@@ -419,6 +439,18 @@ function wander(bot: Bot, s: CombatState, input: CombatInput): void {
   } else if (s.pathMarker) {
     gx = s.pathMarker.x;
     gy = s.pathMarker.y;
+    // Goods lie along the way: a spot that is hardly a detour is taken in passing.
+    // (On a glade: a Warden's ground is walked as it always was.)
+    const node = bot.gather && s.stage.ground === 'glade' ? spotOnTheWay(s, gx, gy) : -1;
+    if (node >= 0) {
+      gx = s.nodes[node]!.x;
+      gy = s.nodes[node]!.y;
+      stopAt = Math.min(65, GATHER.reach - 25);
+      if (Math.hypot(gx - t.x, gy - t.y) <= stopAt) {
+        input.interact = true;
+        return;
+      }
+    }
   } else {
     return;
   }
