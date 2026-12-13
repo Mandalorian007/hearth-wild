@@ -47,8 +47,11 @@ export type UpgradeState = 'ready' | 'short' | 'locked' | 'making' | 'earned';
 export type UpgradeGives =
   'strike' | 'flame' | 'pack' | 'store' | 'makes' | 'lamps' | 'new' | 'hearth' | 'slot' | 'mastery';
 
-/** When a step will be done, in the words the player is told: never seconds (craft-r7). */
-export type UpgradeWhen = 'minute1' | 'minute2' | 'nightfall' | 'morning' | 'tomorrow';
+/**
+ * When a step will be done, in the words the player is told: never seconds (craft-r7). `home`
+ * is never given by the rules: a page says it where the clock waits (the opening, the road).
+ */
+export type UpgradeWhen = 'minute1' | 'minute2' | 'nightfall' | 'morning' | 'tomorrow' | 'home';
 
 /** One thing the next hearth level opens, by name. */
 export type UpgradeOpens =

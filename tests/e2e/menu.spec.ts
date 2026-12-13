@@ -93,6 +93,78 @@ async function expectNoFrost(page: Page): Promise<void> {
   expect(cold).toEqual([]);
 }
 
+interface HearthHook {
+  state(): {
+    stock: Record<string, number>;
+    gear: Record<string, number>;
+    gearQueue: { gear: string }[];
+    loadout: (string | null)[];
+    buildings: { kind: string; level: number }[];
+  };
+  changed(): void;
+}
+type Stock = Record<string, number>;
+
+/** A later day at the hearth (dev build): the first visit done, Twigjack home, this in the store. */
+async function laterDay(page: Page, stock: Stock): Promise<void> {
+  await boot(page, DEV_URL);
+  await page.evaluate(() => {
+    const ctx = (
+      window as unknown as {
+        __hw: {
+          save: {
+            update(
+              fn: (d: {
+                progress: { tutorialDone: boolean; freed: string[]; befriended: string[] };
+              }) => void,
+            ): void;
+            flush(): void;
+          };
+        };
+      }
+    ).__hw;
+    ctx.save.update((d) => {
+      d.progress.tutorialDone = true;
+      d.progress.freed = ['highDraught'];
+      d.progress.befriended = ['twigjack'];
+    });
+    ctx.save.flush();
+  });
+  await boot(page, `${DEV_URL}?scene=hearth`);
+  await expect(screen(page, 'hearth')).toHaveAttribute('data-lit', '1');
+  await page.evaluate((have) => {
+    const hook = (window as unknown as { __hwHearth: HearthHook }).__hwHearth;
+    Object.assign(hook.state().stock, have);
+    hook.changed();
+  }, stock);
+}
+
+const hearthState = (page: Page): Promise<ReturnType<HearthHook['state']>> =>
+  page.evaluate(() =>
+    JSON.parse(
+      JSON.stringify((window as unknown as { __hwHearth: HearthHook }).__hwHearth.state()),
+    ),
+  );
+
+const pageBody = (page: Page, id: string): Locator => menu(page).locator(`[data-page="${id}"]`);
+const up = (page: Page, id: string): Locator => menu(page).locator(`.hw-up[data-up="${id}"]`);
+
+/** Everything the player can press in the book is inside the screen. */
+async function expectFits(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  const sheet = await menu(page).boundingBox();
+  expect(sheet).not.toBeNull();
+  expect(sheet?.x ?? -1).toBeGreaterThanOrEqual(0);
+  expect(sheet?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((sheet?.x ?? 0) + (sheet?.width ?? 0)).toBeLessThanOrEqual((size?.width ?? 0) + 0.5);
+  expect((sheet?.y ?? 0) + (sheet?.height ?? 0)).toBeLessThanOrEqual((size?.height ?? 0) + 0.5);
+  // Nothing in the page is wider than the page: it scrolls one way only.
+  const wide = await menu(page)
+    .locator('.hw-frame-page')
+    .evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(wide).toBeLessThanOrEqual(1);
+}
+
 test.describe('the menu, by keys at 1280×720', () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
@@ -229,6 +301,80 @@ test.describe('the menu, by keys at 1280×720', () => {
     await tap(page, 'Escape');
     await expect(page.locator('.tc-panel')).toHaveCount(0);
     await expect(screen(page, 'expedition')).toBeVisible();
+  });
+
+  test('Gear: what you wear cannot be pressed; "Start it" turns its row to being made', async ({
+    page,
+  }) => {
+    await laterDay(page, { wood: 9, fibre: 2 });
+    await tap(page, 'Escape');
+    // The first page, the first time: Gear.
+    await expect(selected(page)).toHaveText(/Gear/);
+    const gear = pageBody(page, 'gear');
+    const wear = gear.locator('[data-box="wear"]');
+    await expect(wear).toContainText('You wear');
+    await expect(wear.locator('[data-wear="staff"]')).toContainText('Untempered staff');
+    await expect(wear.locator('[data-wear="staff"]')).toContainText('Strike hits for 12');
+    await expect(wear.locator('[data-wear="cloak"]')).toContainText('Flame 100');
+    await expect(wear.locator('[data-wear="pack"]')).toContainText('Holds 4');
+    await expect(wear).toContainText('Flame is how much harm you can take.');
+    // Have and can make are two boxes; nothing in the first can be pressed.
+    await expect(wear.locator('button, [role="button"], a, input')).toHaveCount(0);
+    const make = gear.locator('[data-box="make"]');
+    await expect(make).toContainText('Can be made');
+    const staff = up(page, 'gear:staff');
+    await expect(staff).toHaveAttribute('data-state', 'ready');
+    await expect(staff).toContainText('Bound staff');
+    await expect(staff).toContainText('Strike hits for 14 (now 12)');
+    await expect(staff).toContainText('9 of 6');
+    // The focus opens on the first thing that can be done.
+    const start = staff.getByRole('button', { name: 'Start it: Bound staff' });
+    await expect(start).toBeFocused();
+    // A row that cannot be started has no button, and says the one thing in the way.
+    const pack = up(page, 'gear:pack');
+    await expect(pack.locator('button')).toHaveCount(0);
+    await expect(pack).toContainText('Not yet');
+    await expectNoFrost(page);
+    await expectFits(page);
+    await shot(page, 'menus-r8/1280-keys-gear');
+
+    await page.keyboard.press('Enter');
+    await expect(staff).toHaveAttribute('data-state', 'making');
+    await expect(staff.locator('button')).toHaveCount(0);
+    await expect(staff).toContainText('Strike will hit for 14');
+    await expect(make.getByRole('button', { name: /Start it/ })).toHaveCount(0);
+    await expectFocusInBook(page);
+    const s = await hearthState(page);
+    expect(s.gearQueue.map((q) => q.gear)).toEqual(['staff']);
+    expect(s.stock.wood).toBe(3);
+    await shot(page, 'menus-r8/1280-keys-gear-making');
+
+    // On the road the same page is read only: what is being made at home, and no button.
+    await tap(page, 'Escape');
+    await expect(menu(page)).toHaveCount(0);
+    // The hearth keeps what was started (it saves within a second of the book closing).
+    type Kept = { __hw: { flow: { hearth(): { gearQueue: unknown[] } }; save: { flush(): void } } };
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as Kept).__hw.flow.hearth().gearQueue.length),
+      )
+      .toBe(1);
+    await page.evaluate(() => (window as unknown as Kept).__hw.save.flush());
+    await boot(page, `${DEV_URL}?scene=expedition`);
+    await expect(screen(page, 'expedition')).toBeVisible();
+    await tap(page, 'Escape');
+    await expect(menu(page)).toHaveAttribute('data-place', 'road');
+    await expect(selected(page)).toHaveText(/Gear/);
+    const away = pageBody(page, 'gear');
+    await expect(away.locator('[data-box="wear"]')).toContainText('Untempered staff');
+    await expect(away.locator('[data-box="making"]')).toContainText('Being made at home');
+    await expect(away.locator('[data-box="making"]')).toContainText('Bound staff');
+    await expect(away.locator('[data-box="making"]')).toContainText('when you come home');
+    await expect(away.locator('button')).toHaveCount(0);
+    await expect(menu(page).getByRole('tab')).toHaveCount(3);
+    await expect(action(page, 'walk-home')).toHaveText('Walk home to the hearth');
+    await expectNoFrost(page);
+    await shot(page, 'menus-r8/1280-keys-road-gear');
   });
 
   test('the map has no menu: Esc walks back to the hearth', async ({ page }) => {

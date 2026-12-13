@@ -12,6 +12,7 @@ import { KEEPER_DEFS } from '../content/keepers';
 import { line } from '../content/lines';
 import type { GameCtx } from '../game/ctx';
 import type { StageResult } from '../game/flow';
+import { homePages, roadPages, sceneHost } from '../scenes/hearth/menu';
 import { button, glyphPair, openPanel } from './kit';
 import {
   inkIcon,
@@ -172,6 +173,9 @@ export function createPanels(ctx: GameCtx): Panels {
     };
     const state = ctx.flow.state;
     const away = state === 'expedition' || state === 'befriend';
+    // The hearth's own pages: the scene's, or (until it hands them over) built here from the
+    // hearth scene the book opens over.
+    const under = ctx.stack.top;
     let asking: PanelHandle | null = null;
     /** "Walk home?": asked here, once, over the book. Any answer but yes goes back to play. */
     const askWalkHome = () => {
@@ -229,10 +233,17 @@ export function createPanels(ctx: GameCtx): Panels {
         }
       },
       enter() {
-        const provider = away ? undefined : providers[providers.length - 1];
+        const provider = providers.at(-1);
+        const host = away || provider ? null : sceneHost(ctx, under);
         menu = openMenu(ctx, {
           place: away ? 'road' : 'home',
-          pages: provider?.(),
+          pages: away
+            ? roadPages(ctx)
+            : provider
+              ? provider()
+              : host
+                ? homePages(ctx, host)
+                : undefined,
           // On the road the book opens where it is safe; at home, where it was last read.
           page: page ?? (away ? undefined : (lastPage ?? undefined)),
           walkHome: away ? askWalkHome : undefined,
