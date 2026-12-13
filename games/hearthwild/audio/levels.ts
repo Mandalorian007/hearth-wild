@@ -75,6 +75,9 @@ export const WEIGHT_OF: Record<SfxName, Weight> = {
   gatherDone: 'action',
   haulDrop: 'action',
   startle: 'action',
+  roadGrit: 'action',
+  roadHiss: 'action',
+  roadClank: 'action',
   // small signs and buttons
   gather: 'soft',
   curious: 'soft',

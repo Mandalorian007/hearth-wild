@@ -230,6 +230,7 @@ class ExpeditionScene implements GameScene {
   private pShut = '';
   private pWait = '';
   private pLight = '';
+  private pBank = '';
   private pGate = '';
   private pNextMeadow = '';
   private pNextOn = '';
@@ -395,6 +396,17 @@ class ExpeditionScene implements GameScene {
     }
     return best;
   };
+
+  /** A kiln plate whose kiln has already banked itself (the glade is freed): nothing to offer. */
+  private spentPlate(i: number): boolean {
+    const def = this.s.stage.stones?.[i];
+    if (def?.skin !== 'kilnPlate' || !def.pulse) return false;
+    const pulses = this.s.stage.pulses;
+    if (!pulses) return false;
+    for (let j = 0; j < pulses.length; j++)
+      if (pulses[j]!.id === def.pulse) return this.s.pulses[j]?.stopped ?? false;
+    return false;
+  }
 
   /**
    * The traveller's way to a world point, for a tap to walk (published as `hwWayTo`): 0 when
@@ -1003,7 +1015,11 @@ class ExpeditionScene implements GameScene {
       case 'stoneLit':
         fx.add(FX.warm, e.x, e.y - 60, 0.7, 120);
         fx.add(FX.motes, e.x, e.y - 60, 0.6, 5);
-        ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.9 });
+        // A kiln banked is iron going down, then the small flame of the ember kept behind it.
+        if (e.skin === 'kilnPlate') {
+          ctx.sfx('roadClank', { pan: this.pan(e.x) });
+          ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.45, delay: 0.12 });
+        } else ctx.sfx('lampsOn', { pan: this.pan(e.x), gain: 0.9 });
         break;
       case 'gateOpening':
         ctx.sfx('buildKnock', { pan: this.pan(e.x), rate: 0.8, gain: 0.7 });
@@ -1016,17 +1032,21 @@ class ExpeditionScene implements GameScene {
         // Heard only where it can be seen: a breath in before the gust, a draw before the swell.
         const p = s.stage.pulses?.[e.pulse];
         if (!p || Math.hypot(p.shape.x - t.x, p.shape.y - t.y) > 1100) break;
+        // Each thing warns in its own voice, and lands in another (never the same one bent):
+        // air in, then a gust; a draw, then the swell; the cold tone, then the spark; grit, then
+        // the stone; steam, then the roar.
         if (e.kind === 'wind')
           ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.5, gain: 0.35 });
         else if (e.kind === 'wave')
           ctx.sfx('gather', { pan: this.pan(p.shape.x), rate: 0.6, gain: 0.5 });
         else if (e.kind === 'bolt')
           ctx.sfx('telegraph', { pan: this.pan(p.shape.x), rate: 1.8, gain: 0.4 });
-        else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln')
-          ctx.sfx(e.kind === 'stone' ? 'stoneSkin' : 'flameLow', {
+        else if (e.kind === 'stone') ctx.sfx('roadGrit', { pan: this.pan(p.shape.x), gain: 0.8 });
+        else if (e.kind === 'vent' || e.kind === 'kiln')
+          ctx.sfx('roadHiss', {
             pan: this.pan(p.shape.x),
-            rate: e.kind === 'stone' ? 0.7 : 1.5,
-            gain: e.kind === 'kiln' ? 0.18 : 0.35,
+            rate: e.kind === 'kiln' ? 0.8 : 1,
+            gain: e.kind === 'kiln' ? 0.5 : 0.8,
           });
         break;
       }
@@ -1034,20 +1054,20 @@ class ExpeditionScene implements GameScene {
         const p = s.stage.pulses?.[e.pulse];
         if (!p || (!e.hit && Math.hypot(p.shape.x - t.x, p.shape.y - t.y) > 1100)) break;
         if (e.kind === 'wind') {
-          ctx.sfx('sidestep', { pan: this.pan(p.shape.x), rate: 0.38, gain: e.hit ? 0.9 : 0.5 });
+          ctx.sfx('galeStep', { pan: this.pan(p.shape.x), rate: 0.6, gain: e.hit ? 0.6 : 0.35 });
           if (e.hit) this.teachOnce('expedition.lesson.wind');
         } else if (e.kind === 'wave') {
           ctx.sfx('tideWall', { pan: this.pan(p.shape.x), rate: 0.8, gain: e.hit ? 0.7 : 0.4 });
           if (e.hit) this.teachOnce('expedition.lesson.wave');
         } else if (e.kind === 'bolt') {
-          ctx.sfx('telegraphLand', { pan: this.pan(p.shape.x), rate: 1.7, gain: e.hit ? 1 : 0.55 });
+          ctx.sfx('chainSpark', { pan: this.pan(p.shape.x), rate: 0.8, gain: e.hit ? 0.8 : 0.45 });
           if (e.hit) this.teachOnce('expedition.lesson.bolt');
         } else if (e.kind === 'stone' || e.kind === 'vent' || e.kind === 'kiln') {
           if (e.kind !== 'kiln' || e.hit)
-            ctx.sfx(e.kind === 'stone' ? 'telegraphLand' : 'flameLow', {
+            ctx.sfx(e.kind === 'stone' ? 'stoneSkin' : 'kilnBreath', {
               pan: this.pan(p.shape.x),
-              rate: e.kind === 'stone' ? 0.6 : 0.9,
-              gain: e.hit ? 0.9 : 0.45,
+              rate: e.kind === 'stone' ? 0.7 : e.kind === 'vent' ? 1.25 : 0.9,
+              gain: e.hit ? 0.8 : 0.4,
             });
           if (e.hit) this.teachOnce(`expedition.lesson.${e.kind}`);
         }
@@ -1832,6 +1852,7 @@ class ExpeditionScene implements GameScene {
       this.pShut = line(this.hasWarden ? 'expedition.exit.warden' : 'expedition.exit.notYet');
       this.pWait = line('expedition.exit.gather');
       this.pLight = line('expedition.prompt.light', { key: '{key}' });
+      this.pBank = line('expedition.prompt.bank', { key: '{key}' });
       this.pGate = line(
         this.s.stage.edge === 'works' ? 'expedition.exit.door' : 'expedition.exit.lamps',
       );
@@ -1894,7 +1915,7 @@ class ExpeditionScene implements GameScene {
     let lampD = Number.POSITIVE_INFINITY;
     if (lampsLive) {
       for (let i = 0; i < lamps.length; i++) {
-        if (s.stones[i]?.lit) continue;
+        if (s.stones[i]?.lit || this.spentPlate(i)) continue;
         const d = Math.hypot(lamps[i]!.x - t.x, lamps[i]!.y - t.y);
         if (d <= GATHER.reach && d < lampD) lampD = d;
       }
@@ -1910,9 +1931,12 @@ class ExpeditionScene implements GameScene {
       for (let i = 0; i < lamps.length; i++) {
         const st = lamps[i]!;
         if (s.stones[i]?.lit || Math.hypot(st.x - t.x, st.y - t.y) > GATHER.reach) continue;
+        if (this.spentPlate(i)) continue;
         // Lit out of turn, they have just gone out: the rule stands here before the offer.
         if (this.hintT > 0 && this.hintId === 'expedition.order.wrong') break;
-        hud.prompt('light', 'interact', this.pLight, 'lantern');
+        // A kiln's plate is not a lamp: the hold banks the kiln, and the words say so.
+        const bank = st.skin === 'kilnPlate';
+        hud.prompt(bank ? 'bank' : 'light', 'interact', bank ? this.pBank : this.pLight, 'lantern');
         return;
       }
       // A shut hedge, stood at: what opens it.

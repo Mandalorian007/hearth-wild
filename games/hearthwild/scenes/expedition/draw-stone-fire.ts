@@ -45,8 +45,11 @@ function drawStone(stage: Stage, def: PulseDef, st: PulseState, time: number, ca
   if (sh.kind !== 'circle') return;
   const { x, y, r } = sh;
   const g = stage.ground;
-  g.dab(x, y, r * 0.96, r * 0.96, INK, 0.16, 0.35);
-  g.ring(x, y, r, r, INK, 3, 9, 13, 0, 0.4);
+  // Quiet for good (the glade is freed): the rubble lies there, and no ring marks a fall to come.
+  if (!st.stopped) {
+    g.dab(x, y, r * 0.96, r * 0.96, INK, 0.16, 0.35);
+    g.ring(x, y, r, r, INK, 3, 9, 13, 0, 0.4);
+  }
   for (let i = 0; i < 7; i++) {
     const a = hash(x, y, i) * 6.283;
     const d = r * (0.25 + 0.6 * hash(x, y, i + 9));
@@ -154,6 +157,15 @@ function drawKiln(stage: Stage, def: PulseDef, st: PulseState, time: number, cal
   g.dab(x, y - 6, 62, 54, INK, 0.9);
   g.dab(x, y - 8, 56, 48, BRICK, 1);
   g.dab(x - 14, y - 24, 22, 12, CREAM, 0.15);
+  if (st.stopped) {
+    // Banked: an iron door is down over its mouth, a line of ember behind it, and no frost
+    // anywhere. Its reach is not drawn, because it has none now.
+    g.rect(x, y + 4, 40, 26, INK, 0.95, 2, 5);
+    g.rect(x, y + 4, 32, 18, IRON, 1, 2, 4);
+    g.rect(x, y + 4, 22, 3, GOLD, calm ? 0.8 : 0.7 + 0.15 * Math.sin(time * 2.2 + x), 1, 2);
+    stage.light(x, y - 4, 150, 'warm', 0.4);
+    return;
+  }
   g.ring(x, y, r, r, FROST, 2, 5, 18, 0, 0.22);
   if (st.phase !== 'on') return;
   const a = st.a;

@@ -121,6 +121,21 @@ describe('vents (Cinder Steps)', () => {
     expect(q.telegraphs).toHaveLength(0);
     expect(lost(q)).toBe(0);
   });
+
+  it('a freed glade says so at once: every stone, vent and kiln is stopped for good, with no warning after', () => {
+    const s = field({ pulses: [V(), fall('f', 1000, 850), kiln('k', 1000, 500, 0)] });
+    run(s, 1);
+    expect(s.pulses.some((p) => p.stopped)).toBe(false);
+    s.status = 'cleared';
+    const ev = run(s, 12);
+    for (const p of s.pulses) {
+      expect(p.stopped).toBe(true);
+      expect(p.phase).toBe('idle');
+    }
+    // Nothing is heard to gather or to land in a glade that is safe.
+    expect(ofType(ev, 'pulseWarn')).toHaveLength(0);
+    expect(ofType(ev, 'hurt')).toHaveLength(0);
+  });
 });
 
 describe('the turning kiln (Cinder Steps)', () => {

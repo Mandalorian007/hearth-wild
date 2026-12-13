@@ -68,6 +68,10 @@ export const GAME_SFX = [
   'supper',
   'lampsOn',
   'rankUp',
+  // the road's own ground (the warn of a thing; what lands is a blessing's element voice)
+  'roadGrit',
+  'roadHiss',
+  'roadClank',
   // befriending
   'curious',
   'trustUp',
@@ -777,6 +781,77 @@ const SFX: Record<SfxName, Recipe> = {
   },
 
   // ------------------------------------------------------------------ the hearth
+
+  // ------------------------------------------------------------------ the road
+
+  /** A stone is coming loose overhead: grit trickles down, quicker and quicker, over a low stir. */
+  roadGrit: {
+    bus: 'sfx',
+    level: 0.23,
+    vary: 80,
+    maxVoices: 2,
+    render: () => {
+      const len = 0.65;
+      const grit = filter(crackle(len, 260, 171, 0.008), 'bandpass', glide(1100, 1900, len), 0.9);
+      const stir = filter(noise(len, 172, 'brown'), 'lowpass', 320);
+      // Pressed together, so the many small clicks carry as one trickle and none stands out.
+      const both = saturate(
+        mix([
+          [grit, 1],
+          [stir, 0.5],
+        ]),
+        6,
+      );
+      return shape(both, [
+        [0, 0],
+        [0.2, 0.3],
+        [len - 0.05, 1],
+        [len, 0],
+      ]);
+    },
+  },
+
+  /** A vent or a kiln draws breath: steam gathering under iron, rising to the edge of a roar. */
+  roadHiss: {
+    bus: 'sfx',
+    level: 0.34,
+    vary: 60,
+    maxVoices: 2,
+    render: () => {
+      const len = 0.7;
+      const steam = whoosh(len, glide(700, 2600, len), 173, 1.3);
+      const under = filter(noise(len, 174, 'brown'), 'lowpass', glide(180, 520, len));
+      const sum = mix([
+        [steam, 1],
+        [under, 0.9],
+      ]);
+      tremolo(sum, glide(9, 22, len), 0.25);
+      return shape(sum, [
+        [0, 0],
+        [0.3, 0.35],
+        [len - 0.04, 1],
+        [len, 0],
+      ]);
+    },
+  },
+
+  /** A kiln banked: its iron plate goes down, and the fire behind it is shut in. */
+  roadClank: {
+    bus: 'sfx',
+    level: 0.3,
+    vary: 40,
+    maxVoices: 2,
+    render: () =>
+      room(
+        mix([
+          [decay(osc(0.3, 'sine', glide(210, 120, 0.08)), 0.001, 0.07), 1, 0],
+          [decay(fm(0.35, 430, 3.1, 1.2), 0.001, 0.06), 0.45, 0],
+          [decay(filter(noise(0.1, 175), 'bandpass', 2400, 1), 0.0005, 0.012), 0.35, 0],
+          [wood(150, 176, 0.25, 0.06), 0.7, 0.09],
+        ]),
+        SMALL_ROOM,
+      ),
+  },
 
   /** A keeper at work on a plan: one knock of a mallet. */
   buildKnock: {

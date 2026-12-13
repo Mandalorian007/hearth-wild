@@ -71,6 +71,11 @@ export function stepPulses(s: CombatState, dt: number): void {
   for (let i = 0; i < defs.length; i++) {
     const def = defs[i]!;
     const st = s.pulses[i]!;
+    // A freed glade is quiet, and says so at once: stones, vents and kilns rest for good the
+    // moment the last pack is finished (a bolt lifts its own warning first; wind and water only
+    // push, and go on).
+    if (!st.stopped && s.status !== 'active' && def.kind !== 'bolt' && PULSE_KINDS[def.kind].harm)
+      st.stopped = true;
     if (st.stopped) {
       st.phase = 'idle';
       st.u = 0;

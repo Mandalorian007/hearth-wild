@@ -1615,6 +1615,10 @@ test.describe('stone and fire', () => {
     // Round to the lamp at its foot, and hold Use while the breath is elsewhere.
     await walkTo(page, 420, 760, 40);
     await walkTo(page, 560, 770, 30);
+    // At its plate the offer is the kiln's own, not a lamp's (once the lesson has had its say).
+    await expect(root).toHaveAttribute('data-prompt', 'bank', { timeout: 20_000 });
+    await expect(page.locator('.tc-overlay .hw-prompt')).toContainText('to bank the kiln');
+    await shot(page, 'road-polish-r8/kiln-plate');
     await expect(async () => {
       await page.keyboard.down('KeyE');
       try {
