@@ -20,7 +20,7 @@
  */
 
 import { chapterSequence, turnSequence } from '../content/lines/story';
-import type { HearthState } from '../rules/hearth';
+import { addKeeper, type HearthState } from '../rules/hearth';
 import {
   addPlayTime,
   chooseEnding,
@@ -237,6 +237,7 @@ export class GameFlow<S> {
   toHearth(woke = false): void {
     this.expedition = null;
     this.befriending = null;
+    this.seatKeepers();
     this.go('hearth', { tutorial: !this.save.get().progress.tutorialDone, woke });
   }
 
@@ -375,11 +376,33 @@ export class GameFlow<S> {
 
   // ── befriend and homecoming ─────────────────────────────────────────────────────────────
 
-  /** The keeper trusts the player: the region is free and everyone goes home. */
-  finishBefriend(): void {
+  /** Berries in the pack on the road right now: what the last stage left, or what the kit holds. */
+  berries(): number {
+    const data = this.save.get();
+    const carried = data.run?.carry?.berries;
+    return Math.max(0, Math.floor(carried ?? kitFromSave(data.hearth, data.progress).berries));
+  }
+
+  /**
+   * The keeper trusts the player: the region is free and everyone goes home. `berriesSpent` is
+   * what the meadow offered (`rules/befriend`): it comes out of the pack the traveller carries,
+   * as far as the pack goes; past that the meadow's own bush paid, which is free, so an attempt
+   * can always start. The homecoming puts that many berries fewer back on the shelf.
+   */
+  finishBefriend(result?: { berriesSpent: number }): void {
     const region = this.befriending;
     if (!region || this.current !== 'befriend') return;
+    const spent = Math.min(this.berries(), Math.max(0, Math.floor(result?.berriesSpent ?? 0)));
     this.mutate((d) => {
+      if (spent > 0) {
+        // Straight to a waiting keeper there is no carry yet: the pack is as it left the hearth.
+        const kit = d.run?.carry ? null : kitFromSave(d.hearth, d.progress);
+        const carry: Carry = d.run?.carry
+          ? { ...d.run.carry }
+          : { flame: kit?.maxFlame ?? 0, berries: kit?.berries ?? 0, tonics: kit?.tonics ?? 0 };
+        carry.berries -= spent;
+        d.run = { ...(d.run ?? newRun(region)), carry };
+      }
       d.progress = freeRegion(d.progress, region);
     });
     this.comeHome('keeper', KEEPER_OF_REGION[region]);
@@ -543,6 +566,27 @@ export class GameFlow<S> {
         keeper: result.keeper,
       }),
     );
+  }
+
+  /**
+   * Every befriended keeper lives at the hearth. The homecoming seats a new keeper
+   * (`applyHomecoming`); this is the repair for a save where the two disagree (an old save, a
+   * dev jump), done here so the hearth scene always loads a hearth that matches the story.
+   */
+  private seatKeepers(): void {
+    const data = this.save.get();
+    const befriended = data.progress.befriended;
+    if (befriended.length === 0) return;
+    const state = hearthFrom(data.hearth);
+    let seated = false;
+    for (const id of befriended) {
+      if (state.keepers.some((k) => k.id === id)) continue;
+      if (addKeeper(state, id).ok) seated = true;
+    }
+    if (seated)
+      this.mutate((d) => {
+        d.hearth = state;
+      });
   }
 
   private mutate(fn: (draft: SaveData) => undefined): void {

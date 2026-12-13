@@ -1,0 +1,753 @@
+/**
+ * Steps for playing the game the way a hand does, shared by the long specs: walking at the
+ * hearth by its published positions, the chores a player does at home, a road played by the
+ * rules bot, the meadow by real keys.
+ *
+ * Everything reads what the scenes publish on their screen roots (`data-*`), the same facts a
+ * player sees. The walking loop is the one from hearth.spec.ts.
+ */
+import { expect, type Locator, type Page } from '@playwright/test';
+import { action, panel, screen, tap } from './helpers';
+
+// ── What is on the page ─────────────────────────────────────────────────────────────────────
+
+export type Where =
+  | 'homecoming'
+  | 'story'
+  | 'expedition'
+  | 'befriend'
+  | 'ending'
+  | 'map'
+  | 'hearth'
+  | 'title'
+  | 'none';
+
+/** The thing the player is looking at: the top page, panel or scene. */
+export async function where(page: Page): Promise<Where> {
+  return page.evaluate(() => {
+    if (document.querySelector('.tc-panel.hw-homecoming-panel')) return 'homecoming';
+    for (const name of ['story', 'expedition', 'befriend', 'ending', 'map', 'hearth', 'title']) {
+      const el = document.querySelector<HTMLElement>(`.hw-screen[data-screen="${name}"]`);
+      if (el && !el.hidden) return name;
+    }
+    return 'none';
+  }) as Promise<Where>;
+}
+
+/** Wait until the player is looking at one of `names`; says which. */
+export async function waitWhere(
+  page: Page,
+  names: readonly Where[],
+  timeout = 30_000,
+): Promise<Where> {
+  let at: Where = 'none';
+  await expect
+    .poll(
+      async () => {
+        at = await where(page);
+        return names.includes(at);
+      },
+      { timeout, message: `waiting for ${names.join(' | ')}` },
+    )
+    .toBe(true);
+  return at;
+}
+
+// ── The saved game (dev build: `window.__hw`) ───────────────────────────────────────────────
+
+export interface SavedGame {
+  freed: string[];
+  befriended: string[];
+  stages: Record<string, number>;
+  ending: string | null;
+  falls: number;
+  beats: string[];
+  run: { destination: string; light: number; carry: unknown } | null;
+  hearth: {
+    day: number;
+    light: number;
+    rank: number;
+    slots: number;
+    keepers: string[];
+    loadout: (string | null)[];
+    pack: { berries: number; tonics: number };
+    stock: Record<string, number>;
+    built: string[];
+  } | null;
+}
+
+/** Read the save as it stands (the hearth scene's live state is flushed on every change). */
+export async function saved(page: Page): Promise<SavedGame> {
+  return page.evaluate(() => {
+    type Raw = {
+      progress: {
+        freed: string[];
+        befriended: string[];
+        stages: Record<string, number>;
+        ending: string | null;
+        stats: { falls: number };
+        beats: string[];
+      };
+      run: { destination: string; light: number; carry: unknown } | null;
+      hearth: {
+        day: number;
+        light: number;
+        rank: number;
+        slots: number;
+        keepers: { id: string }[];
+        loadout: (string | null)[];
+        pack: { berries: number; tonics: number };
+        stock: Record<string, number>;
+        buildings: { kind: string; built: boolean }[];
+      } | null;
+    };
+    const hw = (window as unknown as { __hw: { save: { get(): Raw } } }).__hw;
+    const live = (window as unknown as { __hwHearth?: { state(): Raw['hearth'] } }).__hwHearth;
+    const d = hw.save.get();
+    const h = live?.state() ?? d.hearth;
+    return {
+      freed: [...d.progress.freed],
+      befriended: [...d.progress.befriended],
+      stages: { ...d.progress.stages },
+      ending: d.progress.ending,
+      falls: d.progress.stats.falls,
+      beats: [...d.progress.beats],
+      run: d.run
+        ? { destination: d.run.destination, light: d.run.light, carry: d.run.carry }
+        : null,
+      hearth: h
+        ? {
+            day: h.day,
+            light: h.light,
+            rank: h.rank,
+            slots: h.slots,
+            keepers: h.keepers.map((k) => k.id),
+            loadout: [...h.loadout],
+            pack: { ...h.pack },
+            stock: { ...h.stock },
+            built: h.buildings.filter((b) => b.built).map((b) => b.kind),
+          }
+        : null,
+    };
+  });
+}
+
+// ── Dev switches in the query (read by a scene when it starts) ──────────────────────────────
+
+/**
+ * Set or clear a query switch without loading the page again. The expedition and the meadow
+ * read `bot` and `seed` when they start, so this chooses who plays the next scene.
+ */
+export async function setQuery(page: Page, key: string, value: string | null): Promise<void> {
+  await page.evaluate(
+    ([k, v]) => {
+      const url = new URL(location.href);
+      if (v === null) url.searchParams.delete(k as string);
+      else url.searchParams.set(k as string, v);
+      history.replaceState(history.state, '', url);
+    },
+    [key, value] as const,
+  );
+}
+
+/**
+ * Let the bot's fights run `pace` sim steps a frame instead of one (dev build). Only a stage
+ * the bot holds is hurried: the sim is fixed-step and the bot reads the sim, so the fight is
+ * the same fight, only sooner. Everything played by hand runs in real time.
+ * Call before the first `goto`; it survives reloads.
+ */
+export async function hurryBot(page: Page, pace: number): Promise<void> {
+  if (pace <= 1) return;
+  await page.addInitScript((n) => {
+    type Top = { update(dt: number): void };
+    type Hw = {
+      stack: { top?: Top; transitioning: boolean };
+      ui: { stack: { hasModal: boolean } };
+    };
+    const tick = (): void => {
+      const hw = (window as unknown as { __hw?: Hw }).__hw;
+      const fight = document.querySelector(
+        '.hw-screen[data-screen="expedition"][data-bot="1"][data-scene="play"]',
+      );
+      if (hw && fight && !hw.ui.stack.hasModal) {
+        const top = hw.stack.top;
+        for (let i = 1; i < n && top && hw.stack.top === top && !hw.stack.transitioning; i++) {
+          top.update(1 / 60);
+        }
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, pace);
+}
+
+// ── Walking at the hearth ───────────────────────────────────────────────────────────────────
+
+export const hearthHud = (page: Page): Locator => screen(page, 'hearth');
+
+export async function hearthFact(page: Page, key: string): Promise<string> {
+  return (await hearthHud(page).getAttribute(`data-${key}`)) ?? '';
+}
+
+export async function hearthPoint(page: Page, key: string): Promise<[number, number] | null> {
+  const raw = await hearthFact(page, key);
+  if (!raw) return null;
+  const [x, y] = raw.split(',').map(Number);
+  return [x ?? 0, y ?? 0];
+}
+
+const KEYS = ['w', 'a', 's', 'd'] as const;
+
+/**
+ * Walk toward a point (or the objective's gold marker) until `done` says so. Steers by the
+ * hero's published position, eight ways, the way a hand on WASD does. Returns whether it got
+ * there; `must` makes not getting there a failure.
+ */
+export async function walk(
+  page: Page,
+  target: [number, number] | 'goal',
+  done: () => Promise<boolean>,
+  seconds = 14,
+  must = true,
+): Promise<boolean> {
+  const held = new Set<string>();
+  const set = async (key: string, on: boolean): Promise<void> => {
+    if (on === held.has(key)) return;
+    if (on) {
+      held.add(key);
+      await page.keyboard.down(key);
+    } else {
+      held.delete(key);
+      await page.keyboard.up(key);
+    }
+  };
+  const until = Date.now() + seconds * 1000;
+  let last = '';
+  let stuckSince = 0;
+  let aroundUntil = 0;
+  let turn = false;
+  try {
+    while (Date.now() < until) {
+      if (await done()) return true;
+      const hero = await hearthPoint(page, 'hero');
+      const to = target === 'goal' ? await hearthPoint(page, 'goal') : target;
+      if (hero && to) {
+        const dx = to[0] - hero[0];
+        const dy = to[1] - hero[1];
+        // Something solid in the way (a nest, a bush): step round it, as a player would.
+        const now = Date.now();
+        const at = `${hero[0]},${hero[1]}`;
+        if (at !== last) {
+          last = at;
+          stuckSince = now;
+        } else if (held.size > 0 && now - stuckSince > 500 && now > aroundUntil) {
+          aroundUntil = now + 700;
+          turn = !turn;
+        }
+        if (now < aroundUntil) {
+          const sideways = Math.abs(dy) >= Math.abs(dx);
+          await set('d', sideways && turn);
+          await set('a', sideways && !turn);
+          await set('s', !sideways && turn);
+          await set('w', !sideways && !turn);
+        } else {
+          await set('d', dx > 45);
+          await set('a', dx < -45);
+          await set('s', dy > 45);
+          await set('w', dy < -45);
+        }
+      }
+      await page.waitForTimeout(60);
+    }
+  } finally {
+    for (const key of KEYS) await set(key, false);
+  }
+  const ok = await done();
+  if (must) {
+    const at = `hero ${await hearthFact(page, 'hero')}, prompt "${await hearthFact(page, 'prompt')}"`;
+    expect(ok, `walked to ${String(target)} in ${seconds}s (${at})`).toBe(true);
+  }
+  return ok;
+}
+
+export const promptIs =
+  (page: Page, kind: string): (() => Promise<boolean>) =>
+  async () =>
+    (await hearthFact(page, 'prompt')) === kind;
+
+export const nearPoint =
+  (page: Page, x: number, y: number, r: number): (() => Promise<boolean>) =>
+  async () => {
+    const hero = await hearthPoint(page, 'hero');
+    return hero !== null && Math.hypot(hero[0] - x, hero[1] - y) < r;
+  };
+
+/** Where the hearthstone and the road sign stand (scenes/hearth/world.ts). */
+export const HEARTHSTONE: [number, number] = [0, 100];
+export const ROAD_SIGN: [number, number] = [0, 1320];
+/** In front of the store shelf the hearth starts with. */
+export const STORE: [number, number] = [450, 150];
+
+// ── The first visit ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * The hearth's first visit by real keys: carry the flame, light the hearthstone, pick berries,
+ * strike the Hollow, take the road. Ends with the map open. `beat` is called at each step.
+ */
+export async function playFirstVisit(
+  page: Page,
+  beat: (name: string) => Promise<unknown> = async () => {},
+): Promise<void> {
+  const hud = hearthHud(page);
+  await expect(hud).toHaveAttribute('data-step', 'carryFlame');
+  await beat('first-visit-start');
+  await walk(page, 'goal', promptIs(page, 'hearthstone'));
+  await expect(hud).toHaveAttribute('data-step', 'lightHearthstone');
+  await page.keyboard.down('e');
+  await expect(hud).toHaveAttribute('data-lit', '1');
+  await page.keyboard.up('e');
+  await expect(hud).toHaveAttribute('data-step', 'pickBerries');
+  await beat('first-visit-lit');
+
+  for (let i = 0; i < 8 && (await hearthFact(page, 'step')) === 'pickBerries'; i++) {
+    await walk(
+      page,
+      'goal',
+      async () =>
+        (await hearthFact(page, 'prompt')) === 'node' ||
+        (await hearthFact(page, 'step')) !== 'pickBerries',
+    );
+    if ((await hearthFact(page, 'step')) !== 'pickBerries') break;
+    await tap(page, 'e');
+    await page.waitForTimeout(800);
+  }
+  await expect(hud).toHaveAttribute('data-step', 'strikeHollow');
+
+  await page.waitForTimeout(600);
+  const foe = await hearthPoint(page, 'goal');
+  expect(foe, 'the first Hollow is marked').not.toBeNull();
+  if (!foe) return;
+  await walk(page, foe, nearPoint(page, foe[0], foe[1], 190));
+  await beat('first-visit-hollow');
+  for (let i = 0; i < 24 && (await hearthFact(page, 'step')) === 'strikeHollow'; i++) {
+    await tap(page, 'j');
+    await page.waitForTimeout(330);
+  }
+  await expect(hud).toHaveAttribute('data-step', 'takeRoad');
+
+  await walk(page, 'goal', promptIs(page, 'sign'), 20);
+  await beat('first-visit-road');
+  await tap(page, 'e');
+  await expect(screen(page, 'map')).toBeVisible();
+}
+
+// ── Chores at home ──────────────────────────────────────────────────────────────────────────
+
+/** Close whatever hearth panel is open. */
+async function closePanel(page: Page): Promise<void> {
+  const close = page.locator('.tc-panel [data-action="close"]');
+  for (let i = 0; i < 3 && (await close.count()) > 0; i++) {
+    await close.first().click();
+    await page.waitForTimeout(150);
+  }
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
+}
+
+/** Walk to the hearthstone and open it. */
+export async function openHearthstone(page: Page): Promise<void> {
+  await page.waitForTimeout(400);
+  await walk(page, HEARTHSTONE, promptIs(page, 'hearthstone'), 25);
+  await tap(page, 'e');
+  await expect(panel(page, 'hw-hearthstone-panel')).toBeVisible();
+}
+
+/**
+ * At the hearthstone: carry every blessing on the bench that a slot has room for. Returns the
+ * blessings set. Leaves the panel open.
+ */
+export async function carryBlessings(page: Page): Promise<string[]> {
+  const set: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const go = page.locator('.tc-panel [data-action^="carry-"]:not([disabled])').first();
+    if ((await go.count()) === 0) break;
+    const id = ((await go.getAttribute('data-action')) ?? '').replace('carry-', '');
+    await go.click();
+    set.push(id);
+    await page.waitForTimeout(150);
+  }
+  return set;
+}
+
+/** Rest at the hearthstone until morning and read the morning report. The panel must be open. */
+export async function restUntilMorning(page: Page): Promise<void> {
+  await action(page, 'rest').click();
+  await expect(panel(page, 'hw-morning-panel')).toBeVisible({ timeout: 20_000 });
+  await action(page, 'done').click();
+  await expect(panel(page, 'hw-morning-panel')).toHaveCount(0);
+}
+
+/** Places to try a plan, in order (world px; clear of the hearthstone, the store and the bushes). */
+const PLAN_SPOTS: readonly [number, number][] = [
+  [-450, 420],
+  [450, 480],
+  [-750, 150],
+  [-150, 700],
+  [300, 760],
+  [-600, -450],
+  [-900, 600],
+  [750, -300],
+  [0, -600],
+  [900, 300],
+  [-1050, -150],
+  [600, 1000],
+];
+
+/** Carry the plan in hand to the first spot it fits and set it down. False if nowhere took it. */
+async function setDownHere(page: Page, from: number): Promise<boolean> {
+  const fits = async () => (await hearthFact(page, 'fits')) === '1';
+  for (let k = 0; k < PLAN_SPOTS.length; k++) {
+    const spot = PLAN_SPOTS[(from + k) % PLAN_SPOTS.length];
+    if (!spot) continue;
+    if (!(await walk(page, spot, fits, 10, false))) continue;
+    await tap(page, 'Enter');
+    await page.waitForTimeout(300);
+    if ((await hearthFact(page, 'placing')) === '') return true;
+  }
+  // Put the plan away.
+  await tap(page, 'Backspace');
+  return false;
+}
+
+/** What the chores did, for the spec to assert on and to print. */
+export interface Chores {
+  steps: string[];
+  carried: string[];
+  built: number;
+  packed: boolean;
+  gaveUp: string | null;
+}
+
+/**
+ * Do what the objective chip asks until it says to take the road: raise a nest, gather for
+ * it, carry the new blessing, fill the pack, read the ledger. This is the attentive player's
+ * visit, driven only by the chip (`data-step`) and the gold marker (`data-goal`).
+ */
+export async function followChip(page: Page, budget = 14): Promise<Chores> {
+  const out: Chores = { steps: [], carried: [], built: 0, packed: false, gaveUp: null };
+  let nest = 0;
+  let same = 0;
+  let before = '';
+  for (let i = 0; i < budget; i++) {
+    // The hearth ignores keys for a moment after a panel closes, so a held key does not leak.
+    await page.waitForTimeout(400);
+    const step = await hearthFact(page, 'step');
+    out.steps.push(step);
+    same = step === before ? same + 1 : 0;
+    before = step;
+    if (same >= 3) {
+      out.gaveUp = step;
+      break;
+    }
+    if (step === 'takeRoad' || step === 'stay') break;
+    if (step === 'openPlans') {
+      await tap(page, 'b');
+      await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+      const plan = action(page, 'plan-nest');
+      if ((await plan.count()) === 0 || !(await plan.isEnabled())) {
+        await closePanel(page);
+        out.gaveUp = 'openPlans';
+        break;
+      }
+      await plan.click();
+      await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+    } else if (step === 'placePlan') {
+      const placed = await setDownHere(page, nest);
+      nest += 1;
+      if (!placed) {
+        out.gaveUp = 'placePlan';
+        break;
+      }
+    } else if (step === 'raisePlan') {
+      if (!(await walk(page, 'goal', promptIs(page, 'site'), 25, false))) {
+        out.gaveUp = 'raisePlan';
+        break;
+      }
+      await page.keyboard.down('e');
+      await expect
+        .poll(async () => (await hearthFact(page, 'step')) !== 'raisePlan', { timeout: 60_000 })
+        .toBe(true);
+      await page.keyboard.up('e');
+      out.built += 1;
+    } else if (step === 'gatherFor' || step === 'pickForPack') {
+      const found = await walk(
+        page,
+        'goal',
+        async () =>
+          (await hearthFact(page, 'prompt')) === 'node' ||
+          (await hearthFact(page, 'step')) !== step,
+        20,
+        false,
+      );
+      if (found && (await hearthFact(page, 'prompt')) === 'node') {
+        await tap(page, 'e');
+        await page.waitForTimeout(900);
+        same = 0;
+      }
+    } else if (step === 'chooseBlessing' || step === 'carryBlessing') {
+      if ((await page.locator('.tc-panel.hw-hearthstone-panel').count()) === 0) {
+        await openHearthstone(page);
+      }
+      out.carried.push(...(await carryBlessings(page)));
+      await closePanel(page);
+    } else if (step === 'fillPack') {
+      if (!(await walk(page, 'goal', promptIs(page, 'store'), 25, false))) {
+        out.gaveUp = 'fillPack';
+        break;
+      }
+      await tap(page, 'e');
+      await expect(panel(page, 'hw-store-panel')).toBeVisible();
+      const fill = action(page, 'pack-fill');
+      if (await fill.isEnabled()) {
+        await fill.click();
+        out.packed = true;
+      }
+      await closePanel(page);
+    } else if (step === 'openLedger') {
+      await tap(page, 'Tab');
+      await expect(panel(page, 'hw-ledger-panel')).toBeVisible();
+      await closePanel(page);
+    } else {
+      out.gaveUp = step;
+      break;
+    }
+  }
+  return out;
+}
+
+/**
+ * What the homecoming page and the ledger ask for and the chip does not: set down one work
+ * building the store can pay for (Plans, B). Returns the building set down, or null.
+ */
+export async function setDownWork(page: Page, from = 3): Promise<string | null> {
+  await page.waitForTimeout(400);
+  await tap(page, 'b');
+  await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+  // A keeper with no work comes first: prefer a kind of building the hearth does not have yet.
+  const have = new Set((await saved(page)).hearth?.built ?? []);
+  const plans = page.locator(
+    '.tc-panel [data-action^="plan-"]:not([disabled]):not([data-action="plan-nest"])',
+  );
+  const kinds = await plans.evaluateAll((els) =>
+    els.map((el) => (el.getAttribute('data-action') ?? '').replace('plan-', '')),
+  );
+  if (kinds.length === 0) {
+    await closePanel(page);
+    return null;
+  }
+  const kind = kinds.find((k) => !have.has(k)) ?? kinds[0]!;
+  const plan = action(page, `plan-${kind}`);
+  await plan.click();
+  await expect(panel(page, 'hw-plans-panel')).toHaveCount(0);
+  return (await setDownHere(page, from)) ? kind : null;
+}
+
+/** In Plans: take every upgrade the store can pay for. Returns how many. */
+export async function upgradeBuildings(page: Page): Promise<number> {
+  await page.waitForTimeout(400);
+  await tap(page, 'b');
+  await expect(panel(page, 'hw-plans-panel')).toBeVisible();
+  let n = 0;
+  for (let i = 0; i < 4; i++) {
+    const up = page.locator('.tc-panel [data-action^="upgrade-"]:not([disabled])').first();
+    if ((await up.count()) === 0) break;
+    await up.click();
+    n += 1;
+    await page.waitForTimeout(200);
+  }
+  await closePanel(page);
+  return n;
+}
+
+/**
+ * At the open hearthstone: ask for every piece of gear the store can pay for (staff, cloak,
+ * pack). Returns what was asked for. Leaves the hearthstone panel closed.
+ */
+export async function askForGear(page: Page): Promise<string[]> {
+  const asked: string[] = [];
+  const open = action(page, 'open-gear');
+  if ((await open.count()) === 0 || !(await open.isEnabled())) {
+    await closePanel(page);
+    return asked;
+  }
+  await open.click();
+  await expect(panel(page, 'hw-gear-panel')).toBeVisible();
+  for (let i = 0; i < 3; i++) {
+    const go = page.locator('.tc-panel [data-action^="gear-"]:not([disabled])').first();
+    if ((await go.count()) === 0) break;
+    asked.push(((await go.getAttribute('data-action')) ?? '').replace('gear-', ''));
+    await go.click();
+    await page.waitForTimeout(200);
+  }
+  await closePanel(page);
+  return asked;
+}
+
+/** Walk to the store shelf and fill the pack from it. True if the pack took something. */
+export async function fillPackAtStore(page: Page): Promise<boolean> {
+  await page.waitForTimeout(400);
+  if (!(await walk(page, STORE, promptIs(page, 'store'), 25, false))) return false;
+  await tap(page, 'e');
+  await expect(panel(page, 'hw-store-panel')).toBeVisible();
+  const fill = action(page, 'pack-fill');
+  const can = (await fill.count()) > 0 && (await fill.isEnabled());
+  if (can) await fill.click();
+  await closePanel(page);
+  return can;
+}
+
+/** Walk to the road sign and open the map. */
+export async function takeRoad(page: Page): Promise<void> {
+  await expect(page.locator('.tc-panel')).toHaveCount(0);
+  await page.waitForTimeout(400);
+  await walk(page, ROAD_SIGN, promptIs(page, 'sign'), 40);
+  await tap(page, 'e');
+  await expect(screen(page, 'map')).toBeVisible();
+}
+
+// ── The road ────────────────────────────────────────────────────────────────────────────────
+
+/** Read the open story chapter to its last page and close it. Says which chapter it was. */
+export async function readOpenChapter(page: Page): Promise<string> {
+  const story = screen(page, 'story');
+  await expect(story).toBeVisible();
+  const chapter = (await story.getAttribute('data-chapter')) ?? '';
+  const here = page.locator(`.hw-screen[data-screen="story"][data-chapter="${chapter}"]`);
+  for (let i = 0; i < 14; i++) {
+    const turn = here.locator('[data-action="turn-page"]');
+    const last = (await turn.textContent()) === 'Close the chapter';
+    await turn.click();
+    if (last) break;
+  }
+  await expect(here).toHaveCount(0);
+  return chapter;
+}
+
+export interface StageNote {
+  stage: number;
+  /** Flame when the stage began and when it ended (cleared or fell). */
+  flameIn: number;
+  flameOut: number;
+  status: string;
+  seconds: number;
+}
+
+/**
+ * Watch one stage the bot plays, to its end. Returns how it went; the page is then on whatever
+ * came next (the next stage, the meadow, the last page, or home after a fall).
+ */
+export async function watchStage(page: Page, timeoutMs: number): Promise<StageNote> {
+  const root = screen(page, 'expedition');
+  await expect(root).toHaveAttribute('data-status', 'active', { timeout: 30_000 });
+  await expect(root).toHaveAttribute('data-bot', '1');
+  const stage = Number(await root.getAttribute('data-stage'));
+  const t0 = Date.now();
+  const flameIn = Number(await root.getAttribute('data-flame'));
+  let flameOut = flameIn;
+  let status = 'active';
+  await expect
+    .poll(
+      async () => {
+        const now = await page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+          return el
+            ? {
+                status: el.dataset.status ?? '',
+                stage: el.dataset.stage ?? '',
+                flame: el.dataset.flame ?? '',
+              }
+            : null;
+        });
+        if (!now) return true;
+        if (Number(now.stage) !== stage) return true;
+        if (now.flame !== '') flameOut = Number(now.flame);
+        if (now.status !== 'active') status = now.status;
+        return false;
+      },
+      { timeout: timeoutMs, intervals: [250], message: `stage ${stage} ends` },
+    )
+    .toBe(true);
+  if (status !== 'fell') status = 'cleared';
+  return { stage, flameIn, flameOut, status, seconds: (Date.now() - t0) / 1000 };
+}
+
+export interface MeadowNote {
+  keeper: string;
+  startles: number;
+  seconds: number;
+}
+
+/** The keeper's meadow by real keys: walk up, hold to offer, let go when it startles. */
+export async function playMeadow(
+  page: Page,
+  beat: (name: string) => Promise<unknown> = async () => {},
+): Promise<MeadowNote> {
+  const root = screen(page, 'befriend');
+  await expect(root).toBeVisible();
+  const keeper = (await root.getAttribute('data-keeper')) ?? '';
+  const mood = () => root.getAttribute('data-mood').catch(() => null);
+  const t0 = Date.now();
+  await page.keyboard.down('KeyD');
+  await expect(root).toHaveAttribute('data-near', '', { timeout: 20_000 });
+  await page.keyboard.up('KeyD');
+
+  let startles = 0;
+  let shown = false;
+  const end = Date.now() + 170_000;
+  while (Date.now() < end) {
+    if ((await root.count()) === 0) break;
+    const now = await mood();
+    if (now === 'friends' || now === null) break;
+    if (now === 'calm') {
+      await page.keyboard.down('KeyE');
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector('.hw-screen[data-screen="befriend"]');
+          return el?.getAttribute('data-mood') !== 'calm';
+        },
+        undefined,
+        { timeout: 60_000 },
+      );
+      if (!shown) {
+        shown = true;
+        await beat(`meadow-${keeper}`);
+      }
+    } else {
+      startles += 1;
+      await page.keyboard.up('KeyE');
+      await expect(root).not.toHaveAttribute('data-mood', 'startled', { timeout: 20_000 });
+    }
+  }
+  await page.keyboard.up('KeyE');
+  // Friends: the banner shows, then the flow takes everyone home.
+  await expect(root).toHaveCount(0, { timeout: 20_000 });
+  return { keeper, startles, seconds: (Date.now() - t0) / 1000 };
+}
+
+/** The open homecoming page: how the traveller came home and what the page says. */
+export async function readHomecoming(
+  page: Page,
+): Promise<{ kind: string; headline: string; text: string }> {
+  const sheet = panel(page, 'hw-homecoming-panel');
+  await expect(sheet).toBeVisible({ timeout: 30_000 });
+  const home = sheet.locator('.hw-home');
+  return {
+    kind: (await home.getAttribute('data-kind')) ?? '',
+    headline: (await sheet.locator('[data-role="headline"]').textContent()) ?? '',
+    text: (await sheet.textContent()) ?? '',
+  };
+}
+
+export async function closeHomecomingPage(page: Page): Promise<void> {
+  await action(page, 'close-homecoming').click();
+  await expect(panel(page, 'hw-homecoming-panel')).toHaveCount(0);
+}

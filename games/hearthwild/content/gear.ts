@@ -72,7 +72,7 @@ export const GEAR_DEFS: Record<GearId, readonly GearLevelDef[]> = {
       value: 6,
     },
     {
-      cost: { wood: 10, fibre: 8, ingots: 4 },
+      cost: { wood: 8, fibre: 8, berries: 20 },
       effort: 60,
       maker: 'twigjack',
       at: 'storeShelf',

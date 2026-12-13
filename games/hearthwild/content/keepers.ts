@@ -43,14 +43,14 @@ export const JOB_DEFS: Record<JobId, JobDef> = {
   },
   planting: {
     site: 'gardenBed',
-    outputs: [{ res: 'berries', perDay: 5 }],
+    outputs: [{ res: 'berries', perDay: 4 }],
     inputs: {},
     need: 0.8,
     needLow: 0.8,
   },
   gathering: {
     site: null,
-    outputs: [{ res: 'berries', perDay: 8 }],
+    outputs: [{ res: 'berries', perDay: 7 }],
     inputs: {},
     need: 0.96,
     needLow: 0.4,
