@@ -30,12 +30,23 @@ export const action = (page: Page, id: string): Locator => page.locator(`[data-a
 export const panel = (page: Page, className: string): Locator =>
   page.locator(`.tc-panel.${className}`);
 
-/** Title → New story → both prologue pages → the hearth stub (tutorial). */
+/** Turn pages until the open story chapter closes. */
+export async function readStory(page: Page): Promise<void> {
+  const story = screen(page, 'story');
+  for (let i = 0; i < 12 && (await story.count()) > 0; i++) {
+    const turn = action(page, 'turn-page');
+    const last = (await turn.textContent()) === 'Close the chapter';
+    await turn.click();
+    if (last) break;
+  }
+  await expect(story).toHaveCount(0);
+}
+
+/** Title → New story → the prologue pages → the hearth stub (tutorial). */
 export async function startStory(page: Page): Promise<void> {
   await action(page, 'new-story').click();
   await expect(screen(page, 'story')).toBeVisible();
-  await action(page, 'turn-page').click();
-  await action(page, 'turn-page').click();
+  await readStory(page);
   await expect(stub(page, 'hearth')).toBeVisible();
 }
 

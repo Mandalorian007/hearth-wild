@@ -54,7 +54,7 @@ export function button(
   return tcButton(
     label,
     () => {
-      ctx.sfx('uiConfirm');
+      ctx.sfx('confirm');
       onClick();
     },
     opts,
@@ -194,7 +194,7 @@ export interface PanelSpec {
  * it, arrows and the pad move between its controls.
  */
 export function openPanel(ctx: GameCtx, spec: PanelSpec): PanelHandle {
-  ctx.sfx('uiChip');
+  ctx.sfx('chip');
   return ctx.ui.stack.push({
     title: spec.title,
     content: spec.content,

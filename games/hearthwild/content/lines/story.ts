@@ -408,3 +408,26 @@ export function turnSequence(region: RegionId): StorySequenceId | null {
 export function wardenLines(region: RegionId): { before: StoryLineId; after: StoryLineId } {
   return { before: `story.warden.${region}.before`, after: `story.warden.${region}.after` };
 }
+
+// ------------------------------------------------------------- shell pickup
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = STORY;
+
+/** A page as the story reader takes it: the page plus a stable id for tests and the DOM. */
+export type ReaderPage = StoryPage & { id: string };
+
+const readerPages = (name: string, pages: readonly StoryPage[]): ReaderPage[] =>
+  pages.map((p, i) => ({ ...p, id: `${name}.${i + 1}` }));
+
+/**
+ * Every sequence by name for the story reader (`scenes/story/pages.ts`), plus the two names the
+ * flow uses for the endings: `mend` (warm) and `keep` (cold).
+ */
+export const STORY_PAGES: Record<string, ReaderPage[]> = {
+  ...Object.fromEntries(
+    Object.entries(STORY_SEQUENCES).map(([name, pages]) => [name, readerPages(name, pages)]),
+  ),
+  mend: readerPages('mend', STORY_SEQUENCES.endingWarm),
+  keep: readerPages('keep', STORY_SEQUENCES.endingCold),
+};

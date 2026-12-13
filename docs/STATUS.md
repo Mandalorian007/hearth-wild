@@ -12,8 +12,10 @@ _Updated by the PM._
 | economy | 1.5 | ws/economy | 🏃 reconcile combat yields ↔ hearth costs, campaign test, kit derivation |
 | rules-combat | 1 | ws/rules-combat | ✅ merged: bot wins all 20 stages on seeds 1–8; balance is bot-only (flame left high, light 7–29 per stage), loot/kit tables to align with hearth costs |
 | shell | 1 | ws/shell | ✅ merged (`a5d99f7`): 42 unit, 29 e2e; fonts bundled after (D-011) |
-| story-audio | 1 | ws/story-audio | 🏃 |
+| story-audio | 1 | ws/story-audio | ✅ merged and wired (lines registry, story reader pages, typed `ctx.sfx`/`ctx.music`, `?scene=audio`); audio is measured, not yet listened to |
 
 ## Notes
 - This machine exports `NODE_ENV=production`: run `NODE_ENV=development pnpm dev` for dev routes.
 - Open from shell: gamepad paths untested on a real pad; Linux e2e flags unverified; volume sliders lack a readout (wave 3 polish).
+- Ringworks has 2 stages in combat content; `rules/progress.ts` assumes 3 everywhere (`STAGES_PER_DESTINATION`). Journey (wave 2) makes it per destination.
+- The flow only plays `prologue`, `mend`, `keep`; chapter/turn/ringworks/credits sequences exist in `content/lines/story.ts` and are wired by journey (wave 2).

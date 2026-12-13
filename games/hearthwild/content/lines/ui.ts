@@ -384,3 +384,6 @@ export function fmt(text: string, params?: Readonly<Record<string, string | numb
     name in params ? String(params[name]) : whole,
   );
 }
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = UI;

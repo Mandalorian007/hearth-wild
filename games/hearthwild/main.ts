@@ -57,6 +57,7 @@ const first = (mods: Record<string, Loader>): Loader | undefined => Object.value
 // instead of a build error.
 const ART = first(import.meta.glob('./art/index.ts'));
 const AUDIO = first(import.meta.glob('./audio/index.ts'));
+const AUDIO_SCENE = first(import.meta.glob('./scenes/_dev/audio-scene.ts'));
 const GALLERY = first(
   import.meta.glob(['./scenes/_dev/gallery.ts', './scenes/_dev/gallery/index.ts']),
 );
@@ -119,7 +120,7 @@ async function devRoute(ctx: GameCtx, query: URLSearchParams): Promise<boolean> 
       await devModuleScene(ctx, GALLERY, ['createGalleryScene', 'createGallery', 'default']),
     );
   }
-  if (name === 'audio') return open(await devModuleScene(ctx, AUDIO, ['createAudioScene']));
+  if (name === 'audio') return open(await devModuleScene(ctx, AUDIO_SCENE, ['createAudioScene']));
   if (!isSceneName(name)) return false;
 
   const dest = (query.get('dest') ?? 'highDraught') as DestinationId;

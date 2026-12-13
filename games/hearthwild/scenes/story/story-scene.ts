@@ -31,7 +31,9 @@ export class StoryScene implements GameScene {
   private done = false;
 
   private plate!: HTMLElement;
+  private kicker!: HTMLElement;
   private heading!: HTMLElement;
+  private sub!: HTMLElement;
   private body!: HTMLElement;
   private count!: HTMLElement;
   private turn!: HTMLButtonElement;
@@ -54,7 +56,9 @@ export class StoryScene implements GameScene {
     screen.element.dataset.chapter = this.params.chapter;
 
     this.plate = h('div', { class: 'hw-plate', 'aria-hidden': 'true' });
+    this.kicker = h('p', { class: 'hw-page-kicker' });
     this.heading = h('h2', null);
+    this.sub = h('p', { class: 'hw-page-sub' });
     this.body = h('div', { class: 'hw-page-body' });
     this.count = h('span', { class: 'hw-page-count' });
     this.turn = button(ctx, '', () => this.next(), { variant: 'primary' });
@@ -67,7 +71,9 @@ export class StoryScene implements GameScene {
         'article',
         { class: 'hw-page', 'aria-live': 'polite' },
         this.plate,
+        this.kicker,
         this.heading,
+        this.sub,
         this.body,
         h(
           'div',
@@ -118,7 +124,12 @@ export class StoryScene implements GameScene {
     if (art) this.plate.append(art);
     this.heading.textContent = page.title ? line(page.title) : '';
     this.heading.hidden = !page.title;
+    this.kicker.textContent = page.kicker ? line(page.kicker) : '';
+    this.kicker.hidden = !page.kicker;
+    this.sub.textContent = page.sub ? line(page.sub) : '';
+    this.sub.hidden = !page.sub;
     this.body.replaceChildren(...page.body.map((id) => h('p', null, line(id))));
+    if (page.closing) this.body.append(h('p', { class: 'hw-page-closing' }, line(page.closing)));
     this.count.textContent = line('shell.story.page', { n: index + 1, total: this.pages.length });
     this.turn.textContent = line(last ? 'shell.story.last' : 'shell.story.turn');
   }

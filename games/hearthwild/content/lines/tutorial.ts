@@ -225,3 +225,6 @@ export const TUTORIAL_PARAMS: Partial<Record<TutorialLineId, Readonly<Record<str
   'tutorial.prompt.blessing': { blessing: 'blessing name' },
   'tutorial.objective.breakRing': { element: 'element name, lower case ("wind")' },
 };
+
+/** Registry pickup (content/lines/index.ts globs for `LINES`). */
+export const LINES: Record<string, string> = TUTORIAL;

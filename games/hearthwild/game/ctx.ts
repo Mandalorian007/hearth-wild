@@ -8,6 +8,7 @@ import type { Scene } from '@thunderclap-engine/engine/core';
 import { isReducedMotion, watchReducedMotion } from '@thunderclap-engine/engine/platform';
 import type { Frame } from '@thunderclap-engine/engine/render';
 import { applyTextScale } from '@thunderclap-engine/engine/ui';
+import type { GameAudio, Mood, SfxName, SfxOptions } from '../audio';
 import { line } from '../content/lines';
 import { createPanels, type Panels } from '../ui/panels';
 import { ensureGameStyles } from '../ui/styles';
@@ -31,10 +32,7 @@ export type Scenes = SceneFactories<GameScene, GameCtx>;
 export type ArtLike = Record<string, unknown>;
 
 /** The audio seam (contract C8, story-audio workstream): `createGameAudio(ctx)`. */
-export interface GameAudioLike {
-  sfx(name: string, opts?: unknown): void;
-  music(mood: string): void;
-}
+export type GameAudioLike = GameAudio;
 
 export interface GameCtx extends HwEngine {
   /** Owns every scene change and every progress write. */
@@ -50,9 +48,9 @@ export interface GameCtx extends HwEngine {
    */
   sound: GameAudioLike | null;
   /** Play a named sound; nothing happens while the audio module is absent. */
-  sfx(name: string, opts?: unknown): void;
+  sfx(name: SfxName, opts?: SfxOptions): void;
   /** Set the music mood; nothing happens while the audio module is absent. */
-  music(mood: string): void;
+  music(mood: Mood | null): void;
 }
 
 /** `createGame` options shared by the game and its tests. */
@@ -99,10 +97,10 @@ export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
     settings,
     art: null,
     sound: null,
-    sfx(name: string, opts?: unknown) {
+    sfx(name: SfxName, opts?: SfxOptions) {
       ctx.sound?.sfx(name, opts);
     },
-    music(mood: string) {
+    music(mood: Mood | null) {
       ctx.sound?.music(mood);
     },
   }) as GameCtx;

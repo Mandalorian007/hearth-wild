@@ -271,6 +271,9 @@ const CSS = /* css */ `
   margin: 0; font-family: var(--tc-font-display); font-style: italic; font-weight: 500;
   font-size: 58px; line-height: 1.1;
 }
+.tc-overlay .hw-page-kicker { margin: 0; font-size: 22px; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(42, 33, 48, 0.66); }
+.tc-overlay .hw-page-sub { margin: -6px 0 0; font-size: 26px; font-style: italic; color: rgba(42, 33, 48, 0.72); }
+.tc-overlay .hw-page-closing { font-family: var(--tc-font-display, serif); font-style: italic; font-size: 36px; padding-top: 8px; }
 .tc-overlay .hw-page-body { display: flex; flex-direction: column; gap: 12px; }
 .tc-overlay .hw-page-body p { margin: 0; font-size: 34px; line-height: 1.38; }
 .tc-overlay .hw-page-foot {

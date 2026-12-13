@@ -11,8 +11,14 @@ export interface StoryPage {
   id: string;
   /** Names a picture for the plate area; drawn by the art module when present. */
   plate?: string;
+  /** Small heading above the title. */
+  kicker?: string;
   title?: string;
-  body: string[];
+  /** Small type under the title. */
+  sub?: string;
+  body: readonly string[];
+  /** A closing line set apart from the body. */
+  closing?: string;
 }
 
 /** Chapter id → its pages, in reading order. */
