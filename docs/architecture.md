@@ -44,7 +44,7 @@ Unit tests sit beside the code as `*.test.ts`.
 4. Rules sims are deterministic: `(state, input, dt)` → mutated state + a drained **event list**; all randomness from a seeded `Rng` stored in the state. State is plain JSON-serialisable data (no classes, Maps, functions) wherever it is saved.
 5. All player-facing copy comes from `content/lines/` via ids. Rules emit ids + params, never sentences.
 
-**What the machine checks.** `pnpm check:boundaries` (`scripts/check-boundaries.mjs`) enforces two things: every code file imports the engine only through its public entry points, and nothing under `games/*/rules/` imports the engine at all. The rest of the list above (rules not importing scenes, content importing only types, scenes owning no rules) is held by review and by the rules tests running in Node with no DOM.
+**What the machine checks.** `pnpm check:boundaries` (`scripts/check-boundaries.mjs`) enforces: every code file imports the engine only through its public entry points; `rules/` reaches the engine neither directly nor through anything it imports, and imports no `art/`, `scenes/`, `ui/`, `game/` or `audio/`; `rules/` uses no `Math.random`, wall clock, timer or browser global (tests and `*-print.ts` reports excepted); `content/` imports only content and `rules/types.ts` (plus the one `ui/lines.ts` exception); no game code touches `localStorage` or `sessionStorage` itself. Rule 3 (scenes own no rules) and rule 5 (copy by id) are held by review. The engine conventions the game follows, each with its source, are in [engine-conventions.md](engine-conventions.md).
 
 ## Contracts between workstreams
 

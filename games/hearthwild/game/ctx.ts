@@ -16,6 +16,7 @@ import { ensureGameStyles } from '../ui/styles';
 import { THEME } from '../ui/theme';
 import { type Action, BINDINGS, BUTTON_KEYS } from './actions';
 import { GameFlow, type SceneFactories } from './flow';
+import { installPauseAudio } from './pause-audio';
 import { createGameSave, type GameSave, SAVE_GAME_ID } from './save';
 import { SettingsController } from './settings';
 
@@ -134,6 +135,8 @@ export function createGameCtx(engine: HwEngine, scenes: Scenes): GameCtx {
     }
   };
   hooks.hide = () => flow.commit();
+  // The fight's sounds hold still under the pause menu (the engine's in-game audio pause).
+  installPauseAudio(stack, engine.audio);
 
   settings.apply();
   ctxRef = ctx;

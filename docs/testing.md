@@ -8,12 +8,13 @@ screenshots, and what nobody has checked yet. Tooling and the definition of done
 
 | Command | What it does | When |
 |---|---|---|
-| `pnpm check` | `typecheck` (tsc), `lint` (Biome), `check:boundaries`, `test` (Vitest), in that order | Before every commit; CI on every push and pull request to `main` |
-| `pnpm build` | typecheck, then a Vite production build in `dist/` | Before reporting done; CI; the Pages deploy |
+| `pnpm check` | `typecheck` (tsc), `lint` (Biome), `check:boundaries`, `check:public`, `test` (Vitest), in that order | Before every commit; CI on every push and pull request to `main` |
+| `pnpm build` | typecheck, a Vite production build in `dist/`, then `check:dist` | Before reporting done; CI; the Pages deploy |
 | `pnpm test:e2e` | Playwright, headless Chromium with WebGPU | By the PM at merge. A workstream runs only the spec files its brief names |
 | `pnpm fix` | Biome autofix | When lint complains |
 
-Each part of `pnpm check` runs alone too: `pnpm typecheck`, `pnpm lint`, `pnpm check:boundaries`, `pnpm test`.
+Each part of `pnpm check` runs alone too: `pnpm typecheck`, `pnpm lint`, `pnpm check:boundaries`,
+`pnpm check:public`, `pnpm test`. `pnpm check:dist` checks an existing `dist/`.
 
 **Unit tests** (Vitest) sit beside the code as `*.test.ts` under `games/`. The rules run in Node
 with a seeded RNG and no browser. On 2026-12-12 the suite was 34 files, 811 tests, about 15 s.
@@ -22,8 +23,21 @@ kit, D-012), `rules/combat/bot.test.ts` (every stage is won by the bot and lost 
 still), and the `audio/*.test.ts` files, which render every sound and measure it because nobody
 can listen in a test run.
 
-**Boundaries** (`scripts/check-boundaries.mjs`): the engine is imported only through its public
-entry points, and `rules/` does not import it at all.
+**Boundaries** (`scripts/check-boundaries.mjs`, tested by `scripts/check-boundaries.test.ts`):
+- the engine is imported only through its public entry points, from every code file;
+- `rules/` does not import the engine, directly or through anything it imports, and imports
+  nothing from `art/`, `scenes/`, `ui/`, `game/` or `audio/`;
+- `rules/` (outside tests and the `*-print.ts` command-line reports) uses no `Math.random`, wall
+  clock, timer or browser global;
+- `content/` imports only `content/` and `rules/types.ts` (plus `content/lines/index.ts` →
+  `ui/lines.ts`), and never reaches the engine;
+- no game file outside tests touches `localStorage` or `sessionStorage`: the save store does.
+
+**Public repo** (`scripts/check-public.mjs`): no email addresses (bar the two no-reply ones), home
+directory paths or credentials in any file git would commit.
+
+**Production build** (`scripts/check-dist.mjs`): `dist/` holds no dev handles, dev route reads,
+dev scenes or dev markup, and the version stamp is baked in.
 
 **One file or one test:** `pnpm test games/hearthwild/rules/befriend.test.ts`,
 `pnpm test -t "name of the test"`.
