@@ -526,7 +526,8 @@ describe('encounters', () => {
   it('wake when the traveller comes near, wave after wave, and clear the stage', () => {
     const s = createCombat(stage, kit(), 1);
     expect(s.objective.id).toBe('followPath');
-    expect(s.pathMarker).toEqual({ x: stage.encounters[0]!.x, y: stage.encounters[0]!.y });
+    // The marker stands at the first bend of the path; the pack is further along it.
+    expect(s.pathMarker).toEqual(stage.route![0]);
     const ev = runUntil(s, 'encounterStart', 10, { moveX: 1 });
     expect(ofType(ev, 'encounterStart')[0]).toEqual({
       type: 'encounterStart',
@@ -543,8 +544,11 @@ describe('encounters', () => {
     const s = createCombat(later, kit(), 1);
     const ev = runUntil(s, 'encounterStart', later.restless + 1);
     expect(s.time).toBeCloseTo(later.restless, 0);
-    expect(ofType(ev, 'encounterStart')[0]!.hunted).toBe(true);
-    expect(s.encounters[0]!.hunted).toBe(true);
+    // The pack on the side way stays where it is; the first one on the main way comes.
+    expect(later.encounters[0]!.optional).toBe(true);
+    expect(ofType(ev, 'encounterStart')[0]).toMatchObject({ index: 1, hunted: true });
+    expect(s.encounters[0]!.state).toBe('waiting');
+    expect(s.encounters[1]!.hunted).toBe(true);
   });
 
   it('the first glade of the road is gentle: nothing hunts a reader, and blows come slowly', () => {

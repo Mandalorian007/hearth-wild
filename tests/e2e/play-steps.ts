@@ -854,6 +854,85 @@ export async function watchStage(page: Page, timeoutMs: number): Promise<StageNo
   return { stage, flameIn, flameOut, status, seconds: (Date.now() - t0) / 1000 };
 }
 
+export interface RouteNote extends StageNote {
+  /** Lamps burning at the end, and how many the stage has ("2/3" on the page). */
+  lit: number;
+  lamps: number;
+  /** The coldest the dark got, 0–100 (100 is where it starts to take flame). */
+  chill: number;
+  /** Lowest the flame stood. */
+  flameLow: number;
+  /** Each place the gold marker stood, in the order it led. */
+  goals: string[];
+}
+
+/**
+ * Watch the bot cross one shaped stage to its end, by what the road publishes about its
+ * shape: `data-stones` (lamps lit of all), `data-chill` (the cold of the dark) and `data-goal`
+ * (where the gold marker stands). The page must already be on the stage (dev route, `bot=1`);
+ * it is then on whatever came next, as with `watchStage`.
+ */
+export async function watchRoute(page: Page, timeoutMs: number): Promise<RouteNote> {
+  const root = screen(page, 'expedition');
+  await expect(root).toHaveAttribute('data-status', 'active', { timeout: 30_000 });
+  await expect(root).toHaveAttribute('data-bot', '1');
+  const stage = Number(await root.getAttribute('data-stage'));
+  const t0 = Date.now();
+  const flameIn = Number(await root.getAttribute('data-flame'));
+  const note: RouteNote = {
+    stage,
+    flameIn,
+    flameOut: flameIn,
+    status: 'active',
+    seconds: 0,
+    lit: 0,
+    lamps: 0,
+    chill: 0,
+    flameLow: flameIn,
+    goals: [],
+  };
+  await expect
+    .poll(
+      async () => {
+        const now = await page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>('.hw-screen[data-screen="expedition"]');
+          const d = el?.dataset;
+          return d
+            ? {
+                status: d.status ?? '',
+                stage: d.stage ?? '',
+                flame: d.flame ?? '',
+                stones: d.stones ?? '',
+                chill: d.chill ?? '',
+                goal: d.goal ?? '',
+              }
+            : null;
+        });
+        if (!now || Number(now.stage) !== stage) return true;
+        if (now.flame !== '') {
+          note.flameOut = Number(now.flame);
+          note.flameLow = Math.min(note.flameLow, note.flameOut);
+        }
+        const [lit, lamps] = now.stones.split('/').map(Number);
+        if (Number.isFinite(lit) && Number.isFinite(lamps)) {
+          note.lit = lit as number;
+          note.lamps = lamps as number;
+        }
+        note.chill = Math.max(note.chill, Number(now.chill) || 0);
+        if (now.goal !== '' && note.goals[note.goals.length - 1] !== now.goal)
+          note.goals.push(now.goal);
+        if (now.status !== 'active') note.status = now.status;
+        // On to the exit after the last Hollow: a lamp may still stand between.
+        return now.status === 'fell';
+      },
+      { timeout: timeoutMs, intervals: [200], message: `stage ${stage} ends` },
+    )
+    .toBe(true);
+  if (note.status !== 'fell') note.status = 'cleared';
+  note.seconds = (Date.now() - t0) / 1000;
+  return note;
+}
+
 export interface MeadowNote {
   keeper: string;
   startles: number;

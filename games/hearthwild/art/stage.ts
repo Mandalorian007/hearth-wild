@@ -313,6 +313,23 @@ export class GroundLayer {
   dab(x: number, y: number, rx: number, ry: number, hex: string, alpha = 1, soft = 0): void {
     this.list.push(0, x, y, rx * 2, ry * 2, 0, lin(hex), alpha, soft);
   }
+  /**
+   * A flat rectangle centred on (x, y), `w` by `h`, turned by `rot` radians: walls, water,
+   * boards, a lane. `feather` px fades its edge inward; `radius` rounds its corners.
+   */
+  rect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    hex: string,
+    alpha = 1,
+    feather = 1.5,
+    radius = 0,
+    rot = 0,
+  ): void {
+    this.list.push(6, x, y, w, h, rot, lin(hex), alpha, feather, radius);
+  }
   /** An inked ellipse outline; `dash`/`gap` 0 = solid; `arc` 0..1 draws part of it from the top. */
   ring(
     x: number,
@@ -507,6 +524,20 @@ export class FxLayer {
   ring(x: number, y: number, rx: number, ry: number, hex: string, width: number, alpha = 1): void {
     const pad = width * 0.5 + 5;
     this.list.push(1, x, y, (rx + pad) * 2, (ry + pad) * 2, 0, lin(hex), alpha, width, 0, 0, 0, 1);
+  }
+  /** A flat rectangle over the light map (murk, a pale band of wind). See `GroundLayer.rect`. */
+  rect(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    hex: string,
+    alpha = 1,
+    feather = 1.5,
+    radius = 0,
+    rot = 0,
+  ): void {
+    this.list.push(6, x, y, w, h, rot, lin(hex), alpha, feather, radius);
   }
   /** A streak from (x0,y0) to (x1,y1). */
   streak(

@@ -4,10 +4,12 @@
  * times are seconds.
  */
 import type { HollowKind, TwistId } from '../../content/enemies';
-import type { StageDef } from '../../content/regions';
+import type { PulseKind, StageDef, StoneSkin } from '../../content/regions';
 import type { MoveId, WardenId } from '../../content/wardens';
 import type { BlessingId, ElementId, KeeperId, ResourceId, Rng, Tier } from '../types';
+import type { FrontState } from './front';
 import type { Shape } from './geom';
+import type { StrayState } from './stray';
 
 export interface CombatInput {
   /** Move vector; any length (longer than 1 is clamped). */
@@ -380,8 +382,45 @@ export interface NodeState {
   taken: boolean;
 }
 
+/** A wall as the fight sees it: a stage wall, or a gate (which stops being solid when it opens). */
+export interface WallState {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Index into `gates`, or -1 for a wall of the stage. */
+  gate: number;
+  solid: boolean;
+}
+
+export interface StoneState {
+  lit: boolean;
+  /** Stage time it was lit at (-1: not yet; 0: lit from the start). */
+  litAt: number;
+}
+
+export interface GateState {
+  /** 0 shut … 1 open. It stops being solid at 1. */
+  open: number;
+  opening: boolean;
+}
+
+export type PulsePhase = 'idle' | 'warn' | 'on';
+
+export interface PulseState {
+  phase: PulsePhase;
+  /** 0..1 through the current phase. */
+  u: number;
+  /** Stopped for good (a stone was lit). */
+  stopped: boolean;
+  /** Two numbers a skin may keep (a kiln's angle, a count). */
+  a: number;
+  b: number;
+}
+
 export type ObjectiveId =
   | 'followPath'
+  | 'lightWay'
   | 'breakHollows'
   | 'snuffWick'
   | 'breakWarden'
@@ -396,6 +435,9 @@ export interface Objective {
   /** Hollows left to break in the encounter. */
   left: number;
   warden: WardenId | null;
+  /** `lightWay`: stones lit, and stones in all, of the gate in the way. */
+  lit: number;
+  of: number;
 }
 
 export type DamageSource = 'strike' | BlessingId | 'burning';
@@ -453,6 +495,16 @@ export type CombatEvent =
   | { type: 'choice' }
   | { type: 'say'; id: string; warden: WardenId }
   | { type: 'hint'; id: string }
+  | { type: 'stoneLit'; stone: number; skin: StoneSkin; x: number; y: number }
+  | { type: 'gateOpening'; gate: number; x: number; y: number }
+  | { type: 'gateOpened'; gate: number; x: number; y: number }
+  | { type: 'pulseWarn'; pulse: number; kind: PulseKind }
+  | { type: 'pulseLand'; pulse: number; kind: PulseKind; hit: boolean }
+  /** The cold of the murk reached the flame (once each time it does). */
+  | { type: 'chilled' }
+  /** Slices B and C: what a front or a stray did, by name (their files say which names). */
+  | { type: 'front'; what: string; x: number; y: number }
+  | { type: 'stray'; what: string; x: number; y: number }
   | { type: 'stageCleared' }
   | { type: 'exitReached' }
   | { type: 'fell' };
@@ -487,6 +539,24 @@ export interface CombatState {
   exitWait: number;
   /** The gold marker: the next encounter while walking, the exit once cleared, else null. */
   pathMarker: { x: number; y: number } | null;
+  /** The one object `pathMarker` points at when it is not null (reused: nothing is allocated). */
+  marker: { x: number; y: number };
+  /** The stage's walls and gates. `wallVersion` goes up whenever one stops being solid. */
+  walls: WallState[];
+  wallVersion: number;
+  stones: StoneState[];
+  gates: GateState[];
+  pulses: PulseState[];
+  /** The cold of the murk, 0..1: it bites the flame at 1. */
+  chill: number;
+  /** True while the traveller stands in murk away from any lit stone. */
+  inMurk: boolean;
+  /** The next point of `stage.route` not yet reached (its length once walked). */
+  routeAt: number;
+  /** Slice B: the thing that comes down the road behind you (`front.ts`). */
+  front: FrontState | null;
+  /** Slice C: the frightened small one (`stray.ts`). */
+  stray: StrayState | null;
   /** Seconds of quiet left before the next pack comes hunting. */
   restless: number;
   /** Seconds in which no Hollow starts a new attack: a breath after a blow lands on you. */

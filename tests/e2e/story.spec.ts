@@ -1,3 +1,4 @@
+import { readFinale } from './ending-steps';
 import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, screen } from './helpers';
 import {
@@ -5,7 +6,6 @@ import {
   closeHomecoming,
   freeRegion,
   REGIONS,
-  readChapter,
   setOut,
   toFirstHearth,
 } from './journey-steps';
@@ -68,8 +68,7 @@ test.describe('new story', () => {
     await clearStage(page);
     await expect(screen(page, 'ending')).toBeVisible();
     await action(page, 'ending-mend').click();
-    await readChapter(page, 'mend');
-    await readChapter(page, 'credits');
+    await readFinale(page, 'mend');
     // Home from the Ringworks: the report, then the hearth with the page to turn back.
     await closeHomecoming(page, null);
     await expect(screen(page, 'hearth')).toBeVisible();

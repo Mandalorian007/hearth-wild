@@ -3,6 +3,7 @@
  * chapter pages that play once. The hearth, the stages and the keeper's meadow are passed on the
  * dev server through the flow (see journey-steps.ts); they have their own specs.
  */
+import { readFinale } from './ending-steps';
 import { expect, test } from './fixtures';
 import { action, boot, DEV_URL, openMap, panel, screen, shot } from './helpers';
 import {
@@ -12,7 +13,6 @@ import {
   finishBefriend,
   freeRegion,
   REGIONS,
-  readChapter,
   setOut,
   tap,
   toFirstHearth,
@@ -254,10 +254,9 @@ test.describe('the last page', () => {
     await action(page, 'embark-ringworks').click();
     await expect(ending).toBeVisible();
 
-    // Mend it: the warm ending, then the credits, once.
+    // Mend it: the warm ending's pages, the hearth, the numbers and the closed book.
     await action(page, 'ending-mend').click();
-    await readChapter(page, 'mend');
-    await readChapter(page, 'credits');
+    await readFinale(page, 'mend');
     await expect(screen(page, 'hearth')).toBeVisible();
 
     // The title says where the story stands.
@@ -278,7 +277,7 @@ test.describe('the last page', () => {
     await action(page, 'turn-back').click();
     await expect(ending).toBeVisible();
     await action(page, 'ending-keep').click();
-    await readChapter(page, 'keep');
+    await readFinale(page, 'keep');
     await expect(screen(page, 'story')).toHaveCount(0);
     await expect(screen(page, 'hearth')).toBeVisible();
   });
