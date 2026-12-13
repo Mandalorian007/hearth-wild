@@ -66,6 +66,9 @@ const AUDIO = first(import.meta.glob('./audio/index.ts'));
 const AUDIO_SCENE = import.meta.env.DEV
   ? first(import.meta.glob('./scenes/_dev/audio-scene.ts'))
   : undefined;
+const MOMENT_SCENE = import.meta.env.DEV
+  ? first(import.meta.glob('./scenes/_dev/moment-scene.ts'))
+  : undefined;
 const GALLERY = import.meta.env.DEV
   ? first(import.meta.glob(['./scenes/_dev/gallery.ts', './scenes/_dev/gallery/index.ts']))
   : undefined;
@@ -134,6 +137,9 @@ async function devRoute(ctx: GameCtx, query: URLSearchParams): Promise<boolean> 
     );
   }
   if (name === 'audio') return open(await devModuleScene(ctx, AUDIO_SCENE, ['createAudioScene']));
+  if (name === 'moment') {
+    return open(await devModuleScene(ctx, MOMENT_SCENE, ['createMomentScene']));
+  }
   if (!isSceneName(name)) return false;
 
   const dest = (query.get('dest') ?? 'highDraught') as DestinationId;

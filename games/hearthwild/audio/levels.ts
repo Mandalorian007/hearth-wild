@@ -42,6 +42,8 @@ export const WEIGHT_OF: Record<SfxName, Weight> = {
   rankUp: 'event',
   befriended: 'event',
   buildDone: 'event',
+  gotMedium: 'event',
+  gotLarge: 'event',
   broken: 'event',
   fall: 'event',
   // the hearth and the lantern speaking
@@ -50,6 +52,7 @@ export const WEIGHT_OF: Record<SfxName, Weight> = {
   lightReturned: 'cue',
   tonic: 'cue',
   berryTimed: 'cue',
+  gotSmall: 'cue',
   // blows, blessings, warnings
   strike3: 'impact',
   hurt: 'impact',
