@@ -134,7 +134,7 @@ export const MENU_LINES = {
   'menu.gear.blessings': 'Blessings carried',
   'menu.gear.blessings.none': 'No blessing carried yet. Keepers lend them.',
   'menu.gear.flame': 'Flame is how much harm you can take.',
-  'menu.gear.try': 'Try it all on the straw Hollow by the road south. Nothing is spent at home.',
+  'menu.gear.try': 'Try it on the straw Hollow by the road. Nothing is spent at home.',
   'menu.gear.none': 'Nothing more can be made yet. New keepers bring new things to make.',
   'menu.gear.best': 'As good as it gets',
   'menu.gear.beingMade': 'Being made at home',

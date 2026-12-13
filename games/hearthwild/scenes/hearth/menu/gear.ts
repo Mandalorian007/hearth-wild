@@ -82,7 +82,7 @@ function wearBox(ctx: GameCtx, state: HearthState, road: boolean): HTMLElement {
   }
   more.append(h('p', { class: 'hw-pg-dim', 'data-role': 'flame' }, line('menu.gear.flame')));
   // Whatever is worn or lent can be tried at once, on the same buttons as the road.
-  more.append(h('p', { 'data-role': 'try' }, line('menu.gear.try')));
+  more.append(h('p', { class: 'hw-pg-dim', 'data-role': 'try' }, line('menu.gear.try')));
   return box(
     'wear',
     line('menu.gear.wear'),

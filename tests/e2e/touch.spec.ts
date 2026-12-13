@@ -1786,7 +1786,7 @@ test.describe('touch, round 6: the fighting kit at home, and Use in its own plac
       const use = hand(page, 'interact');
       await expect(use).toHaveAttribute('data-live', '');
       await expect(use).toBeVisible();
-      await expect(use).toContainText('Open');
+      await expect(use).toContainText('Look');
       await expectUseApart(page);
       expect(await kitBoxes(page)).toEqual(home);
       await expectHudClear(
