@@ -38,7 +38,7 @@ import {
 } from '../../rules/befriend';
 import type { KeeperId } from '../../rules/types';
 import { button, chip, keyGlyph, mountScreen } from '../../ui/kit';
-import { finishBefriend, guardRetreat } from '../expedition/run-seam';
+import { finishBefriend } from '../expedition/run-seam';
 import { ensureSceneStyles } from '../expedition/styles';
 
 const VIEW_W = 1920;
@@ -249,7 +249,7 @@ class BefriendScene implements GameScene {
     ctx.music('meadow');
     ctx.sound?.ambience(null);
     // Walking home from the meadow asks first, as it does from a stage.
-    this.release = guardRetreat(ctx, {
+    this.release = ctx.panels.walkHome({
       body: line('meadow.retreat.body', { keeper: line(keeperName(keeper)) }),
     });
     this.measure();

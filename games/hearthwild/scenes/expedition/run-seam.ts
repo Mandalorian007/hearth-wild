@@ -117,21 +117,3 @@ export function finishBefriend(ctx: GameCtx, berriesSpent: number): void {
     ctx.flow as unknown as { finishBefriend(spent?: { berriesSpent: number }): void }
   ).finishBefriend({ berriesSpent });
 }
-
-// ---- the walk-home question ----
-
-export interface RetreatQuestion {
-  /** The question's words. */
-  body: string;
-  /** What the scene hands back when the answer is yes (a stage's result; a meadow has none). */
-  result?(): StageResult | undefined;
-}
-
-/**
- * The pause panel owns the walk-home question now (`ctx.panels.walkHome`, D-035). This is only
- * the old name for it, kept until the meadow calls the panel itself; the stage already does.
- * Returns the release to call from the scene's `exit`.
- */
-export function guardRetreat(ctx: GameCtx, question: RetreatQuestion): () => void {
-  return ctx.panels.walkHome(question);
-}
