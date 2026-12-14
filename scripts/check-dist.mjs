@@ -42,6 +42,15 @@ const FORBIDDEN_TEXT = [
 /** Absolute addresses in the bundle. XML namespaces are names, never fetched. */
 const ADDRESS = /\b(?:https?|wss?):\/\/[A-Za-z0-9.-]+(?::\d+)?/g;
 const NAMESPACES = new Set(['http://www.w3.org']);
+/**
+ * Where the game is published. index.html names it in its share tags (og:url, og:image,
+ * canonical), which must be absolute; they are read by link previews, never fetched by the game.
+ * Allowed in index.html only, and only as those tags' values.
+ */
+const SITE = 'https://mandalorian007.github.io/hearth-wild/';
+const SITE_ORIGIN = new URL(SITE).origin;
+/** The share image and the home-screen icon (public/, `pnpm social`) must ship. */
+const SHARE_FILES = ['social.jpg', 'apple-touch-icon.png'];
 
 /** The hub in the committed config: `null`, or the URL string. Anything else is a problem. */
 function readHubUrl() {
@@ -120,11 +129,26 @@ for (const file of files) {
     const found = new Set(text.match(re) ?? []);
     for (const hit of found) problems.push(`${rel}: ${what} (${hit})`);
   }
+  if (rel === 'index.html') {
+    // Every address of the site in the page is a share tag's value, and the picture is there.
+    const tagged = text.match(/<(?:meta|link)\b[^>]*>/g) ?? [];
+    const inTags = tagged.join('').split(SITE_ORIGIN).length - 1;
+    if (text.split(SITE_ORIGIN).length - 1 !== inTags)
+      problems.push(`${rel}: the site's address outside a meta or link tag`);
+    if (!tagged.some((t) => t.includes('og:image"') && t.includes(`"${SITE}social.jpg"`)))
+      problems.push(`${rel}: no og:image pointing at ${SITE}social.jpg`);
+  }
   for (const hit of new Set(text.match(ADDRESS) ?? [])) {
     if (NAMESPACES.has(hit) || (hub.origin && hit === hub.origin) || hit === invite) continue;
+    if (rel === 'index.html' && hit === SITE_ORIGIN) continue;
     problems.push(`${rel}: an address off the game's origin (${hit})`);
   }
 }
+for (const name of SHARE_FILES) {
+  if (!existsSync(join(dist, name))) problems.push(`${name}: missing (run pnpm social)`);
+}
+if (files.some((f) => /cover/i.test(relative(dist, f))))
+  problems.push('the social card page is in the build (it belongs to vite.cover.config.ts)');
 if (scripts === 0) problems.push('no script in the build');
 else if (!hasVersion) problems.push(`no script holds the app version (${version}+<commit>)`);
 

@@ -92,6 +92,8 @@ function chooseOffset(): number {
 export const PORT_OFFSET = chooseOffset();
 export const PREVIEW_PORT = BASES[0] + PORT_OFFSET;
 export const DEV_PORT = BASES[1] + PORT_OFFSET;
+/** The social card page (`pnpm social`, scripts/cover/): 5200-5298, below every e2e port. */
+export const COVER_PORT = 5200 + PORT_OFFSET;
 
 /** The production build (vite preview): what players get. Dev routes are inert here. */
 export const PREVIEW_URL = `http://127.0.0.1:${PREVIEW_PORT}/`;
