@@ -4,10 +4,10 @@ _Updated by the PM. Last brought up to date by `join-r7` on 2026-12-13, against 
 
 ## Now
 
-_PM, 2026-12-13, against `main` = `pm/merge-hearth` at `cb5bc4b`._
+_PM, 2026-12-13, against `main` = `pm/merge-hearth`._
 
-- **Live on GitHub Pages:** `0.1.0+cb5bc4b`: everything through round 8. The whole fighting kit at the hearth with the straw Hollow pointed out, gear reveal and worn look, the menu book, no carrying, roads with shape and their polish, telegraphed Wardens, befriending in the Warden's glade (D-064), the ending with thanks and the Discord link.
-- **Checked with:** `pnpm check` 1871 pass (macOS and Linux CI); build; whole browser suite on `4e4f0f4`: 335 of 336 in 17.4 min on 5 workers (the one failure, `befriend.spec.ts:104`, was the test reading the mending prompt after a slow run had already brought the ring; the test now allows for it, 3 of 3). The whole-story walker last passed on `a2b4a95` (21.1 min), before the last five merges.
+- **Live on GitHub Pages:** the head of `main`: everything through round 8. The whole fighting kit at the hearth with the straw Hollow pointed out, gear reveal and worn look, the menu book, no carrying, roads with shape and their polish, telegraphed Wardens, befriending in the Warden's glade (D-064), the ending with thanks and the Discord link.
+- **Checked with:** `pnpm check` 1871 pass (macOS and Linux CI); build; whole browser suite on `4e4f0f4`: 335 of 336 in 17.4 min on 5 workers (the one failure, `befriend.spec.ts:104`, was the test reading the mending prompt after a slow run had already brought the ring; the test now allows for it, 3 of 3). The whole-story walker passed on this build: New story to an ending through the real scenes, 23.5 min, game speed 1.00x.
 - **Closed since the push:** the kit test's one failure was the test tapping Strike mid-berry (the rule refuses a strike while eating); the test now waits the berry out. Home keeps a tapped strike 0.32 s, as the road does. The straw Hollow is drawn in straw. The book's tab row holds still under a finger (`ws/strike-fix-r8`, merged; `hearth.spec.ts` 16 of 16, `panels.spec.ts` 33 of 33).
 - **Seen by eye (`ws/eyes-r8`, merged):** all six mended glades, the Ringworks doors, the kilns, the straw Hollow by day and night; fixes for the kiln boulders, Low Fens gates and water, a frozen blessing glow, the ring banner, the phone tally. `expedition`, `touch`, `hearth` specs: 132 of 132.
 - **Truth fixes (`ws/truth-r8`, merged):** a replayed Warden's fall says "The cold lets go", the hearth prompt steps clear of the straw Hollow, the befriending camera keeps the creature below the trust bar. `befriend`, `expedition`, `hearth`, `gamepad` specs: 114 of 114; check 1871.
