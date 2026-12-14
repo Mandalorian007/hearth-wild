@@ -159,8 +159,8 @@ Each keeper has: element, two kinds of work, **hunger**, **rest**, **skill** and
 | Keeper | Work A | Work B | Building it unlocks | Hearth gains |
 |---|---|---|---|---|
 | Twigjack (Wind) | **Hauling**: carries goods from worksites to the store | **Lumber**: cuts wood at the sawmill | Sawmill | haulage: goods move without you |
-| Tumblemoss (Leaf) | **Planting** garden beds (berries) | **Gathering** wild berries/fibre | Garden bed | the first food chain |
-| Pailican (Water) | **Watering**: watered beds grow twice as fast | **Brewing** tonics at the still | Still | fast crops, tonics |
+| Tumblemoss (Leaf) | **Planting** the garden bed (berries) | **Gathering** wild berries/fibre | Garden bed | the first food chain |
+| Pailican (Water) | **Watering**: a watered bed grows twice as fast | **Brewing** tonics at the still | Still | fast crops, tonics |
 | Grubble (Stone) | **Quarrying** stone and ore | **Building**: raises plans 3× faster | Quarry | stone, ore, stone buildings, (rank → slot 3) |
 | Kilnback (Fire) | **Smelting** ore into ingots (works through the night) | **Kindling**: widens the hearth's warm circle | Forge | ingots, staff tempering |
 | Glimmoth (Spark) | **Charging** the dynamo (lamps at dusk; lets one other keeper work a night shift) | **Night watch** | Dynamo + lamps, mending bench | power, safety, mending |
@@ -169,13 +169,13 @@ Each keeper has: element, two kinds of work, **hunger**, **rest**, **skill** and
 `berries` (food), `wood`, `stone`, `fibre`, `ore`, `ingots`, `tonics`, and `light` (returned by broken Hollows; not stored in the store, feeds rank). Goods are produced **at worksites** and only count once hauled to the store (by Twigjack, or by hand). Regions also contain a few gatherable nodes of the material the *next* building needs, so costs are always reachable before the producing keeper exists.
 
 ### Buildings (plans)
-Nest (per keeper), Store shelf (capacity; the pack is made here), Garden bed (up to 3), Sawmill, Still, Quarry, Forge, Dynamo (+ lamps placed automatically around built things), Mending bench, Trough (keepers learn faster: skill ×1.25). Each has a cost, a footprint, a build effort, and up to two upgrade levels. Plans unlock with the keeper that works them (table above) so each homecoming introduces exactly one new plan.
+Nest (per keeper), Store shelf (capacity; the pack is made here), Garden bed (one, built up twice), Sawmill, Still, Quarry, Forge, Dynamo (+ lamps placed automatically around built things), Mending bench, Trough (keepers learn faster: skill ×1.25). Each has a cost, a footprint, a build effort, and up to two upgrade levels. Plans unlock with the keeper that works them (table above) so each homecoming introduces exactly one new plan.
 
 | Plan | Cost | Upgrade (Hearth level needed) |
 |---|---|---|
 | Nest | 4 wood (the first is free) | — |
 | Store shelf | stands from the start | 10 wood, 8 stone (3); 14 wood, 12 stone (4) |
-| Garden bed | 6 wood, 4 fibre; a second at level 2, a third at level 4 | 8 wood, 6 stone, 4 fibre (3) |
+| Garden bed | 6 wood, 4 fibre (one bed stands) | 6 wood, 4 fibre (2); 8 wood, 8 stone, 10 fibre (4) |
 | Sawmill | 12 wood, 6 stone | 10 wood, 8 stone (3) |
 | Still | 10 wood, 6 stone, 4 fibre | 10 wood, 10 stone, 6 fibre (4) |
 | Quarry | 14 wood, 8 stone | 16 wood, 14 stone (5) |
@@ -184,7 +184,7 @@ Nest (per keeper), Store shelf (capacity; the pack is made here), Garden bed (up
 | Mending bench | 8 ingots, 10 wood, 6 fibre | — |
 | Trough | 8 wood, 8 stone (from Hearth level 3) | — |
 
-A day's work at level 1: lumber 16 wood; planting 4 berries (watered ×2); gathering 7 berries; brewing 4 tonics (3 berries each); quarrying 7 stone and 4 ore; smelting 8 ingots (2 ore each). Twigjack hauls 12 a load. The full tables are `content/buildings.ts` and `content/hearth.ts`.
+A day's work at level 1: lumber 16 wood; planting 4 berries (8 at bed level 2, 14 at level 3; watered ×2); gathering 7 berries; brewing 4 tonics (3 berries each); quarrying 7 stone and 4 ore; smelting 8 ingots (2 ore each). Twigjack hauls 12 a load. The full tables are `content/buildings.ts` and `content/hearth.ts`.
 
 ### Night, lamps and Hollows at the edge
 The hearthstone holds a warm circle; Kilnback's kindling and Glimmoth's lamps widen it. After dark a Hollow may **test the light** (on 65% of nights). If everything built stands inside warm light, it turns back (always visible if you are home at night; a report line if away). If something stands outside it, the Hollow snuffs that worksite's waiting goods (a small, clearly-reported loss) — never keepers, never the store. With a charged dynamo and lamps the hearth is fully safe. There is no live base-defence combat in v1 (D-006).

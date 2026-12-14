@@ -75,7 +75,7 @@ export {
   warmth,
 } from './core';
 export { chooseTask, roomFor } from './keepers';
-export { carryToStore } from './migrate';
+export { carryToStore, oneGardenBed } from './migrate';
 export {
   callNight,
   createPractice,

@@ -9,7 +9,7 @@
  * objective chip always says what to do next (`guide.ts`), with a gold trail leading there.
  */
 import type { Camera, Frame } from '@thunderclap-engine/engine/render';
-import { AMBIENT, effects, type SpriteOpts, type Stage } from '../../art';
+import { AMBIENT, BED_POSE, effects, type SpriteOpts, type Stage } from '../../art';
 import { BUILDING_DEFS } from '../../content/buildings';
 import { HOLLOW_DEFS } from '../../content/enemies';
 import { HEARTH } from '../../content/hearth';
@@ -3413,6 +3413,8 @@ class HearthScene implements GameScene {
         if (k.site === b.uid && k.activity === 'work' && !this.bodies[i]?.moving) busy = true;
       }
       if (busy) o.pose = 'work';
+      // The one garden bed looks like its level: fuller at 2, poles and a fourth row at 3.
+      if (b.kind === 'gardenBed') o.pose = bedPose(busy, b.level);
       if (lifted) {
         o.alpha = 0.4;
         o.grey = 0.7;
@@ -3541,6 +3543,9 @@ class HearthScene implements GameScene {
       // A plan is a plan; a standing building is carried as itself.
       const whole = this.movingUid >= 0 && buildingOf(this.state, this.movingUid)?.built === true;
       o.pose = whole ? 'idle' : 'plan';
+      if (whole && this.placing === 'gardenBed') {
+        o.pose = bedPose(false, buildingOf(this.state, this.movingUid)?.level ?? 1);
+      }
       o.scale = BUILDING_SCALE[this.placing] ?? 0.7;
       o.alpha = this.fits ? (whole ? 0.8 : 0.95) : 0.55;
       o.grey = !this.fits ? 1 : this.cold ? 0.6 : 0;
@@ -3560,6 +3565,12 @@ interface CellRect {
   y: number;
   w: number;
   h: number;
+}
+
+/** The garden bed's pose for its level (a constant string: nothing is made each frame). */
+function bedPose(busy: boolean, level: number): string {
+  const poses = busy ? BED_POSE.work : BED_POSE.idle;
+  return poses[Math.max(1, Math.min(level, poses.length - 1))] ?? 'idle';
 }
 
 /** How big each building is drawn so it stands on its footprint. */

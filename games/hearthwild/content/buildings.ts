@@ -18,7 +18,8 @@ export interface BuildingDef {
   effort: number;
   /**
    * Hearth rank needed for the 1st, 2nd, 3rd… of this kind; its length is how many may stand.
-   * Nests are the exception: one per keeper at home.
+   * Every workshop stands once and is made better by its levels (the garden bed too: it was
+   * three beds once). Nests are the exception: one per keeper at home.
    */
   rankFor: readonly number[];
   /** Unlocks at this hearth rank instead of with a keeper. */
@@ -53,17 +54,23 @@ export const BUILDING_DEFS: Record<BuildingId, BuildingDef> = {
       { cost: { wood: 10, stone: 8 }, effort: 60, rank: 3 },
       { cost: { wood: 14, stone: 12 }, effort: 90, rank: 4 },
     ],
-    levelMult: [1, 2, 3],
+    levelMult: [1, 2, 3.5],
   },
   gardenBed: {
     w: 2,
     h: 2,
     cost: { wood: 6, fibre: 4 },
     effort: 40,
-    rankFor: [1, 2, 4],
+    rankFor: [1],
     siteCap: 24,
-    upgrades: [{ cost: { wood: 8, stone: 6, fibre: 4 }, effort: 50, rank: 3 }],
-    levelMult: [1, 1.5],
+    upgrades: [
+      // Level 2 costs what a second bed did. Level 3 costs 26 goods, where the third bed and
+      // its one level cost 28, more of them stone and fibre than wood. Twice, then three and a
+      // half times, the berries: two beds, then three with one built up, as the hearth kept them.
+      { cost: { wood: 6, fibre: 4 }, effort: 40, rank: 2 },
+      { cost: { wood: 8, stone: 8, fibre: 10 }, effort: 90, rank: 4 },
+    ],
+    levelMult: [1, 2, 3.5],
   },
   sawmill: {
     w: 3,

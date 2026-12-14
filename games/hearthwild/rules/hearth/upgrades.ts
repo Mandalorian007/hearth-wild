@@ -57,8 +57,7 @@ export type UpgradeWhen = 'minute1' | 'minute2' | 'nightfall' | 'morning' | 'tom
 export type UpgradeOpens =
   | { what: 'slot'; slots: number }
   | { what: 'better'; building: BuildingId }
-  | { what: 'plan'; building: BuildingId }
-  | { what: 'another'; building: BuildingId };
+  | { what: 'plan'; building: BuildingId };
 
 export interface UpgradeView {
   kind: UpgradeKind;
@@ -357,10 +356,6 @@ export function rankOpens(state: HearthState, rank: number): UpgradeOpens[] {
     const standing = state.buildings.filter((b) => b.kind === kind);
     if (standing.some((b) => def.upgrades[b.level - 1]?.rank === rank)) {
       opens.push({ what: 'better', building: kind });
-    }
-    if (kind === 'nest' || kind === 'storeShelf' || !state.plans.includes(kind)) continue;
-    if (standing.length > 0 && def.rankFor[standing.length] === rank) {
-      opens.push({ what: 'another', building: kind });
     }
   }
   return opens;

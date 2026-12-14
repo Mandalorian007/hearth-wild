@@ -45,7 +45,7 @@ export * as effects from './effects';
 export { PALETTE } from './ink';
 export { hearthLights, type PlateLight } from './painters/backdrops';
 export { type StoryPlateSpec, storyPlateIds } from './painters/plates';
-export { ENEMIES, type EnemyId, spriteIds } from './sprites';
+export { BED_POSE, ENEMIES, type EnemyId, spriteIds } from './sprites';
 export {
   AMBIENT,
   type Ambient,

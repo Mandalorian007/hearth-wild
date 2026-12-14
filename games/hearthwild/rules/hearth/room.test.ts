@@ -131,13 +131,16 @@ describe('room through the story', () => {
     // the store as they are made (econ-r8): the story run stands a little differently from
     // either alone (one building fewer from Shalefall to Stormfield, the mending bench up
     // before the last homecoming).
-    expect(before.map((r) => r.freeLit)).toEqual([28, 35, 36, 38, 53, 93, 97]);
-    expect(before.map((r) => r.spots)).toEqual([16, 22, 16, 12, 21, 62, 55]);
-    expect(before.map((r) => r.whollyLit)).toEqual([2, 10, 4, 0, 4, 43, 40]);
-    expect(after.map((r) => r.freeLit)).toEqual([42, 54, 65, 67, 85, 131, 144]);
-    expect(after.map((r) => r.spots)).toEqual([24, 37, 32, 35, 42, 88, 84]);
-    expect(after.map((r) => r.whollyLit)).toEqual([5, 22, 22, 8, 20, 70, 73]);
-    expect(after.map((r) => r.secondWorst)).toEqual([15, 28, 24, 26, 32, 79, 75]);
+    // One garden bed (one-garden): from the Low Fens on the second bed's four cells are free,
+    // and at the last homecoming the third bed's four as well, so every figure from the third
+    // row on is the old one or better (free lit cells +4, +4, +4, +4, +8).
+    expect(before.map((r) => r.freeLit)).toEqual([28, 35, 40, 42, 57, 97, 105]);
+    expect(before.map((r) => r.spots)).toEqual([16, 22, 21, 17, 24, 65, 63]);
+    expect(before.map((r) => r.whollyLit)).toEqual([2, 10, 7, 2, 6, 46, 48]);
+    expect(after.map((r) => r.freeLit)).toEqual([42, 54, 69, 71, 89, 135, 152]);
+    expect(after.map((r) => r.spots)).toEqual([24, 37, 37, 40, 46, 91, 92]);
+    expect(after.map((r) => r.whollyLit)).toEqual([5, 22, 27, 12, 23, 73, 81]);
+    expect(after.map((r) => r.secondWorst)).toEqual([15, 28, 29, 29, 34, 82, 83]);
   });
 
   it('never has less room than the old circle gave', () => {

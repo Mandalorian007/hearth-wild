@@ -128,17 +128,56 @@ export function forge(t: number): void {
   );
   poly([503, 254, 518, 254, 517, 258, 504, 258], '#f6b04a', 1.2, 0.4);
 }
-export function garden(x: number, y: number): void {
+/**
+ * The garden bed. `level` 1 is the artifact's bed: three rows of sprouts, a berry on every other
+ * one. The hearth's one bed is built up (one-garden), and each level shows what it bears: at 2
+ * the plants stand taller and fuller with a berry on each; at 3 there is a fourth row, bean
+ * poles and twine at the back, and berries in twos.
+ */
+export function garden(x: number, y: number, level = 1): void {
   blob([x - 40, y - 13, x + 38, y - 15, x + 43, y + 13, x - 42, y + 14], '#7a5a44', 1.7, 0.9);
-  for (let r = 0; r < 3; r++) {
-    line([x - 34, y - 7 + r * 9, x + 36, y - 8 + r * 9], '#5c4334', 1.2, 0, 0.5);
-    for (let i = 0; i < 6; i++) {
-      const sx = x - 30 + i * 12 + r * 2;
-      const sy = y - 10 + r * 9;
-      line([sx, sy, sx, sy - 6], '#3f5a3a', 1.5, 0, 0.3);
-      dab(sx - 2.5, sy - 6, 3, 1.8, '#8fae5c', 1, -0.5);
-      dab(sx + 2.5, sy - 7, 3, 1.8, '#7d9a4e', 1, 0.5);
-      if ((i + r) % 2) dab(sx + 1, sy - 3, 1.6, 1.6, '#d9623a');
+  if (level <= 1) {
+    for (let r = 0; r < 3; r++) {
+      line([x - 34, y - 7 + r * 9, x + 36, y - 8 + r * 9], '#5c4334', 1.2, 0, 0.5);
+      for (let i = 0; i < 6; i++) {
+        const sx = x - 30 + i * 12 + r * 2;
+        const sy = y - 10 + r * 9;
+        line([sx, sy, sx, sy - 6], '#3f5a3a', 1.5, 0, 0.3);
+        dab(sx - 2.5, sy - 6, 3, 1.8, '#8fae5c', 1, -0.5);
+        dab(sx + 2.5, sy - 7, 3, 1.8, '#7d9a4e', 1, 0.5);
+        if ((i + r) % 2) dab(sx + 1, sy - 3, 1.6, 1.6, '#d9623a');
+      }
+    }
+    return;
+  }
+  const rich = level >= 3;
+  const rows = rich ? 4 : 3;
+  const gap = rich ? 6.6 : 9;
+  const tall = rich ? 14 : 10;
+  if (rich) {
+    // Bean poles and twine behind the back row: something has been built here.
+    for (let i = 0; i < 4; i++) {
+      const px = x - 33 + i * 22.5;
+      line([px, y - 12, px + (i % 2 ? 1.5 : -1.5), y - 38], '#8a6a50', 2, 0, 0.3);
+    }
+    line([x - 34, y - 33, x - 11, y - 31, x + 12, y - 33, x + 35, y - 31], '#c9b28a', 1, 0, 0.5);
+    line([x - 34, y - 24, x - 11, y - 23, x + 12, y - 24, x + 35, y - 23], '#c9b28a', 1, 0, 0.5);
+  }
+  for (let r = 0; r < rows; r++) {
+    const ry = y - (rich ? 8 : 7) + r * gap;
+    line([x - 34, ry, x + 36, ry - 1], '#5c4334', 1.2, 0, 0.5);
+    for (let i = 0; i < 7; i++) {
+      const sx = x - 31 + i * 10.4 + (r % 2) * 3;
+      const sy = ry - 3;
+      // The back row climbs the poles.
+      const h = rich && r === 0 ? tall + 8 : tall;
+      line([sx, sy, sx + 0.6, sy - h], '#3f5a3a', 1.6, 0, 0.3);
+      dab(sx - 3, sy - h * 0.5, 3.4, 2, '#7d9a4e', 1, -0.5);
+      dab(sx + 3.2, sy - h * 0.62, 3.4, 2, '#8fae5c', 1, 0.5);
+      dab(sx - 2.8, sy - h, 3.4, 2, '#8fae5c', 1, -0.5);
+      dab(sx + 3, sy - h - 1, 3.4, 2, '#7d9a4e', 1, 0.5);
+      dab(sx + 1.2, sy - h * 0.3, 1.8, 1.8, '#d9623a');
+      if (rich) dab(sx - 1.6, sy - h * 0.78, 1.8, 1.8, '#d9623a');
     }
   }
 }
@@ -484,7 +523,7 @@ export const PROP_PAINTERS: Record<string, Painter> = {
   hearth: at(331, 154, (t) => hearth(t)),
   hearthCold: at(331, 154, (t) => hearth(t, true)),
   forge: at(558, 226, (t) => forge(t)),
-  gardenBed: () => garden(0, 0),
+  gardenBed: (_t, o) => garden(0, 0, o.kind ?? 1),
   quarry: () => quarry(0, 0),
   dynamo: (t, o) => dynamo(0, 0, o.work ? t : 0),
   lamp: (_t, o) => lamp(0, 0, o.kind === 1),
