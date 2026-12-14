@@ -3,7 +3,7 @@ import { BLESSINGS, BUILDINGS, ELEMENTS, KEEPERS, RESOURCES } from '../rules/typ
 import { allIconIds, iconSource } from './index';
 import { boilSeed, type Ctx2D, R, setCtx, setSeed } from './ink';
 import { SPRITE_FROST, SPRITE_RIM, spriteWgsl } from './shaders';
-import { ENEMIES, paintFrame, SPRITES, spriteDef, spriteIds } from './sprites';
+import { BED_POSE, ENEMIES, paintFrame, SPRITES, spriteDef, spriteIds } from './sprites';
 
 /** A Canvas2D stand-in that records every call and assignment as one growing hash. */
 function recorder(): { ctx: Ctx2D; hash: () => number; calls: () => number } {
@@ -110,6 +110,23 @@ describe('sprites', () => {
     expect(spriteDef('boulder')!.paint).not.toBe(spriteDef('looseStone')!.paint);
   });
 
+  it('draws the garden bed fuller at each level', () => {
+    const bed = spriteDef('gardenBed')!;
+    expect(BED_POSE.idle).toHaveLength(4);
+    expect(BED_POSE.work).toHaveLength(4);
+    const marks = BED_POSE.idle.slice(1).map((pose) => {
+      const rec = recorder();
+      setCtx(rec.ctx);
+      setSeed(boilSeed(0));
+      paintFrame(bed, bed.poses[pose]!, 0);
+      return { hash: rec.hash(), calls: rec.calls() };
+    });
+    // Level 1, 2, 3: three different drawings, each with more in it than the one before.
+    expect(new Set(marks.map((m) => m.hash)).size).toBe(3);
+    expect(marks[1]!.calls).toBeGreaterThan(marks[0]!.calls);
+    expect(marks[2]!.calls).toBeGreaterThan(marks[1]!.calls);
+  });
+
   it('gives each kind the poses the scenes ask for', () => {
     const missing: string[] = [];
     const need = (id: string, poses: string[]) => {
@@ -133,6 +150,7 @@ describe('sprites', () => {
     for (const e of ENEMIES) need(e, ['idle', 'hurt', 'broken']);
     for (const e of ENEMIES.filter((x) => x !== 'wick')) need(e, ['walk', 'windup', 'attack']);
     for (const b of BUILDINGS) need(b, ['idle', 'work', 'plan']);
+    need('gardenBed', [...BED_POSE.idle, ...BED_POSE.work]);
     expect(missing).toEqual([]);
   });
 

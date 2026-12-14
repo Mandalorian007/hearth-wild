@@ -193,6 +193,15 @@ for (const e of ELEMENTS) {
 }
 def('ringwright', wright, enemyPoses(), 1.5, 0, RES_BIG, true);
 
+/**
+ * The garden bed's pose at each level, resting and being worked: `BED_POSE.idle[level]`. The
+ * one bed is built up instead of built again, and it looks like what it bears.
+ */
+export const BED_POSE = {
+  idle: ['idle', 'idle', 'idle2', 'idle3'],
+  work: ['work', 'work', 'work2', 'work3'],
+} as const;
+
 /** Building id → the prop painter that draws it. */
 const BUILDING_PAINT: Record<BuildingId, string> = {
   nest: 'nest',
@@ -211,7 +220,18 @@ const ANIMATED = new Set(['forge', 'sawmill', 'dynamo', 'still']);
 for (const b of BUILDINGS) {
   const paint = PROP_PAINTERS[BUILDING_PAINT[b]]!;
   if (!PLAN[b]) throw new Error(`sprites: building ${b} has no plan silhouette`);
+  // The garden bed is drawn by its level (`BED_POSE`): `kind` is the level, 2 and 3.
+  const levels: Record<string, PoseDef> =
+    b === 'gardenBed'
+      ? {
+          idle2: still({ kind: 2 }, 2),
+          work2: still({ kind: 2, work: 1 }, 2),
+          idle3: still({ kind: 3 }, 2),
+          work3: still({ kind: 3, work: 1 }, 2),
+        }
+      : {};
   def(b, (t, o) => (o.pose === 'plan' ? planGhost(b, o.u || 0) : paint(t, o)), {
+    ...levels,
     // Big and mostly still: two frames of boil, four of fire or wheel.
     idle: ANIMATED.has(b) && b !== 'sawmill' && b !== 'dynamo' ? cycle(4, 6, {}) : still({}, 2),
     work: ANIMATED.has(b) ? cycle(4, 6, { work: 1 }) : still({ work: 1 }, 2),

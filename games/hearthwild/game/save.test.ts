@@ -74,7 +74,35 @@ describe('save', () => {
     const away = createGameSave({ storage: write(run) }).get().hearth!;
     expect(away.stock.wood).toBe(fresh.stock.wood + 6);
     expect(away.pack).toEqual({ berries: 2, tonics: 1 });
-    expect(SAVE_VERSION).toBe(2);
+    expect(SAVE_VERSION).toBe(3);
+  });
+
+  it('loads a version 2 save with three garden beds as one bed at level 3 (one-garden)', () => {
+    const old = JSON.parse(JSON.stringify(createHearth(7)));
+    const bed = (uid: number, x: number) => ({
+      ...old.buildings[0],
+      uid,
+      kind: 'gardenBed',
+      x,
+      y: 2,
+      level: 1,
+      built: true,
+      owner: null,
+    });
+    old.buildings.push(bed(90, 2), bed(91, 6), bed(92, 10));
+    const load = (v: number): MemoryStorage => {
+      const storage = new MemoryStorage();
+      storage.setItem(KEY, JSON.stringify({ v, t: 1, d: { ...defaultSave(), hearth: old } }));
+      return storage;
+    };
+    // Version 2 goes through the migration; a version 3 save that somehow holds three is
+    // repaired the same way on load.
+    for (const v of [2, SAVE_VERSION]) {
+      const home = createGameSave({ storage: load(v) }).get().hearth!;
+      const beds = home.buildings.filter((b) => b.kind === 'gardenBed');
+      expect(beds).toMatchObject([{ uid: 90, x: 2, level: 3, built: true }]);
+      expect(home.buildings.length).toBe(old.buildings.length - 2);
+    }
   });
 
   it('repairs bad fields and keeps the good ones', () => {

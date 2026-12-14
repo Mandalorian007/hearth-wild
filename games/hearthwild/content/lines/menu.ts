@@ -117,7 +117,6 @@ export const MENU_LINES = {
   'menu.opens': 'Opens: {list}',
   'menu.opens.better': 'a better {building}',
   'menu.opens.plan': 'a {building}',
-  'menu.opens.another': 'another {building}',
   'menu.opens.slot.2': 'a second blessing',
   'menu.opens.slot.3': 'a third blessing',
   'menu.opens.slot.4': 'a fourth blessing',

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILDING_DEFS, STORE_CAP } from '../../content/buildings';
 import { GRID, HEARTH, STORE_SPOT } from '../../content/hearth';
 import { JOB_DEFS } from '../../content/keepers';
+import { BUILDINGS } from '../types';
 import {
   addKeeper,
   addLight,
@@ -103,20 +104,16 @@ describe('placing plans', () => {
     expect(far).toEqual({ ok: true, lit: false });
   });
 
-  it('limits how many of a kind may stand, by rank', () => {
+  it('lets one of each workshop stand, the garden bed too, at any hearth level', () => {
     const state = home(['tumblemoss'], { wood: 99, fibre: 99 });
     expect(placePlan(state, 'gardenBed', 4, 4).ok).toBe(true);
-    expect(placePlan(state, 'gardenBed', 6, 4)).toMatchObject({
-      ok: false,
-      reason: 'no.rank',
-      params: { rank: 2 },
-    });
-    addLight(state, 60);
-    expect(state.rank).toBe(2);
-    expect(placePlan(state, 'gardenBed', 6, 4).ok).toBe(true);
-    addLight(state, 400);
-    expect(placePlan(state, 'gardenBed', 9, 0).ok).toBe(true);
-    expect(placePlan(state, 'gardenBed', 4, 6)).toMatchObject({ ok: false, reason: 'no.limit' });
+    expect(placePlan(state, 'gardenBed', 6, 4)).toMatchObject({ ok: false, reason: 'no.limit' });
+    addLight(state, 460);
+    expect(state.rank).toBeGreaterThanOrEqual(4);
+    expect(placePlan(state, 'gardenBed', 6, 4)).toMatchObject({ ok: false, reason: 'no.limit' });
+    for (const kind of BUILDINGS) {
+      if (kind !== 'nest') expect(BUILDING_DEFS[kind].rankFor, kind).toHaveLength(1);
+    }
   });
 
   it('gives back exactly what was paid when a plan is taken back', () => {
@@ -469,11 +466,13 @@ describe('the build list', () => {
     expect(store.upgradeOf).toBe(1);
   });
 
-  it('unlocks the trough by rank, and shows a rank-locked second bed', () => {
+  it('unlocks the trough by rank, and shows the bed as its next level, never a second bed', () => {
     const state = home(['tumblemoss']);
-    build(state, 'gardenBed');
-    const bed = availablePlans(state).find((r) => r.kind === 'gardenBed' && r.upgradeOf < 0)!;
-    expect(bed.locked).toEqual({ id: 'no.rank', params: { rank: 2 } });
+    const { uid } = build(state, 'gardenBed');
+    const beds = availablePlans(state).filter((r) => r.kind === 'gardenBed');
+    expect(beds).toHaveLength(1);
+    expect(beds[0]).toMatchObject({ upgradeOf: uid, level: 2 });
+    expect(beds[0]!.locked).toEqual({ id: 'no.rank', params: { rank: 2 } });
     expect(state.plans).not.toContain('trough');
     addLight(state, 150);
     expect(state.plans).toContain('trough');

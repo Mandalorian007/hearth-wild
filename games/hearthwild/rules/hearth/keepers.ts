@@ -139,7 +139,7 @@ export function evalJob(state: HearthState, k: KeeperState, job: JobId, night: b
     case 'watering': {
       const site = firstBuilt(state, 'gardenBed');
       if (!site) return blockedBy('noBuilding');
-      // Water only does good on beds that are being planted, and that have room to bear.
+      // Water only does good on a bed that is being planted, and that has room to bear.
       if (!keeperOf(state, 'tumblemoss') || !roomFor(state, 'planting')) return NONE;
       return wanted(def.need, site.uid);
     }
@@ -442,7 +442,7 @@ export function finishGear(state: HearthState, keeper: KeeperId | null, job: Gea
 
 /**
  * Do one tick of the keeper's chosen task. `watered` is whether Pailican is watering this
- * tick (beds grow twice as fast).
+ * tick (the bed grows twice as fast).
  */
 export function applyTask(state: HearthState, k: KeeperState, dt: number, watered: boolean): void {
   const work = dt * paceOf(k);
@@ -455,11 +455,8 @@ export function applyTask(state: HearthState, k: KeeperState, dt: number, watere
         if (site) produce(state, k, site, k.job, work * levelMult(site));
         break;
       case 'planting':
-        // Tumblemoss tends every bed; each grows on its own.
-        for (const b of state.buildings) {
-          if (b.kind !== 'gardenBed' || !b.built) continue;
-          produce(state, k, b, 'planting', work * levelMult(b) * (watered ? 2 : 1));
-        }
+        // One bed (a save with more is made one on load): its level is how much it bears.
+        if (site) produce(state, k, site, 'planting', work * levelMult(site) * (watered ? 2 : 1));
         break;
       case 'gathering': {
         k.acc += (JOB_DEFS.gathering.outputs[0]!.perDay / WORK_DAY) * work;

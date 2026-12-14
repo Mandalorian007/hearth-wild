@@ -95,7 +95,7 @@ export const TUTORIAL = {
   'tutorial.prompt.tonic': 'Drink a tonic with {key}',
   'tutorial.note.tonic': 'A tonic mends more flame than a berry, and your strikes land harder.',
   'tutorial.note.pin': 'Pin a keeper to one job in the ledger, or leave it to choose.',
-  'tutorial.note.watering': 'Watered beds grow twice as fast.',
+  'tutorial.note.watering': 'A watered bed grows twice as fast.',
 
   // ------------------------------------------------------------------ Shalefall and home
   'tutorial.note.brute': 'A full three swings staggers a Brute.',

@@ -149,7 +149,7 @@ function chores(state: HearthState, step: (seconds: number) => void): void {
   // Pick what the meadow offers.
   for (const n of state.nodes) while (gatherByHand(state, n.id).ok) {}
   // First a nest for everyone and a first building of each kind (so every keeper has
-  // work), then gear, then second beds and upgrades with whatever is left.
+  // work), then gear, then upgrades (the bed's levels among them) with whatever is left.
   const spend = (want: (row: PlanRow) => boolean) => {
     for (let pass = 0; pass < 6; pass++) {
       const row = availablePlans(state).find((r) => !r.locked && r.affordable && want(r));

@@ -240,14 +240,37 @@ describe('building rows', () => {
     expect(row(state, 'plan:trough')).toBeUndefined();
   });
 
-  it('a second garden bed waits for its hearth level', () => {
-    const state = home(['tumblemoss'], { wood: 99, fibre: 99 });
-    build(state, 'gardenBed');
-    const need = BUILDING_DEFS.gardenBed.rankFor[1]!;
-    state.rank = need - 1;
-    expect(row(state, 'plan:gardenBed')).toMatchObject({ state: 'locked', needsRank: need });
-    state.rank = need;
-    expect(row(state, 'plan:gardenBed')!.state).toBe('ready');
+  it('there is one garden bed: its next level waits for the hearth, and no second plan', () => {
+    const state = home(['tumblemoss'], { wood: 99, stone: 99, fibre: 99 });
+    const { uid } = build(state, 'gardenBed');
+    const ups = BUILDING_DEFS.gardenBed.upgrades;
+    expect(BUILDING_DEFS.gardenBed.rankFor).toEqual([1]);
+    expect(ups.map((u) => u.rank)).toEqual([2, 4]);
+    state.rank = 1;
+    expect(row(state, 'plan:gardenBed')).toBeUndefined();
+    expect(row(state, `building:${uid}`)).toMatchObject({
+      state: 'locked',
+      needsRank: 2,
+      level: 2,
+      gives: 'makes',
+      res: 'berries',
+      now: 4,
+      next: 8,
+    });
+    state.rank = 2;
+    expect(row(state, `building:${uid}`)!.state).toBe('ready');
+    state.buildings.find((b) => b.uid === uid)!.level = 2;
+    expect(row(state, `building:${uid}`)).toMatchObject({
+      state: 'locked',
+      needsRank: 4,
+      level: 3,
+      now: 8,
+      next: 14,
+    });
+    state.rank = 4;
+    expect(row(state, `building:${uid}`)!.state).toBe('ready');
+    state.buildings.find((b) => b.uid === uid)!.level = 3;
+    expect(row(state, `building:${uid}`)).toBeUndefined();
   });
 });
 
@@ -262,7 +285,7 @@ describe('what is earned, not bought', () => {
     expect(v.opens).toContainEqual({ what: 'slot', slots: 2 });
   });
 
-  it('names what a level opens: a better building, a new plan, another of a kind', () => {
+  it('names what a level opens: a better building, a new plan, never another of a kind', () => {
     const state = home(['twigjack', 'tumblemoss']);
     build(state, 'sawmill');
     build(state, 'gardenBed');
@@ -270,7 +293,11 @@ describe('what is earned, not bought', () => {
     expect(at3).toContainEqual({ what: 'better', building: 'sawmill' });
     expect(at3).toContainEqual({ what: 'better', building: 'storeShelf' });
     expect(at3).toContainEqual({ what: 'plan', building: 'trough' });
-    expect(rankOpens(state, 2)).toContainEqual({ what: 'another', building: 'gardenBed' });
+    expect(rankOpens(state, 2)).toContainEqual({ what: 'better', building: 'gardenBed' });
+    // The bed's third level is named once its second stands, not before.
+    expect(rankOpens(state, 4)).not.toContainEqual({ what: 'better', building: 'gardenBed' });
+    state.buildings.find((b) => b.kind === 'gardenBed')!.level = 2;
+    expect(rankOpens(state, 4)).toContainEqual({ what: 'better', building: 'gardenBed' });
     // Nothing is promised for a building that is not standing.
     expect(at3.some((o) => o.what === 'better' && o.building === 'quarry')).toBe(false);
   });
