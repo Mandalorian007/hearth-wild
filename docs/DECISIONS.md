@@ -448,3 +448,9 @@ code as it is.
 - **Status:** Accepted (amends D-063)
 - **Decision:** A version goes live when it is better than what is live and the story can be finished on it; it does not wait for every lane. Lanes run `pnpm check` and at most one spec file. The tester lane runs the whole suite in batches on the merged branch and fixes small failures itself, in tests and in product code.
 - **Why:** The fighting kit at home was built in round 6 and asked for a fourth time because it never shipped. "If you are wasting too much time testing then batch testing and have tester resolve small issues."
+
+## D-066 A share card: two generated pictures in `public/`
+- **Date:** 2026-12-13
+- **Status:** Accepted (amends CLAUDE.md rule 4)
+- **Decision:** The page carries Open Graph and Twitter tags, and ships `public/social.jpg` (1200×630) and `public/apple-touch-icon.png` (180×180). Both are painted by `pnpm social` from the game's own drawing code (`games/hearthwild/cover/`), never drawn by hand or downloaded. They are the only image files in the repo. The site's own address may appear in `index.html`, in `meta` and `link` tags only (`scripts/check-dist.mjs`); link previews read it, the game never fetches it.
+- **Why:** A pasted link showed no preview. Preview clients need a real image file at an absolute URL; they cannot run the game's code.
