@@ -454,3 +454,9 @@ code as it is.
 - **Status:** Accepted (amends CLAUDE.md rule 4)
 - **Decision:** The page carries Open Graph and Twitter tags, and ships `public/social.jpg` (1200×630) and `public/apple-touch-icon.png` (180×180). Both are painted by `pnpm social` from the game's own drawing code (`games/hearthwild/cover/`), never drawn by hand or downloaded. They are the only image files in the repo. The site's own address may appear in `index.html`, in `meta` and `link` tags only (`scripts/check-dist.mjs`); link previews read it, the game never fetches it.
 - **Why:** A pasted link showed no preview. Preview clients need a real image file at an absolute URL; they cannot run the game's code.
+
+## D-067 One garden bed, three levels
+- **Date:** 2026-12-13
+- **Status:** Accepted (replaces "Garden bed (up to 3)"); save version 3
+- **Decision:** There is one garden bed, like every other workshop. It has three levels: level 2 at Hearth level 2 (6 wood, 4 fibre), level 3 at Hearth level 4 (8 wood, 8 stone, 10 fibre); it bears ×1, ×2, ×3.5. On load, a save with two or three beds keeps the first-built bed at the level that bears as much, with waiting goods moved to the store and anything paid above the new ceiling refunded (`rules/hearth/migrate.ts`). "Another {building}" leaves the game.
+- **Why:** "why can we make so many gardens?" The repeat was unexplained, three 2×2 beds ate room in a hearth already called cramped, and "build another" overlapped with "upgrade". Berries made over the story stay within two of the old count at each homecoming but one (+6 at the Ringworks; 103 against 101 by the end); the ceiling drops from ×4.5 to ×3.5, which the story never passed.
