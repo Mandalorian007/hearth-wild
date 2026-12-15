@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GameCtx } from '../game/ctx';
 import { freeRegion, markBeat, newProgress, type ProgressState } from '../rules/progress';
 import { STORMWATCH_GAME_ID, STORMWATCH_HUB_URL } from './config';
-import { devHub, installStormwatch, pickClient } from './index';
+import { devHub, pickClient } from './index';
 import { noopClient } from './noop';
 import { createRealClient, NAME_KEY, type RealClientOptions } from './real';
 import { createTracker, TOLD_KEY } from './tracker';
@@ -109,11 +109,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('stormwatch switched off (the committed default)', () => {
-  it('is committed switched off', () => {
-    // Turning Stormwatch on is a deliberate step with its own order: docs/stormwatch.md.
-    // Whoever sets the URL changes this line in the same commit, on purpose.
-    expect(STORMWATCH_HUB_URL).toBeNull();
+describe('stormwatch switched off (null hub URL, the kill switch)', () => {
+  it('is committed switched on, to the Stormwatch hub (D-068)', () => {
+    // Turning Stormwatch on or off is a deliberate step with its own order: docs/stormwatch.md.
+    // Whoever changes the URL changes this line in the same commit, on purpose.
+    expect(STORMWATCH_HUB_URL).toBe('https://opulent-cat-636.convex.site');
   });
 
   it('builds nothing: no storage opened, no request, no control', async () => {
@@ -134,7 +134,12 @@ describe('stormwatch switched off (the committed default)', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('installs nothing into the game: null, with the ctx untouched', () => {
+  it('installs nothing into the game: null, with the ctx untouched', async () => {
+    // The kill switch: the same module with the URL set back to null.
+    vi.resetModules();
+    vi.doMock('./config', () => ({ STORMWATCH_HUB_URL: null, STORMWATCH_GAME_ID: 'hearthwild' }));
+    const { installStormwatch: installOff } = await import('./index');
+    vi.doUnmock('./config');
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     // Any read of the ctx (its host, save, ui, flow) would throw: off means it is never asked.
@@ -146,7 +151,7 @@ describe('stormwatch switched off (the committed default)', () => {
         },
       },
     ) as GameCtx;
-    expect(installStormwatch(ctx)).toBeNull();
+    expect(installOff(ctx)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -93,7 +93,7 @@ it is the authority. Do not run or deploy any of it without the user's say-so.
      no story finishing in under a few minutes.
 2. **Rules: what each event should grant.** Suggested, for the user to decide:
    - `story_begun`: nothing, or a small first-play mark, once per player;
-   - `warden_freed`: a title or XP per region, once per player per `region`; a title for all five;
+   - `warden_freed`: a title or XP per region, once per player per `region`; a title for all six;
    - `keeper_home`: small XP, once per player per `keeper`;
    - `hearth_level`: small XP, once per player per `level`;
    - `gear_made`: small XP, once per player per `gear` and `level`;

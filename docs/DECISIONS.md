@@ -460,3 +460,9 @@ code as it is.
 - **Status:** Accepted (replaces "Garden bed (up to 3)"); save version 3
 - **Decision:** There is one garden bed, like every other workshop. It has three levels: level 2 at Hearth level 2 (6 wood, 4 fibre), level 3 at Hearth level 4 (8 wood, 8 stone, 10 fibre); it bears ×1, ×2, ×3.5. On load, a save with two or three beds keeps the first-built bed at the level that bears as much, with waiting goods moved to the store and anything paid above the new ceiling refunded (`rules/hearth/migrate.ts`). "Another {building}" leaves the game.
 - **Why:** "why can we make so many gardens?" The repeat was unexplained, three 2×2 beds ate room in a hearth already called cramped, and "build another" overlapped with "upgrade". Berries made over the story stay within two of the old count at each homecoming but one (+6 at the Ringworks; 103 against 101 by the end); the ceiling drops from ×4.5 to ×3.5, which the story never passed.
+
+## D-068 Stormwatch switched on, hidden on the hub
+- **Date:** 2026-12-14
+- **Status:** Accepted (completes D-058; amends non-negotiable 6)
+- **Decision:** `STORMWATCH_HUB_URL` is `https://opulent-cat-636.convex.site`. The build reports the six milestones and offers Link Discord in Settings. On the hub, Hearthwild is registered at stage `staging`: it takes events and grants (the Hearthstone Lantern for an ending, the Hearthkeeper's Cloak with all six keepers home, five achievements, XP), but no Stormwatch list, page or command shows the game until the user moves it to `live`. The kill switch is unchanged: set the URL back to `null` and publish.
+- **Why:** The user: get the game integrations live, enabled but hidden until they choose to show them.

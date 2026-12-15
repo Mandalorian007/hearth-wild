@@ -1,9 +1,9 @@
 /**
  * Stormwatch (D-058, docs/stormwatch.md), both ways round.
  *
- * Switched off (the committed build, `STORMWATCH_HUB_URL` null): a short session on the
- * production build makes no request beyond the game's own origin, shows no Stormwatch control
- * and stores nothing of Stormwatch's, even when asked for the dev hub override.
+ * Switched on (the committed build since D-068): a short session on the production build makes
+ * no request beyond the game's own origin and the configured hub (answered in the test, never the
+ * real one), shows the Stormwatch control, and ignores the dev hub override.
  *
  * Switched on (tests only): the dev server is pointed at a fake hub that this file starts on
  * 127.0.0.1 (`?sw_hub=`, dev builds and loopback addresses only). No real hub is ever spoken to.
@@ -14,6 +14,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Locator, Page } from '@playwright/test';
+import { STORMWATCH_HUB_URL } from '../../games/hearthwild/stormwatch/config';
 import { allowErrors, expect, test } from './fixtures';
 import {
   action,
@@ -213,36 +214,46 @@ const freeFirstRegion = (page: Page) =>
     });
   });
 
-test.describe('stormwatch switched off (the build players get)', () => {
-  test('a short session: no request off the game origin, no control, nothing stored', async ({
+test.describe('stormwatch switched on (the build players get, D-068)', () => {
+  test('a short session: the only address off the game origin is the hub, never an override', async ({
     page,
   }) => {
     const own = new URL(PREVIEW_URL).origin;
+    const real = new URL(STORMWATCH_HUB_URL ?? 'https://unset.invalid').origin;
     const off: string[] = [];
+    const told: string[] = [];
     page.on('request', (req) => {
       const url = req.url();
       if (/^(?:data|blob|about):/.test(url)) return;
-      if (new URL(url).origin !== own) off.push(`${req.method()} ${url}`);
+      const origin = new URL(url).origin;
+      if (origin !== own && origin !== real) off.push(`${req.method()} ${url}`);
     });
-    // Even asked for the dev override, the production build knows no hub.
+    // The real hub is never spoken to from a test: its routes are answered here, as a hub would.
+    await page.route(`${real}/**`, async (route) => {
+      const req = route.request();
+      const cors = { 'access-control-allow-origin': own, 'access-control-allow-headers': '*' };
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/v1/events') {
+        const batch = (req.postDataJSON() as { events: HubEvent[] }).events;
+        for (const e of batch) told.push(e.type);
+        const results = batch.map((e) => ({ event_id: e.event_id, status: 'accepted' }));
+        return route.fulfill({ status: 200, headers: cors, json: { results, grants: [] } });
+      }
+      return route.fulfill({ status: 404, headers: cors, json: { error: 'not_found' } });
+    });
+    // Asked for the dev override, the production build still reports only to its own hub.
     await boot(page, `${PREVIEW_URL}?sw_hub=${encodeURIComponent(hub.url)}`);
     await action(page, 'settings').click();
     await expect(settingsPanel(page)).toBeVisible();
-    await expect(page.locator('[data-stormwatch]')).toHaveCount(0);
-    await expect(settingsPanel(page)).not.toContainText(/Stormwatch|Discord/);
-    await shot(page, 'stormwatch-r8/off-settings');
+    await expect(page.locator('[data-stormwatch]').first()).toBeVisible();
+    await shot(page, 'stormwatch-r8/on-settings');
     await settingsPanel(page).getByRole('button', { name: 'Close' }).click();
 
     await startStory(page);
-    await page.reload();
-    await ready(page);
-    await action(page, 'continue').click();
-    await expect(screen(page, 'hearth')).toBeVisible();
-    await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+    await expect.poll(() => told).toContain('hearthwild.story_begun');
 
     expect(off).toEqual([]);
     expect(hub.heard).toEqual([]);
-    expect((await stored(page)).filter((k) => STORMWATCH_KEY.test(k))).toEqual([]);
     expect(page.url()).not.toContain('#');
   });
 });
