@@ -37,7 +37,8 @@ export const STORMWATCH_LINES = {
   'stormwatch.toast.linked': 'Discord linked as {name}.',
   'stormwatch.toast.linkedPlain': 'Discord linked.',
   'stormwatch.toast.unlinked': 'Discord unlinked.',
-  'stormwatch.toast.ended': 'Discord is no longer linked here. You can link again in Settings.',
+  'stormwatch.toast.ended':
+    'Discord is no longer linked here. You can link again from the title or Settings.',
   'stormwatch.toast.unreachable': 'Could not reach Stormwatch just now. Nothing changed.',
   'stormwatch.toast.grant': 'Earned on Stormwatch: {title}',
   'stormwatch.toast.grants': 'Earned on Stormwatch: {title} and {n} more',

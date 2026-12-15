@@ -22,6 +22,12 @@ export interface StormwatchUi {
    * each call (the settings page and the ending each hold their own).
    */
   section(): HTMLElement;
+  /**
+   * The title menu's entry (D-069, as The Last Rune's D-055): "Link Discord" while signed out
+   * (the same ask as Settings), "Linked as X" once linked, which opens Settings, where Unlink
+   * is. A fresh button on each call; it redraws itself when the link changes.
+   */
+  titleEntry(openSettings: () => void): HTMLButtonElement;
 }
 
 const TOAST_MS = 7000;
@@ -177,6 +183,29 @@ export function createStormwatchUi(ctx: GameCtx, client: StormwatchClient): Stor
     return root;
   };
 
+  const titleEntry = (openSettings: () => void): HTMLButtonElement => {
+    const control = button(ctx, line('stormwatch.link'), () => {
+      if (client.session()) openSettings();
+      else askLink();
+    });
+    const draw = () => {
+      if (!control.isConnected && live.has(draw) && control.dataset.action) {
+        live.delete(draw);
+        return;
+      }
+      const session = client.session();
+      control.dataset.action = session ? 'stormwatch-title-linked' : 'stormwatch-title-link';
+      control.textContent = session
+        ? session.name
+          ? line('stormwatch.linkedAs', { name: session.name })
+          : line('stormwatch.linkedPlain')
+        : line('stormwatch.link');
+    };
+    draw();
+    live.add(draw);
+    return control;
+  };
+
   client.onGrants((titles) => {
     const [title] = titles;
     if (!title) return;
@@ -198,5 +227,6 @@ export function createStormwatchUi(ctx: GameCtx, client: StormwatchClient): Stor
       }
     },
     section,
+    titleEntry,
   };
 }

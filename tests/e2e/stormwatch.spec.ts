@@ -243,6 +243,9 @@ test.describe('stormwatch switched on (the build players get, D-068)', () => {
     });
     // Asked for the dev override, the production build still reports only to its own hub.
     await boot(page, `${PREVIEW_URL}?sw_hub=${encodeURIComponent(hub.url)}`);
+    // D-069: Link Discord is on the title, not only in Settings.
+    await expect(action(page, 'stormwatch-title-link')).toBeVisible();
+    await shot(page, 'stormwatch-r8/on-title');
     await action(page, 'settings').click();
     await expect(settingsPanel(page)).toBeVisible();
     await expect(page.locator('[data-stormwatch]').first()).toBeVisible();

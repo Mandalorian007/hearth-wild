@@ -107,6 +107,7 @@ const CSS = /* css */ `
   .tc-overlay .hw-title .hw-menu[data-save] > .tc-button { grid-column: span 2; }
   .tc-overlay .hw-title .hw-menu > .tc-button:first-child { grid-column: 2 / span 4; }
   .tc-overlay .hw-title .hw-menu > .hw-where { grid-column: 1 / -1; margin: -8px 0 0; justify-self: center; }
+  .tc-overlay .hw-title .hw-menu > [data-action^="stormwatch-title"] { grid-column: 2 / span 4; }
 }
 `;
 
@@ -175,6 +176,8 @@ export class TitleScene implements GameScene {
     how.dataset.action = 'how-to-play';
     const settings = button(ctx, line('shell.settings'), () => ctx.panels.settings());
     settings.dataset.action = 'settings';
+    // Stormwatch (D-069): Link Discord, or "Linked as X", under Settings; absent while it is off.
+    const discord = ctx.stormwatch?.titleEntry(() => ctx.panels.settings()) ?? null;
 
     const where = canContinue ? whereLine(ctx.save.get()) : '';
     // Each part stays whole on a narrow screen: the line breaks at a dot, never inside a part.
@@ -191,6 +194,7 @@ export class TitleScene implements GameScene {
       ...(canContinue ? [resume, ...(where ? [whereEl] : []), fresh] : [fresh]),
       how,
       settings,
+      ...(discord ? [discord] : []),
     );
     if (canContinue) this.menu.dataset.save = '';
     const label = releaseLabel();

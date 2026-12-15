@@ -466,3 +466,9 @@ code as it is.
 - **Status:** Accepted (completes D-058; amends non-negotiable 6)
 - **Decision:** `STORMWATCH_HUB_URL` is `https://opulent-cat-636.convex.site`. The build reports the six milestones and offers Link Discord in Settings. On the hub, Hearthwild is registered at stage `staging`: it takes events and grants (the Hearthstone Lantern for an ending, the Hearthkeeper's Cloak with all six keepers home, five achievements, XP), but no Stormwatch list, page or command shows the game until the user moves it to `live`. The kill switch is unchanged: set the URL back to `null` and publish.
 - **Why:** The user: get the game integrations live, enabled but hidden until they choose to show them.
+
+## D-069 Link Discord on the title
+- **Date:** 2026-12-14
+- **Status:** Accepted (builds on D-068)
+- **Decision:** While Stormwatch is on, the title menu ends with a Link Discord button (the same "Link Discord?" ask as Settings). Once linked it reads "Linked as X" and opens Settings, where Unlink is. As in The Last Rune (its D-055).
+- **Why:** The user could not find Discord sync: in Settings only, it was out of sight.
